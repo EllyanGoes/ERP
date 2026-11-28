@@ -375,19 +375,25 @@ export default function AtivosPage() {
   const [loading, setLoading] = useState(true);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
   const [erroSalvar, setErroSalvar] = useState("");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Grupos abertos e ativo aberto no popup ficam salvos: ao voltar para a tela
+  // (outra aba do ERP, etiquetas, OS…) a árvore e o popup estão onde estavam.
+  const [expandidosArr, setExpandidosArr] = usePersistedState<string[]>("pcm:ativos:expandidos", []);
+  const expanded = useMemo(() => new Set(expandidosArr), [expandidosArr]);
+  const setExpanded = useCallback((v: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+    setExpandidosArr((prev) => Array.from(typeof v === "function" ? v(new Set(prev)) : v));
+  }, [setExpandidosArr]);
   const [busca, setBusca] = usePersistedState("pcm:ativos:busca", "");
   const [filtro, setFiltro] = usePersistedState<Filtro>("pcm:ativos:filtro", "all");
   const [savingCodApl, setSavingCodApl] = useState<number | null>(null);
   const [inativos, setInativos] = usePersistedState("pcm:ativos:inativos", false);
 
   // Painel do ativo selecionado (?ativo=<codApl> abre direto — links da Qualidade).
-  const [selecionado, setSelecionado] = useState<number | null>(null);
+  const [selecionado, setSelecionado] = usePersistedState<number | null>("pcm:ativos:aberto", null);
   const [versao, setVersao] = useState(0);
   useEffect(() => {
     const cod = Number(new URLSearchParams(window.location.search).get("ativo"));
     if (Number.isInteger(cod) && cod > 0) setSelecionado(cod);
-  }, []);
+  }, [setSelecionado]);
 
   // Formulário (criar/editar)
   const [formAberto, setFormAberto] = useState(false);
@@ -452,7 +458,7 @@ export default function AtivosPage() {
       else n.add(id);
       return n;
     });
-  }, []);
+  }, [setExpanded]);
 
   function expandirTodos() {
     setExpanded(new Set(allGroupTaggrus(tree)));
@@ -481,7 +487,7 @@ export default function AtivosPage() {
     await load();
     if (selecionado === node.codApl) setVersao((v) => v + 1);
     return true;
-  }, [load, selecionado]);
+  }, [load, selecionado, setExpanded]);
   const dnd = useMemo<DragCtxValue | null>(() => {
     if (filtering) return null; // com busca/filtro a árvore está recortada — mover só na árvore completa
     return {
@@ -501,7 +507,7 @@ export default function AtivosPage() {
         }
       },
     };
-  }, [filtering, arrastando, alvo, tree, moverPara]);
+  }, [filtering, arrastando, alvo, tree, moverPara, setExpanded]);
 
   const onClassify = useCallback(
     async (node: AtivoNode, v: Crit | null) => {
