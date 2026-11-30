@@ -89,6 +89,9 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
     onGeradas();
   }
 
+  const [buscaSim, setBuscaSim] = useState("");
+  const casaBusca = (i: Item) => { const q = buscaSim.trim().toLowerCase(); return !q || `${i.ativo} ${i.planoCodigo} ${i.plano} ${i.motivo}`.toLowerCase().includes(q); };
+  const itensVisiveis = (itens ?? []).filter(casaBusca);
   const geraveis = (itens ?? []).filter((i) => !i.bloqueio);
   const fora = (itens ?? []).filter((i) => i.bloqueio);
   const toggleItem = (id: string, on: boolean) => { const n = new Set(selItens); if (on) n.add(id); else n.delete(id); setSelItens(n); };
@@ -100,15 +103,15 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
   }, [mes]);
   const porDia = useMemo(() => {
     const m = new Map<string, Item[]>();
-    for (const i of geraveis) { const k = iso(new Date(i.programadaPara)); m.set(k, [...(m.get(k) ?? []), i]); }
+    for (const i of geraveis.filter(casaBusca)) { const k = iso(new Date(i.programadaPara)); m.set(k, [...(m.get(k) ?? []), i]); }
     return m;
-  }, [geraveis]);
+  }, [geraveis, buscaSim]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const titulo = passo === "planos" ? "Gerar OS preventivas — 1. Planos" : passo === "simulacao" ? "Gerar OS preventivas — 2. Simulação" : "OS geradas";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-5xl max-h-[90vh] flex flex-col">
+      <DialogContent className="sm:max-w-[min(96vw,1400px)] w-[96vw] h-[90vh] max-h-[90vh] flex flex-col gap-4 p-6">
         <DialogHeader><DialogTitle>{titulo}</DialogTitle></DialogHeader>
 
         {passo === "planos" && (
@@ -124,7 +127,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                   <div className="w-40"><DatePicker value={ate} onChange={(v) => v && setAte(v)} /></div>
                 </div>
               </div>
-              <div className="relative flex-1 min-w-[14rem]">
+              <div className="relative flex-1 min-w-[18rem] max-w-xl ml-auto">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar plano ou ativo…" className="h-9 w-full pl-8 pr-2 text-sm border border-border rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-info/50" />
               </div>
@@ -136,7 +139,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                   <thead className="bg-muted text-xs text-muted-foreground sticky top-0"><tr>
                     <th className="w-8 px-3 py-1.5 text-left"><input type="checkbox" className="rounded" checked={planosVisiveis.length > 0 && planosVisiveis.every((p) => selPlanos.has(p.id))}
                       onChange={(e) => { const n = new Set(selPlanos); planosVisiveis.forEach((p) => (e.target.checked ? n.add(p.id) : n.delete(p.id))); setSelPlanos(n); }} /></th>
-                    <th className="text-left py-1.5">Plano</th><th className="text-left py-1.5">Tipo</th><th className="text-left py-1.5">Ativos</th><th className="text-left py-1.5">Próximo vencimento</th>
+                    <th className="text-left py-2 px-3">Plano</th><th className="text-left py-2 px-3 w-20">Tipo</th><th className="text-left py-2 px-3">Ativos</th><th className="text-left py-2 px-3 w-40">Próximo vencimento</th>
                   </tr></thead>
                   <tbody>{planosVisiveis.map((p) => {
                     const aps = p.ativos.filter((a) => a.ativo && a.ativoRef.ativo);
@@ -145,10 +148,10 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                     return (
                       <tr key={p.id} className="border-t border-border/60 cursor-pointer hover:bg-muted/40" onClick={() => { const n = new Set(selPlanos); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); setSelPlanos(n); }}>
                         <td className="px-3 py-1.5"><input type="checkbox" className="rounded" checked={selPlanos.has(p.id)} readOnly /></td>
-                        <td className="py-1.5"><span className="font-mono text-xs text-muted-foreground mr-1.5">{p.codigo}</span><span className="text-foreground">{p.nome}</span>{p.rota && <span className="ml-1.5 text-[11px] text-info">rota {p.rota}</span>}</td>
-                        <td className="py-1.5 text-xs text-muted-foreground">{p.tipo?.sigla ?? "—"}</td>
-                        <td className="py-1.5 text-xs text-muted-foreground" title={aps.map((a) => `${a.ativoRef.tag} ${a.ativoRef.nome}`).join("\n")}>{aps.length === 1 ? `${aps[0].ativoRef.tag} ${aps[0].ativoRef.nome}` : `${aps.length} ativos`}{abertas > 0 && <span className="text-warning"> · {abertas} com OS aberta</span>}</td>
-                        <td className={cn("py-1.5 text-xs whitespace-nowrap", prox && prox.slice(0, 10) < iso(new Date()) ? "text-danger" : "text-muted-foreground")}>{prox ? fmtData(prox) : "—"}</td>
+                        <td className="py-1.5 px-3"><span className="font-mono text-xs text-muted-foreground mr-1.5">{p.codigo}</span><span className="text-foreground">{p.nome}</span>{p.rota && <span className="ml-1.5 text-[11px] text-info">rota {p.rota}</span>}</td>
+                        <td className="py-1.5 px-3 text-xs text-muted-foreground">{p.tipo?.sigla ?? "—"}</td>
+                        <td className="py-1.5 px-3 text-xs text-muted-foreground" title={aps.map((a) => `${a.ativoRef.tag} ${a.ativoRef.nome}`).join("\n")}>{aps.length === 1 ? `${aps[0].ativoRef.tag} ${aps[0].ativoRef.nome}` : `${aps.length} ativos`}{abertas > 0 && <span className="text-warning"> · {abertas} com OS aberta</span>}</td>
+                        <td className={cn("py-1.5 px-3 text-xs whitespace-nowrap", prox && prox.slice(0, 10) < iso(new Date()) ? "text-danger" : "text-muted-foreground")}>{prox ? fmtData(prox) : "—"}</td>
                       </tr>
                     );
                   })}</tbody>
@@ -165,6 +168,10 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                 <b className="text-foreground">{selItens.size}</b> de {geraveis.length} OS a criar
                 <span className="text-muted-foreground"> · até {fmtData(ate)}{fora.length ? ` · ${fora.length} fora (já têm OS)` : ""}</span>
               </p>
+              <div className="relative w-72">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                <input value={buscaSim} onChange={(e) => setBuscaSim(e.target.value)} placeholder="Buscar ativo ou plano…" className="h-9 w-full pl-8 pr-2 text-sm border border-border rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-info/50" />
+              </div>
               <div className="flex rounded-lg border border-border overflow-hidden text-sm">
                 <button onClick={() => setVisao("lista")} className={cn("px-3 py-1.5 inline-flex items-center gap-1.5", visao === "lista" ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}><List className="w-4 h-4" /> Lista</button>
                 <button onClick={() => setVisao("calendario")} className={cn("px-3 py-1.5 inline-flex items-center gap-1.5", visao === "calendario" ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}><CalendarDays className="w-4 h-4" /> Calendário</button>
@@ -176,16 +183,16 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                 <table className="w-full text-sm">
                   <thead className="bg-muted text-xs text-muted-foreground sticky top-0"><tr>
                     <th className="w-8 px-3 py-1.5 text-left"><input type="checkbox" className="rounded" checked={geraveis.length > 0 && geraveis.every((i) => selItens.has(i.planoAtivoId))} onChange={(e) => setSelItens(e.target.checked ? new Set(geraveis.map((i) => i.planoAtivoId)) : new Set())} /></th>
-                    <th className="text-left py-1.5">Programada</th><th className="text-left py-1.5">Ativo</th><th className="text-left py-1.5">Plano</th><th className="text-left py-1.5">Motivo</th><th className="text-left py-1.5">Inclui</th>
+                    <th className="text-left py-2 w-28">Programada</th><th className="text-left py-2 px-3">Ativo</th><th className="text-left py-2 px-3">Plano</th><th className="text-left py-2 px-3 w-56">Motivo</th><th className="text-left py-2 px-3">Inclui</th>
                   </tr></thead>
-                  <tbody>{itens.map((i) => (
+                  <tbody>{itensVisiveis.map((i) => (
                     <tr key={i.planoAtivoId} className={cn("border-t border-border/60 align-top", i.bloqueio && "opacity-50")}>
                       <td className="px-3 py-1.5"><input type="checkbox" className="rounded" disabled={!!i.bloqueio} checked={selItens.has(i.planoAtivoId)} onChange={(e) => toggleItem(i.planoAtivoId, e.target.checked)} /></td>
                       <td className="py-1.5 text-xs whitespace-nowrap">{fmtData(i.programadaPara)}<span className="block text-muted-foreground">prazo {fmtData(i.prazo)}</span></td>
-                      <td className="py-1.5">{i.ativo}</td>
-                      <td className="py-1.5 text-xs"><span className="text-muted-foreground">{i.planoCodigo}</span> {i.plano}{i.rota && <span className="block text-info">rota {i.rota}</span>}</td>
-                      <td className={cn("py-1.5 text-xs", i.atrasada ? "text-danger font-medium" : "text-muted-foreground")}>{i.motivo}</td>
-                      <td className="py-1.5 text-xs text-muted-foreground">
+                      <td className="py-1.5 px-3">{i.ativo}</td>
+                      <td className="py-1.5 px-3 text-xs"><span className="text-muted-foreground">{i.planoCodigo}</span> {i.plano}{i.rota && <span className="block text-info">rota {i.rota}</span>}</td>
+                      <td className={cn("py-1.5 px-3 text-xs", i.atrasada ? "text-danger font-medium" : "text-muted-foreground")}>{i.motivo}</td>
+                      <td className="py-1.5 px-3 text-xs text-muted-foreground">
                         {i.bloqueio ? <>{i.bloqueio}{i.osAberta && <> — {onAbrirOS ? <button type="button" onClick={() => { onOpenChange(false); onAbrirOS(i.osAberta!.id); }} className="text-info hover:underline">{i.osAberta.numero}</button> : i.osAberta.numero}</>}</>
                           : `${i.checklist} itens de checklist${i.kit ? ` · kit ${i.kit}` : ""}`}
                       </td>
@@ -205,7 +212,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                   {diasDoMes.map((d) => {
                     const k = iso(d); const lista = porDia.get(k) ?? []; const doMes = d.getMonth() === mes.getMonth(); const hoje = k === iso(new Date());
                     return (
-                      <div key={k} className={cn("border-r border-b border-border min-h-[5.5rem] p-1 space-y-0.5", !doMes && "bg-muted/30")}>
+                      <div key={k} className={cn("border-r border-b border-border min-h-[7rem] p-1 space-y-0.5", !doMes && "bg-muted/30")}>
                         <div className={cn("text-[11px] text-right", hoje ? "text-info font-bold" : doMes ? "text-muted-foreground" : "text-muted-foreground/40")}>{d.getDate()}</div>
                         {lista.map((i) => (
                           <button key={i.planoAtivoId} type="button" onClick={() => toggleItem(i.planoAtivoId, !selItens.has(i.planoAtivoId))} title={`${i.planoCodigo} ${i.plano}\n${i.ativo}\n${i.motivo}`}
