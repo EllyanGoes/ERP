@@ -81,7 +81,7 @@ export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou }: {
     aSolicitar: linhas.filter((l) => l.s === "A_SOLICITAR").length,
   }), [linhas]);
   const selecionaveis = linhas.filter((l) => l.s === "A_SOLICITAR").map((l) => l.p.colaboradorId);
-  const selAtivos = [...sel].filter((id) => selecionaveis.includes(id));
+  const selAtivos = Array.from(sel).filter((id) => selecionaveis.includes(id));
   const dataISO = t?.data.slice(0, 10) ?? "";
 
   return (

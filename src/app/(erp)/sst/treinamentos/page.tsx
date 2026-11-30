@@ -69,9 +69,9 @@ function Treinamentos() {
   const [marcando, setMarcando] = useState(false);
   async function marcarSolicitados() {
     const porTurma = new Map<string, string[]>();
-    for (const k of selCert) { const [tid, cid] = k.split("|"); porTurma.set(tid, [...(porTurma.get(tid) ?? []), cid]); }
+    for (const k of Array.from(selCert)) { const [tid, cid] = k.split("|"); porTurma.set(tid, [...(porTurma.get(tid) ?? []), cid]); }
     setMarcando(true);
-    for (const [tid, ids] of porTurma) {
+    for (const [tid, ids] of Array.from(porTurma)) {
       await fetch(`/api/sst/treinamentos/${tid}/participantes`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "solicitar", colaboradorIds: ids }) }).catch(() => {});
     }
     setMarcando(false); setSelCert(new Set()); load();

@@ -276,6 +276,34 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
     const r = await api(`/api/pcm/os/${id}/servicos`, "PATCH", { linhaId, ...campos });
     if (!r.ok) setMsg(r.error!); else load();
   }
+  // "Pendentes como OK": responde OK em lote nos itens OK/NOK sem resposta.
+  const [confirmarOk, setConfirmarOk] = useState(false);
+  const [marcandoOk, setMarcandoOk] = useState(false);
+  const pendentesOk = (o?.servicos ?? []).filter((x) => x.tipoResposta === "OK_NOK" && !x.resposta);
+  async function marcarPendentesOk() {
+    setMarcandoOk(true);
+    for (const x of pendentesOk) {
+      const r = await api(`/api/pcm/os/${id}/servicos`, "PATCH", { linhaId: x.id, resposta: "OK" });
+      if (!r.ok) { setMsg(r.error!); break; }
+    }
+    setMarcandoOk(false); setConfirmarOk(false); load();
+  }
+  // NOK → corretiva: abre uma OS corretiva do mesmo ativo com a atividade como descrição.
+  const [corretivaDe, setCorretivaDe] = useState<string | null>(null);
+  const [corretivaCriada, setCorretivaCriada] = useState<Record<string, string>>({});
+  async function abrirCorretiva(x: Servico) {
+    if (!o?.ativo) return;
+    const tipo = lk.tipos.find((t) => t.natureza === "CORRETIVA" && t.contaComoFalha) ?? lk.tipos.find((t) => t.natureza === "CORRETIVA");
+    if (!tipo) { setMsg("Nenhum tipo de manutenção corretiva cadastrado."); return; }
+    setCorretivaDe(x.id);
+    const r = await api<{ id: string; numero: string }>("/api/pcm/os", "POST", {
+      ativoId: o.ativo.id, tipoId: tipo.id, prioridade: "ALTA",
+      descricao: `${x.descricao} — não conforme na ${o.numero}${x.sintoma ? ` (${x.sintoma.descricao})` : ""}`,
+    });
+    setCorretivaDe(null);
+    if (!r.ok) { setMsg(r.error!); return; }
+    setCorretivaCriada((m) => ({ ...m, [x.id]: r.data!.numero }));
+  }
   async function removerServico(linhaId: string) {
     const r = await api(`/api/pcm/os/${id}/servicos?linhaId=${linhaId}`, "DELETE");
     if (!r.ok) setMsg(r.error!); else load();
@@ -429,6 +457,9 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
     },
   ];
 
+  // Próxima ação natural (botão em destaque na régua).
+  const proxima = (["iniciar", "retomar", "encerrar", "concluir"] as const).find((a) => pode(a)) ?? null;
+
   const subtitulo = `${o.tipo.sigla} — ${o.tipo.nome}${o.plano ? ` · plano ${o.plano.codigo} ${o.plano.nome}` : ""}${o.codOrdLegado ? " · importada do Engeman" : ""}`;
   const menuAcoes = (["planejar", "devolver", "reabrir", "cancelar"] as const).filter(pode);
   const botoesCabecalho = (
@@ -514,12 +545,9 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
         {msg && <div className="text-sm text-danger bg-danger/5 border border-danger/30 rounded-lg px-3 py-2 flex items-start gap-2"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /><span className="flex-1 whitespace-pre-line">{msg}</span><button onClick={() => setMsg("")}><X className="w-4 h-4" /></button></div>}
 
         {/* ── Status: régua com 4 botões + linha do tempo ───────────────────── */}
-        <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-foreground">Status</h3>
-            {o.status === "CANCELADA" ? <StatusOSBadge s="CANCELADA" /> : <span className="text-xs text-muted-foreground">{STATUS_LABEL_CURTO[o.status]}</span>}
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="bg-card border border-border rounded-xl px-4 py-3 space-y-2.5">
+          {o.status === "CANCELADA" && <div className="flex justify-end"><StatusOSBadge s="CANCELADA" /></div>}
+          <div className="flex flex-wrap items-center gap-1.5">
             {regua.map((b) => {
               const atual = grupoAtual === b.key;
               const clicavel = !atual && b.acoes.length > 0 && !executando;
@@ -533,18 +561,24 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                   onClick={() => clicarAcao(b.acoes)}
                   title={b.bloqueio ?? (b.acoes.length ? b.acoes.map((a) => ACAO[a].label).join(" / ") : undefined)}
                   className={cn(
-                    "flex flex-col items-center justify-center gap-1 rounded-lg border px-2 py-3 text-sm font-medium transition-colors",
+                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
                     atual ? b.ativo : "border-border bg-card",
                     !atual && (clicavel ? "hover:bg-muted text-foreground" : "opacity-60 cursor-not-allowed " + b.inativo),
                     validar && "ring-2 ring-purple-500/40 hover:bg-purple-500/20 cursor-pointer opacity-100",
                   )}
                 >
-                  <b.icon className="w-5 h-5" />
+                  <b.icon className="w-4 h-4" />
                   <span>{b.label}</span>
-                  {b.sub && <span className="text-[11px] font-normal opacity-80 text-center leading-tight">{b.sub}</span>}
+                  {b.sub && <span className="font-normal opacity-80">· {b.sub}</span>}
                 </button>
               );
             })}
+            {proxima && (
+              <Button size="sm" className="ml-auto gap-1.5" disabled={executando} onClick={() => clicarAcao([proxima])}>
+                {proxima === "concluir" ? <Check className="w-3.5 h-3.5" /> : proxima === "encerrar" ? <CheckCircle2 className="w-3.5 h-3.5" /> : <PlayCircle className="w-3.5 h-3.5" />}
+                {ACAO[proxima].label}
+              </Button>
+            )}
           </div>
           <LinhaTempoStatus o={o} agora={agora} prazoAtrasado={prazoAtrasado} />
 
@@ -681,6 +715,15 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                 <div className="text-sm font-semibold text-foreground">Atividades · {atvFeitas}/{o.servicos.length}</div>
                 {o.servicos.length > 0 && <div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden max-w-md"><div className="h-full bg-success transition-all" style={{ width: `${(atvFeitas / o.servicos.length) * 100}%` }} /></div>}
               </div>
+              {!fechada && pendentesOk.length > 0 && (confirmarOk ? (
+                <span className="inline-flex items-center gap-1.5 text-xs">
+                  Marcar {pendentesOk.length} pendente(s) como OK?
+                  <Button size="sm" className="h-7 px-2.5" disabled={marcandoOk} onClick={marcarPendentesOk}>{marcandoOk ? "Marcando…" : "Confirmar"}</Button>
+                  <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setConfirmarOk(false)}>Cancelar</Button>
+                </span>
+              ) : (
+                <Button size="sm" variant="outline" className="gap-1" onClick={() => setConfirmarOk(true)} title="Responde OK em todos os itens de checklist ainda sem resposta"><CheckCircle2 className="w-3.5 h-3.5 text-success" /> Pendentes como OK</Button>
+              ))}
               {!fechada && <Button size="sm" variant="outline" className="gap-1" onClick={() => abrirServico()}><Plus className="w-3.5 h-3.5" /> Atividade</Button>}
             </div>
             {faltaFalha && <p className="text-xs text-warning bg-warning/5 border border-warning/30 rounded-lg px-3 py-2">OS corretiva: registre numa atividade o sintoma (defeito) e a causa — é isso que alimenta MTBF, MTTR e FMEA.</p>}
@@ -708,7 +751,7 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                   <Check className="w-3.5 h-3.5" />{s.executado ? "Executado" : "Marcar executado"}
                 </button>
               );
-              const temDetalhe = !!(s.sintoma || s.causa) || (est === "nok" && !s.sintoma && !fechada) || s.materiais.length > 0 || novoItem?.onde === s.id;
+              const temDetalhe = !!(s.sintoma || s.causa) || (est === "nok" && !fechada) || s.materiais.length > 0 || novoItem?.onde === s.id;
               return (
                 <div key={s.id} className={cn("bg-card border border-border rounded-lg border-l-4", BORDA_ATV[est])}>
                   <div className="flex items-center gap-3 px-3 py-2">
@@ -738,13 +781,23 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
 
                   {temDetalhe && (
                     <div className="px-3 pb-2.5 pl-12 space-y-2">
-                      {(s.sintoma || s.causa) && (
+                      {(s.sintoma || s.causa) && !(est === "nok" && !fechada) && (
                         <div className="text-xs grid grid-cols-1 sm:grid-cols-2 gap-1">
                           <div><span className="text-muted-foreground">Sintoma: </span>{s.sintoma?.descricao ?? "—"}</div>
                           <div><span className="text-muted-foreground">Causa: </span>{s.causa?.descricao ?? "—"}</div>
                         </div>
                       )}
-                      {est === "nok" && !s.sintoma && !fechada && <p className="text-[11px] text-danger">Não conforme — registre o sintoma/causa (lápis) ou abra uma corretiva.</p>}
+                      {est === "nok" && !fechada && (
+                        <div className="rounded-lg border border-danger/30 bg-danger/5 p-2 flex flex-wrap items-end gap-2">
+                          <div className="w-60"><p className="text-[11px] text-danger mb-0.5">Sintoma (defeito)</p>
+                            <ComboboxWithCreate value={s.sintomaId ?? ""} onChange={(v) => patchServico(s.id, { sintomaId: v })} allowNone options={lk.sintomas.map((x) => ({ value: x.id, label: x.descricao }))} placeholder="Escolha o sintoma…" /></div>
+                          <div className="w-60"><p className="text-[11px] text-danger mb-0.5">Causa</p>
+                            <ComboboxWithCreate value={s.causaId ?? ""} onChange={(v) => patchServico(s.id, { causaId: v })} allowNone options={lk.causas.map((x) => ({ value: x.id, label: x.descricao }))} placeholder="Escolha a causa…" /></div>
+                          {o.ativo && (corretivaCriada[s.id]
+                            ? <span className="text-xs text-success">Corretiva {corretivaCriada[s.id]} aberta</span>
+                            : <Button size="sm" variant="outline" className="h-9 gap-1 border-danger/40 text-danger hover:bg-danger/10" disabled={corretivaDe === s.id} onClick={() => abrirCorretiva(s)}><Wrench className="w-3.5 h-3.5" />{corretivaDe === s.id ? "Abrindo…" : "Abrir corretiva"}</Button>)}
+                        </div>
+                      )}
                       {(s.materiais.length > 0 || novoItem?.onde === s.id) && (
                         <div className="rounded-lg border border-border/70 p-1.5 space-y-1">
                           {s.materiais.map((m) => (

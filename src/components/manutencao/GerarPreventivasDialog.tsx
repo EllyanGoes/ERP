@@ -67,7 +67,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
 
   async function simular() {
     setCarregando(true); setErro("");
-    const qs = new URLSearchParams({ ate, planos: [...selPlanos].join(",") });
+    const qs = new URLSearchParams({ ate, planos: Array.from(selPlanos).join(",") });
     const r = await api<Item[]>(`/api/pcm/preventivas?${qs}`, "GET");
     setCarregando(false);
     if (!r.ok) { setErro(r.error!); return; }
@@ -81,7 +81,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
 
   async function criar() {
     setCarregando(true); setErro("");
-    const r = await api<{ geradas: { numero: string; plano: string; ativo: string }[] }>("/api/pcm/preventivas", "POST", { planoAtivoIds: [...selItens], ate });
+    const r = await api<{ geradas: { numero: string; plano: string; ativo: string }[] }>("/api/pcm/preventivas", "POST", { planoAtivoIds: Array.from(selItens), ate });
     setCarregando(false);
     if (!r.ok) { setErro(r.error!); return; }
     setGeradas(r.data!.geradas);
