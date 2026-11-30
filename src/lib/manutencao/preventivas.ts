@@ -30,6 +30,8 @@ export type ItemPrevia = {
   disparo: Previsao["disparo"];
   // null = vai gerar; senão o motivo de não gerar
   bloqueio: string | null; osAberta: { id: string; numero: string } | null;
+  /** Data/hora em que a OS nasceria programada e o prazo (simulação/calendário). */
+  programadaPara: string; prazo: string;
 };
 export type ResultadoGeracao = {
   geradas: { numero: string; plano: string; ativo: string }[]; puladas: number;
@@ -44,11 +46,12 @@ export type ResultadoGeracao = {
  * `previa: true` não grava nada: devolve o que seria gerado (e o que fica de fora,
  * com o motivo). `somente`: gera só essas aplicações (planoAtivoId) da prévia.
  */
-export async function gerarPreventivas(opts: { empresaId?: string; usuario?: string; ate?: Date; previa?: boolean; somente?: string[] } = {}): Promise<ResultadoGeracao> {
+export async function gerarPreventivas(opts: { empresaId?: string; usuario?: string; ate?: Date; previa?: boolean; somente?: string[]; planoIds?: string[] } = {}): Promise<ResultadoGeracao> {
   const agora = opts.ate ?? new Date();
   const aplicacoes = await db.manutPlanoAtivo.findMany({
     where: {
       ativo: true, plano: { ativo: true, ...(opts.empresaId ? { empresaId: opts.empresaId } : {}) }, ativoRef: { ativo: true },
+      ...(opts.planoIds ? { planoId: { in: opts.planoIds } } : {}),
       ...(opts.somente ? { id: { in: opts.somente } } : {}),
     },
     include: {
@@ -71,7 +74,8 @@ export async function gerarPreventivas(opts: { empresaId?: string; usuario?: str
 
     // Fim do plano atingido: encerra a aplicação (só na rodada que grava) e não gera.
     if (prev.encerrada) {
-      if (!opts.previa) { await db.manutPlanoAtivo.update({ where: { id: pa.id }, data: { ativo: false } }); res.encerradas++; }
+      // Só encerra de verdade quando a referência é hoje (horizonte futuro só simula o fim).
+      if (!opts.previa && agora.getTime() <= Date.now() + 60_000) { await db.manutPlanoAtivo.update({ where: { id: pa.id }, data: { ativo: false } }); res.encerradas++; }
       continue;
     }
     // Lembrete aos responsáveis N dias antes do vencimento (rodada geral do cron).
@@ -94,6 +98,7 @@ export async function gerarPreventivas(opts: { empresaId?: string; usuario?: str
         checklist: m.tarefas.length, kit: m.materiais.length, rota: pa.plano.rota ?? null,
         bloqueio: aberta ? "já tem OS aberta deste plano no ativo" : jaExiste ? "OS deste vencimento já gerada" : null,
         osAberta: aberta ?? jaExiste ?? null,
+        programadaPara: m.programadaPara.toISOString(), prazo: m.prazo.toISOString(),
       });
       continue;
     }

@@ -25,7 +25,7 @@ import {
   Loader2, MapPin, Plus, Search, SlidersHorizontal, Table2, UserRound, Users, X,
 } from "lucide-react";
 import {
-  AtivoCombobox, DataHora, OPCOES_PRIORIDADE, api, fmtData, useManutLookups,
+  AtivoCombobox, DataHora, OPCOES_PRIORIDADE, api, useManutLookups,
 } from "@/components/manutencao/comum";
 import { dataReferenciaOS, type OSResumo } from "@/components/manutencao/os-quadro";
 import { SITUACOES_OS } from "@/components/manutencao/OSListaView";
@@ -33,6 +33,7 @@ import OSKanbanView from "@/components/manutencao/OSKanbanView";
 import OSListaView from "@/components/manutencao/OSListaView";
 import OSCalendarioView from "@/components/manutencao/OSCalendarioView";
 import OrdemServicoDetalhe from "@/components/manutencao/OrdemServicoDetalhe";
+import GerarPreventivasDialog from "@/components/manutencao/GerarPreventivasDialog";
 import { NovaSolicitacaoDialog, TriagemSolicitacaoDialog, type AcaoTriagem, type SS } from "@/components/manutencao/SolicitacaoDialogs";
 
 type Visao = "kanban" | "lista" | "calendario";
@@ -213,28 +214,8 @@ function QuadroOS() {
     setOpen(false); load(true); abrirOS(r.data!.id);
   }
 
-  // ── Preventivas: prévia do que vai ser gerado, escolhe e gera ─────────────
-  type Previa = { planoAtivoId: string; plano: string; planoCodigo: string; ativo: string; gatilho: string; vencimento: string | null; medida: { alvo: number; atual: number; unidade: string } | null; atrasada: boolean; checklist: number; kit: number; rota?: string | null; bloqueio: string | null; osAberta: { id: string; numero: string } | null };
-  const [previa, setPrevia] = useState<Previa[] | null>(null);
-  const [selPrev, setSelPrev] = useState<Set<string>>(new Set());
-  const [gerando, setGerando] = useState(false); const [msgGerar, setMsgGerar] = useState("");
-  async function abrirPrevia() {
-    setGerando(true); setMsgGerar("");
-    const r = await api<Previa[]>("/api/pcm/preventivas", "GET");
-    setGerando(false);
-    if (!r.ok) { setMsgGerar(r.error!); return; }
-    setPrevia(r.data!);
-    setSelPrev(new Set(r.data!.filter((p) => !p.bloqueio).map((p) => p.planoAtivoId)));
-  }
-  async function gerar() {
-    setGerando(true);
-    const r = await api<{ geradas: { numero: string }[] }>("/api/pcm/preventivas", "POST", { planoAtivoIds: Array.from(selPrev) });
-    setGerando(false);
-    if (!r.ok) { setMsgGerar(r.error!); return; }
-    setPrevia(null);
-    setMsgGerar(r.data!.geradas.length ? `${r.data!.geradas.length} preventiva(s) gerada(s): ${r.data!.geradas.map((g) => g.numero).join(", ")}` : "Nenhuma preventiva gerada.");
-    load(true);
-  }
+  // ── Preventivas: planos → simulação (lista/calendário) → confirmar ───────
+  const [gerarAberto, setGerarAberto] = useState(false);
 
   const nFiltros = [equipeId, tipoId, prioridade, minhas, executanteId, ativoFiltro, periodo.from || periodo.to].filter(Boolean).length + (visao === "lista" && situacao !== "abertas" ? 1 : 0);
   const temFiltro = nFiltros > 0 || !!busca;
@@ -264,7 +245,7 @@ function QuadroOS() {
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar Ordem de Serviço (nº, descrição, ativo…)" className="h-9 w-full pl-9 pr-3 text-sm border border-border rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-info/50" />
         </div>
         <div className="shrink-0 flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={abrirPrevia} disabled={gerando} title="Gerar preventivas (com prévia)" aria-label="Gerar preventivas" className="h-9 w-9 p-0">{gerando && !previa ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarClock className="w-4 h-4" />}</Button>
+          <Button size="sm" variant="outline" onClick={() => setGerarAberto(true)} title="Gerar OS preventivas dos planos (simulação antes de criar)" className="h-9 gap-1.5"><CalendarClock className="w-4 h-4" /> Gerar preventivas</Button>
           <Button size="sm" onClick={abrirNova} className="h-9 gap-1.5"><Plus className="w-4 h-4" /> Adicionar</Button>
         </div>
       </div>
@@ -300,11 +281,6 @@ function QuadroOS() {
         </span>
       </div>
 
-      {msgGerar && (
-        <div className="px-6 pt-3 shrink-0">
-          <p className="text-sm text-muted-foreground bg-muted/50 border border-border rounded-lg px-3 py-2 flex items-start gap-2"><span className="flex-1">{msgGerar}</span><button onClick={() => setMsgGerar("")} className="hover:text-foreground"><X className="w-4 h-4" /></button></p>
-        </div>
-      )}
 
       {/* ── Visão ativa ─────────────────────────────────────────────────────── */}
       <div className="flex-1 min-h-0 overflow-auto">
@@ -368,36 +344,7 @@ function QuadroOS() {
           <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button><Button onClick={criar} disabled={saving}>{saving ? "Criando…" : "Criar e abrir"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={!!previa} onOpenChange={(v) => !v && setPrevia(null)}>
-        <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col">
-          <DialogHeader><DialogTitle>Preventivas a gerar</DialogTitle></DialogHeader>
-          {previa && (previa.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma preventiva vencendo agora (considerando a antecedência de cada plano).</p> : (
-            <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1">
-              <div className="flex items-center gap-3 text-xs text-muted-foreground mb-2">
-                <label className="flex items-center gap-1.5"><input type="checkbox" className="rounded" checked={previa.filter((p) => !p.bloqueio).every((p) => selPrev.has(p.planoAtivoId))} onChange={(e) => setSelPrev(e.target.checked ? new Set(previa.filter((p) => !p.bloqueio).map((p) => p.planoAtivoId)) : new Set())} /> Marcar todas</label>
-                <span>{selPrev.size} selecionada(s) · {previa.filter((p) => p.bloqueio).length} fora (já têm OS)</span>
-              </div>
-              <table className="w-full text-sm">
-                <thead className="text-xs text-muted-foreground"><tr><th className="w-6" /><th className="text-left py-1">Ativo</th><th className="text-left py-1">Plano</th><th className="text-left py-1">Vencimento</th><th className="text-left py-1">Inclui</th></tr></thead>
-                <tbody>{previa.map((p) => (
-                  <tr key={p.planoAtivoId} className={cn("border-t border-border/60 align-top", p.bloqueio && "opacity-50")}>
-                    <td className="py-1.5"><input type="checkbox" className="rounded" disabled={!!p.bloqueio} checked={selPrev.has(p.planoAtivoId)} onChange={(e) => { const n = new Set(selPrev); if (e.target.checked) n.add(p.planoAtivoId); else n.delete(p.planoAtivoId); setSelPrev(n); }} /></td>
-                    <td className="py-1.5">{p.ativo}</td>
-                    <td className="py-1.5 text-xs"><span className="text-muted-foreground">{p.planoCodigo}</span> {p.plano}</td>
-                    <td className={cn("py-1.5 text-xs whitespace-nowrap", p.atrasada ? "text-danger font-medium" : "text-muted-foreground")}>
-                      {p.gatilho === "CALENDARIO" ? fmtData(p.vencimento) : `${p.medida?.atual} / ${p.medida?.alvo} ${p.medida?.unidade}`}{p.atrasada && " · atrasada"}
-                    </td>
-                    <td className="py-1.5 text-xs text-muted-foreground">
-                      {p.bloqueio ? <>{p.bloqueio}{p.osAberta && <> — <button type="button" onClick={() => { const id = p.osAberta!.id; setPrevia(null); abrirOS(id); }} className="text-info hover:underline">{p.osAberta.numero}</button></>}</> : `${p.checklist} itens de checklist${p.kit ? ` · kit ${p.kit}` : ""}${p.rota ? ` · rota ${p.rota} (sai numa OS só com os pontos da rota)` : ""}`}
-                    </td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
-          ))}
-          <DialogFooter><Button variant="outline" onClick={() => setPrevia(null)}>Cancelar</Button><Button onClick={gerar} disabled={gerando || selPrev.size === 0}>{gerando ? "Gerando…" : `Gerar ${selPrev.size} OS`}</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <GerarPreventivasDialog open={gerarAberto} onOpenChange={setGerarAberto} onGeradas={() => load(true)} onAbrirOS={abrirOS} />
     </div>
   );
 }
