@@ -6,9 +6,9 @@ import { somaMeses } from "@/lib/sst";
 import { salvarNaLixeira } from "@/lib/lixeira";
 
 const INCLUDE = {
-  tipo: { select: { id: true, nome: true, norma: true, validadeMeses: true } },
+  tipo: { select: { id: true, nome: true, norma: true, validadeMeses: true, emiteCertificado: true } },
   instrutorCadastro: { select: { id: true, nome: true, entidade: true } },
-  participantes: { include: { colaborador: { select: { id: true, nome: true } } } },
+  participantes: { include: { colaborador: { select: { id: true, nome: true, ativo: true } } } },
 };
 
 // GET /api/sst/treinamentos?colaboradorId=
@@ -74,6 +74,7 @@ export async function PATCH(req: NextRequest) {
         ...(b.entidade !== undefined ? { entidade: b.entidade?.trim() || null } : {}),
         ...(b.cargaHoraria !== undefined ? { cargaHoraria: b.cargaHoraria ? Number(b.cargaHoraria) : null } : {}),
         ...(b.listaPresencaDocumentoId !== undefined ? { listaPresencaDocumentoId: b.listaPresencaDocumentoId || null } : {}),
+        ...(b.observacoes !== undefined ? { observacoes: b.observacoes?.trim() || null } : {}),
       },
     });
     if (ids) {

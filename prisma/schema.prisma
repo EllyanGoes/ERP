@@ -5664,6 +5664,9 @@ model SstTreinamentoTipo {
   norma         String?
   cargaHoraria  Int?
   validadeMeses Int?
+  // Emite certificado por participante (externo/NR). false = só a lista de
+  // presença comprova (ex.: integração, DDS) — não gera pendência de certificado.
+  emiteCertificado Boolean             @default(true)
   ativo         Boolean                @default(true)
   empresa       Empresa                @relation(fields: [empresaId], references: [id])
   requisitos    SstFuncaoTreinamento[]
@@ -5731,6 +5734,10 @@ model SstTreinamentoParticipante {
   colaboradorId          String
   validade               DateTime?
   certificadoDocumentoId String?
+  // Fluxo do certificado: a solicitar (sem nada) → solicitado (data/quem) →
+  // emitido (certificadoDocumentoId no GED).
+  certificadoSolicitadoEm  DateTime?
+  certificadoSolicitadoPor String?
   aprovado               Boolean        @default(true)
   treinamento            SstTreinamento @relation(fields: [treinamentoId], references: [id], onDelete: Cascade)
   colaborador            Colaborador    @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)

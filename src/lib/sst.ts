@@ -15,6 +15,7 @@ export type TipoPendenciaSst =
   | "ASO_INEXISTENTE" | "ASO_VENCIDO" | "ASO_VENCE_EM_BREVE" | "ASO_INAPTO" | "ASO_DEMISSIONAL_PENDENTE" | "ASO_RETORNO_PENDENTE"
   | "EXAME_PENDENTE"
   | "TREINAMENTO_FALTANDO" | "TREINAMENTO_VENCIDO" | "TREINAMENTO_VENCE_EM_BREVE"
+  | "CERTIFICADO_A_SOLICITAR" | "CERTIFICADO_AGUARDANDO" | "LISTA_PRESENCA_PENDENTE"
   | "MAQUINA_NAO_AVALIADA" | "MAQUINA_NAO_CONFORME" | "MAQUINA_INTERDITADA"
   | "CAT_NAO_EMITIDA" | "INCIDENTE_SEM_ACAO" | "ACAO_ATRASADA"
   | "INSPECAO_ATRASADA" | "INSPECAO_VENCE_EM_BREVE"
@@ -294,6 +295,49 @@ export async function pendenciasProcessos(empresaId: string, nColaboradores: num
   };
 }
 
+// ── Comprovação dos treinamentos (por TURMA, não por colaborador) ──────────
+/** Dias após a turma para cobrar a lista de presença assinada. */
+export const LISTA_PRESENCA_DIAS = 3;
+/** Dias de espera da emissão (solicitada) antes de virar pendência MÉDIA. */
+export const CERTIFICADO_ESPERA_DIAS = 30;
+
+/**
+ * Pendências de comprovação das turmas já realizadas: lista de presença
+ * assinada não anexada e certificados (tipo que emite) a solicitar / aguardando
+ * emissão. Agregadas por turma ("NR-35 de 12/11: 5 a solicitar"). Só
+ * participantes aprovados e ativos contam.
+ */
+export async function pendenciasComprovacaoTreinamentos(empresaId: string, hoje = new Date()): Promise<PendenciaSst[]> {
+  const out: PendenciaSst[] = [];
+  const turmas = await prismaSemEscopo.sstTreinamento.findMany({
+    where: { empresaId, data: { lte: hoje } },
+    select: {
+      id: true, data: true, listaPresencaDocumentoId: true,
+      tipo: { select: { nome: true, emiteCertificado: true } },
+      participantes: { where: { aprovado: true, colaborador: { ativo: true } }, select: { certificadoDocumentoId: true, certificadoSolicitadoEm: true } },
+    },
+  });
+  for (const t of turmas) {
+    if (t.participantes.length === 0) continue;
+    const rotulo = `${t.tipo.nome} de ${t.data.toLocaleDateString("pt-BR")}`;
+    const link = `/sst/treinamentos?turma=${t.id}`;
+    if (!t.listaPresencaDocumentoId && diasAte(t.data, hoje) <= -LISTA_PRESENCA_DIAS) {
+      out.push({ tipo: "LISTA_PRESENCA_PENDENTE", severidade: "MEDIA", titulo: `${rotulo}: lista de presença assinada não anexada`, detalhe: `${t.participantes.length} participante(s)`, referenciaId: t.id, vence: t.data, link });
+    }
+    if (!t.tipo.emiteCertificado) continue;
+    const semCert = t.participantes.filter((p) => !p.certificadoDocumentoId);
+    const aSolicitar = semCert.filter((p) => !p.certificadoSolicitadoEm).length;
+    const aguardando = semCert.filter((p) => p.certificadoSolicitadoEm);
+    if (aSolicitar) out.push({ tipo: "CERTIFICADO_A_SOLICITAR", severidade: "MEDIA", titulo: `${rotulo}: ${aSolicitar} certificado(s) a solicitar`, detalhe: "Treinamento feito, emissão ainda não pedida", referenciaId: t.id, vence: t.data, link });
+    if (aguardando.length) {
+      const maisAntiga = aguardando.reduce((m, p) => (p.certificadoSolicitadoEm! < m ? p.certificadoSolicitadoEm! : m), aguardando[0].certificadoSolicitadoEm!);
+      const dias = -diasAte(maisAntiga, hoje);
+      out.push({ tipo: "CERTIFICADO_AGUARDANDO", severidade: dias > CERTIFICADO_ESPERA_DIAS ? "MEDIA" : "BAIXA", titulo: `${rotulo}: ${aguardando.length} certificado(s) aguardando emissão`, detalhe: `Solicitado há ${dias} dia(s)`, referenciaId: t.id, vence: maisAntiga, link });
+    }
+  }
+  return out;
+}
+
 /** Semáforo resumido para listas. */
 /** Afastamento em aberto hoje (p/ exibir "Afastado" no lugar do semáforo). */
 export function afastamentoAtual(c: Pick<ColaboradorSst, "eventos">, hoje = new Date()) {
@@ -365,7 +409,8 @@ export async function conformidadeEmpresa(empresaId: string, hoje = new Date()) 
   const { pendencias: pendObrig, obrigacoes } = await pendenciasObrigacoes(empresaId, hoje);
   const { pendencias: pendMaq, totais: maquinas } = await pendenciasMaquinas(empresaId);
   const { pendencias: pendProc, incidentes } = await pendenciasProcessos(empresaId, porColaborador.filter((c) => c.ativo).length, hoje);
-  const todas = [...porColaborador.flatMap((c) => c.pendencias), ...pendObrig, ...pendMaq, ...pendProc];
+  const pendTrein = await pendenciasComprovacaoTreinamentos(empresaId, hoje);
+  const todas = [...porColaborador.flatMap((c) => c.pendencias), ...pendObrig, ...pendMaq, ...pendProc, ...pendTrein];
   const porSeveridade = { CRITICA: 0, ALTA: 0, MEDIA: 0, BAIXA: 0 } as Record<SeveridadeSst, number>;
   const porTipo: Record<string, number> = {};
   for (const p of todas) { porSeveridade[p.severidade]++; porTipo[p.tipo] = (porTipo[p.tipo] ?? 0) + 1; }

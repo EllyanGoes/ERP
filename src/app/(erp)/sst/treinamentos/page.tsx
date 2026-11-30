@@ -2,8 +2,9 @@
 
 // Treinamentos obrigatórios (NR-10/12/35/33/11, CIPA, brigada): tipos, turmas
 // com participantes e certificados, e reciclagens a vencer.
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams, useRouter } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
 import DatePicker from "@/components/shared/DatePicker";
@@ -14,22 +15,42 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
-import { Loader2, Plus, Pencil, Trash2, GraduationCap } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2, GraduationCap, FileCheck2, Printer, Send } from "lucide-react";
+import TurmaTreinamentoDialog, { CertificadoBadge, statusCertificado } from "@/components/sst/TurmaTreinamentoDialog";
 import InstrutorSelect from "@/components/sst/InstrutorSelect";
 import { SeveridadeBadge, UploadAnexo, DocLink, fmtData, hojeISO, type Pendencia, AcoesLinha, participaSst } from "@/components/sst/comum";
 
-type Tipo = { id: string; nome: string; norma: string | null; cargaHoraria: number | null; validadeMeses: number | null; ativo: boolean; _count: { requisitos: number; turmas: number } };
-type Turma = { id: string; data: string; instrutorId: string | null; instrutor: string | null; entidade: string | null; cargaHoraria: number | null; listaPresencaDocumentoId: string | null; tipo: { id: string; nome: string; norma: string | null; validadeMeses: number | null }; participantes: { colaboradorId: string; validade: string | null; aprovado: boolean; certificadoDocumentoId: string | null; colaborador: { id: string; nome: string } }[] };
+type Tipo = { id: string; nome: string; norma: string | null; cargaHoraria: number | null; validadeMeses: number | null; emiteCertificado: boolean; ativo: boolean; _count: { requisitos: number; turmas: number } };
+type Turma = { id: string; data: string; instrutorId: string | null; instrutor: string | null; entidade: string | null; cargaHoraria: number | null; observacoes: string | null; listaPresencaDocumentoId: string | null; tipo: { id: string; nome: string; norma: string | null; validadeMeses: number | null; emiteCertificado: boolean }; participantes: { colaboradorId: string; validade: string | null; aprovado: boolean; certificadoDocumentoId: string | null; certificadoSolicitadoEm: string | null; certificadoSolicitadoPor: string | null; colaborador: { id: string; nome: string; ativo: boolean } }[] };
+const LISTA_PRESENCA_DIAS = 3;
+const hojeMeia = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+/** Turma já realizada sem a lista assinada (cobrada após alguns dias). */
+const listaPendente = (u: Turma) => !u.listaPresencaDocumentoId && (hojeMeia().getTime() - new Date(u.data).getTime()) / 86_400_000 >= LISTA_PRESENCA_DIAS;
 type Colab = { id: string; nome: string; ativo: boolean; afastamento?: unknown | null; funcao: { nome: string } | null; pendencias: Pendencia[] };
 const TIPOS_TREIN = ["TREINAMENTO_FALTANDO", "TREINAMENTO_VENCIDO", "TREINAMENTO_VENCE_EM_BREVE"];
 
 export default function SstTreinamentosPage() {
+  // useSearchParams exige Suspense numa rota estática.
+  return <Suspense fallback={<div className="flex justify-center py-24"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>}><Treinamentos /></Suspense>;
+}
+
+function Treinamentos() {
   useTabTitle("SST — Treinamentos");
   const [tipos, setTipos] = useState<Tipo[]>([]);
   const [turmas, setTurmas] = useState<Turma[]>([]);
   const [colabs, setColabs] = useState<Colab[]>([]);
   const [loading, setLoading] = useState(true);
-  const [aba, setAba] = useState<"turmas" | "pendencias" | "tipos">("turmas");
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const [aba, setAba] = useState<"turmas" | "pendencias" | "certificados" | "tipos">(() => (searchParams.get("aba") === "certificados" ? "certificados" : "turmas"));
+  // Detalhe da turma (comprovação): ?turma=<id> abre direto (links do painel/pendências).
+  const [turmaAberta, setTurmaAberta] = useState<string | null>(() => searchParams.get("turma"));
+  function abrirComprovacao(id: string | null) {
+    setTurmaAberta(id);
+    const p = new URLSearchParams(searchParams.toString());
+    if (id) p.set("turma", id); else p.delete("turma");
+    router.replace(`/sst/treinamentos${p.size ? `?${p}` : ""}`, { scroll: false });
+  }
   async function load() {
     const [t, u, c] = await Promise.all([fetch("/api/sst/treinamentos-tipos").then((r) => r.json()), fetch("/api/sst/treinamentos").then((r) => r.json()), fetch("/api/sst/colaboradores").then((r) => r.json())]);
     setTipos(t.data ?? []); setTurmas(u.data ?? []); setColabs(c.data ?? []); setLoading(false);
@@ -37,15 +58,34 @@ export default function SstTreinamentosPage() {
   useEffect(() => { load(); }, []);
   const pendencias = useMemo(() => colabs.filter(participaSst).flatMap((c) => c.pendencias.filter((p) => TIPOS_TREIN.includes(p.tipo)).map((p) => ({ ...p, colaboradorNome: c.nome, funcao: c.funcao?.nome }))), [colabs]);
 
+  // Certificados a solicitar / aguardando (participantes aprovados e ativos de turmas já realizadas).
+  const certPendentes = useMemo(() => turmas
+    .filter((u) => u.tipo.emiteCertificado && new Date(u.data) <= new Date())
+    .flatMap((u) => u.participantes.filter((p) => p.colaborador.ativo).map((p) => ({ u, p, s: statusCertificado(p, true) })))
+    .filter((x) => x.s === "A_SOLICITAR" || x.s === "SOLICITADO")
+    .sort((a, b) => (a.s === b.s ? a.u.data.localeCompare(b.u.data) : a.s === "A_SOLICITAR" ? -1 : 1)), [turmas]);
+  const listasPendentes = useMemo(() => turmas.filter((u) => u.participantes.length > 0 && listaPendente(u)), [turmas]);
+  const [selCert, setSelCert] = useState<Set<string>>(new Set());
+  const [marcando, setMarcando] = useState(false);
+  async function marcarSolicitados() {
+    const porTurma = new Map<string, string[]>();
+    for (const k of selCert) { const [tid, cid] = k.split("|"); porTurma.set(tid, [...(porTurma.get(tid) ?? []), cid]); }
+    setMarcando(true);
+    for (const [tid, ids] of porTurma) {
+      await fetch(`/api/sst/treinamentos/${tid}/participantes`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "solicitar", colaboradorIds: ids }) }).catch(() => {});
+    }
+    setMarcando(false); setSelCert(new Set()); load();
+  }
+
   // tipo
   const [dlgTipo, setDlgTipo] = useState(false); const [editId, setEditId] = useState<string | null>(null);
-  const [tNome, setTNome] = useState(""); const [tNorma, setTNorma] = useState(""); const [tCarga, setTCarga] = useState(""); const [tVal, setTVal] = useState("");
+  const [tNome, setTNome] = useState(""); const [tNorma, setTNorma] = useState(""); const [tCarga, setTCarga] = useState(""); const [tVal, setTVal] = useState(""); const [tEmite, setTEmite] = useState(true);
   const [saving, setSaving] = useState(false); const [erro, setErro] = useState("");
-  function abrirTipo(t?: Tipo) { setEditId(t?.id ?? null); setTNome(t?.nome ?? ""); setTNorma(t?.norma ?? ""); setTCarga(t?.cargaHoraria ? String(t.cargaHoraria) : ""); setTVal(t?.validadeMeses ? String(t.validadeMeses) : ""); setErro(""); setDlgTipo(true); }
+  function abrirTipo(t?: Tipo) { setEditId(t?.id ?? null); setTNome(t?.nome ?? ""); setTNorma(t?.norma ?? ""); setTCarga(t?.cargaHoraria ? String(t.cargaHoraria) : ""); setTVal(t?.validadeMeses ? String(t.validadeMeses) : ""); setTEmite(t?.emiteCertificado ?? true); setErro(""); setDlgTipo(true); }
   async function salvarTipo() {
     if (!tNome.trim()) { setErro("Informe o nome."); return; }
     setSaving(true); setErro("");
-    const res = await fetch(editId ? `/api/sst/treinamentos-tipos/${editId}` : "/api/sst/treinamentos-tipos", { method: editId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nome: tNome, norma: tNorma || null, cargaHoraria: tCarga || null, validadeMeses: tVal || null }) });
+    const res = await fetch(editId ? `/api/sst/treinamentos-tipos/${editId}` : "/api/sst/treinamentos-tipos", { method: editId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nome: tNome, norma: tNorma || null, cargaHoraria: tCarga || null, validadeMeses: tVal || null, emiteCertificado: tEmite }) });
     const j = await res.json().catch(() => ({})); setSaving(false);
     if (!res.ok) { setErro(j.error || "Erro"); return; }
     setDlgTipo(false); load();
@@ -56,11 +96,11 @@ export default function SstTreinamentosPage() {
   // turma
   const [dlgTurma, setDlgTurma] = useState(false);
   const [uEditId, setUEditId] = useState<string | null>(null); const [uInstrutorId, setUInstrutorId] = useState("");
-  const [uTipo, setUTipo] = useState(""); const [uData, setUData] = useState(hojeISO()); const [uInstrutor, setUInstrutor] = useState(""); const [uEntidade, setUEntidade] = useState(""); const [uCarga, setUCarga] = useState(""); const [uLista, setULista] = useState<string | null>(null); const [uSel, setUSel] = useState<Record<string, boolean>>({}); const [uBusca, setUBusca] = useState("");
-  function abrirTurma(tipoId = "") { setUEditId(null); setUInstrutorId(""); setUTipo(tipoId); setUData(hojeISO()); setUInstrutor(""); setUEntidade(""); setUCarga(""); setULista(null); setUSel({}); setUBusca(""); setErro(""); setDlgTurma(true); }
+  const [uTipo, setUTipo] = useState(""); const [uData, setUData] = useState(hojeISO()); const [uInstrutor, setUInstrutor] = useState(""); const [uEntidade, setUEntidade] = useState(""); const [uCarga, setUCarga] = useState(""); const [uLista, setULista] = useState<string | null>(null); const [uObs, setUObs] = useState(""); const [uSel, setUSel] = useState<Record<string, boolean>>({}); const [uBusca, setUBusca] = useState("");
+  function abrirTurma(tipoId = "") { setUEditId(null); setUInstrutorId(""); setUTipo(tipoId); setUData(hojeISO()); setUInstrutor(""); setUEntidade(""); setUCarga(""); setULista(null); setUObs(""); setUSel({}); setUBusca(""); setErro(""); setDlgTurma(true); }
   function editarTurma(u: Turma) {
     setUEditId(u.id); setUTipo(u.tipo.id); setUData(u.data.slice(0, 10)); setUInstrutorId(u.instrutorId ?? ""); setUInstrutor(u.instrutor ?? ""); setUEntidade(u.entidade ?? "");
-    setUCarga(u.cargaHoraria ? String(u.cargaHoraria) : ""); setULista(u.listaPresencaDocumentoId); setUBusca(""); setErro("");
+    setUCarga(u.cargaHoraria ? String(u.cargaHoraria) : ""); setULista(u.listaPresencaDocumentoId); setUObs(u.observacoes ?? ""); setUBusca(""); setErro("");
     setUSel(Object.fromEntries(u.participantes.map((p) => [p.colaboradorId, true]))); setDlgTurma(true);
   }
   const tipoSel = tipos.find((t) => t.id === uTipo);
@@ -70,7 +110,7 @@ export default function SstTreinamentosPage() {
     const ids = Object.entries(uSel).filter(([, v]) => v).map(([k]) => k);
     if (!uTipo || ids.length === 0) { setErro("Escolha o tipo e ao menos um participante."); return; }
     setSaving(true); setErro("");
-    const base = { tipoId: uTipo, data: uData, instrutorId: uInstrutorId || null, instrutor: uInstrutor || null, entidade: uEntidade || null, cargaHoraria: uCarga || null, listaPresencaDocumentoId: uLista };
+    const base = { tipoId: uTipo, data: uData, instrutorId: uInstrutorId || null, instrutor: uInstrutor || null, entidade: uEntidade || null, cargaHoraria: uCarga || null, listaPresencaDocumentoId: uLista, observacoes: uObs || null };
     const res = uEditId
       ? await fetch(`/api/sst/treinamentos?id=${uEditId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...base, participantes: ids }) })
       : await fetch("/api/sst/treinamentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...base, participantes: ids.map((colaboradorId) => ({ colaboradorId })) }) });
@@ -87,7 +127,7 @@ export default function SstTreinamentosPage() {
         action={<div className="flex gap-2"><Button variant="outline" onClick={() => abrirTipo()} className="gap-1.5"><Plus className="w-4 h-4" /> Tipo</Button><Button onClick={() => abrirTurma()} className="bg-blue-600 hover:bg-blue-700 gap-1.5"><GraduationCap className="w-4 h-4" /> Nova turma</Button></div>} />
       <div className="px-8 pb-8 space-y-4">
         <div className="flex rounded-lg border border-border overflow-hidden text-sm w-fit">
-          {([["turmas", `Turmas (${turmas.length})`], ["pendencias", `Pendentes / a vencer (${pendencias.length})`], ["tipos", `Tipos (${tipos.length})`]] as const).map(([k, l]) => (
+          {([["turmas", `Turmas (${turmas.length})`], ["pendencias", `Pendentes / a vencer (${pendencias.length})`], ["certificados", `Certificados e listas (${certPendentes.length + listasPendentes.length})`], ["tipos", `Tipos (${tipos.length})`]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setAba(k)} className={cn("px-3 py-1.5", aba === k ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}>{l}</button>
           ))}
         </div>
@@ -98,19 +138,27 @@ export default function SstTreinamentosPage() {
                 <thead className="bg-muted text-xs text-muted-foreground"><tr>
                   <th className="text-left px-4 py-2 font-semibold">Data</th><th className="text-left px-3 py-2 font-semibold">Treinamento</th><th className="text-left px-3 py-2 font-semibold">Norma</th>
                   <th className="text-right px-3 py-2 font-semibold">Carga</th><th className="text-left px-3 py-2 font-semibold">Instrutor</th><th className="text-right px-3 py-2 font-semibold">Participantes</th>
-                  <th className="text-left px-3 py-2 font-semibold">Lista de presença</th><th className="px-3 py-2"></th>
+                  <th className="text-left px-3 py-2 font-semibold">Lista de presença</th><th className="text-left px-3 py-2 font-semibold">Certificados</th><th className="px-3 py-2"></th>
                 </tr></thead>
                 <tbody>{turmas.map((u) => (
-                  <tr key={u.id} className="border-t border-border/60">
+                  <tr key={u.id} className="border-t border-border/60 cursor-pointer hover:bg-muted/40" onClick={(e) => { if ((e.target as HTMLElement).closest("button, a")) return; abrirComprovacao(u.id); }}>
                     <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{fmtData(u.data)}</td>
                     <td className="px-3 py-2 text-foreground font-medium">{u.tipo.nome}</td>
                     <td className="px-3 py-2 text-muted-foreground">{u.tipo.norma ?? "—"}</td>
                     <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">{u.cargaHoraria ? `${u.cargaHoraria}h` : "—"}</td>
                     <td className="px-3 py-2 text-muted-foreground">{u.instrutor ? <>{u.instrutor}{u.entidade && <span className="block text-[11px]">{u.entidade}</span>}</> : "—"}</td>
                     <td className="px-3 py-2 text-right tabular-nums font-medium" title={u.participantes.map((p) => p.colaborador.nome).join("\n")}>{u.participantes.length}</td>
-                    <td className="px-3 py-2"><DocLink id={u.listaPresencaDocumentoId} label="lista" /></td>
+                    <td className="px-3 py-2">{u.listaPresencaDocumentoId ? <DocLink id={u.listaPresencaDocumentoId} label="assinada" /> : listaPendente(u) ? <span className="text-xs text-warning">pendente</span> : <span className="text-xs text-muted-foreground/60">—</span>}</td>
+                    <td className="px-3 py-2 text-xs">{(() => {
+                      if (!u.tipo.emiteCertificado) return <span className="text-muted-foreground/60">não emite</span>;
+                      const st = u.participantes.map((p) => statusCertificado(p, true)).filter((x) => x !== "NAO_SE_APLICA");
+                      const em = st.filter((x) => x === "EMITIDO").length, sol = st.filter((x) => x === "SOLICITADO").length, aSol = st.filter((x) => x === "A_SOLICITAR").length;
+                      return <span className="whitespace-nowrap"><span className={em === st.length && st.length ? "text-success font-medium" : "text-foreground"}>{em}/{st.length}</span>{sol > 0 && <span className="text-info"> · {sol} aguardando</span>}{aSol > 0 && <span className="text-warning"> · {aSol} a solicitar</span>}</span>;
+                    })()}</td>
                     <td className="px-3 py-2 text-right"><AcoesLinha acoes={[
-                      { label: "Editar", icon: <Pencil className="w-4 h-4 mr-2" />, onClick: () => editarTurma(u) },
+                      { label: "Comprovação (lista e certificados)", icon: <FileCheck2 className="w-4 h-4 mr-2" />, onClick: () => abrirComprovacao(u.id) },
+                      { label: "Imprimir lista de presença", icon: <Printer className="w-4 h-4 mr-2" />, href: `/sst/treinamentos/${u.id}/lista` },
+                      { label: "Editar", icon: <Pencil className="w-4 h-4 mr-2" />, onClick: () => editarTurma(u), separadorAntes: true },
                       { label: "Excluir", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setDelTurma(u), danger: true, separadorAntes: true },
                     ]} /></td>
                   </tr>
@@ -136,6 +184,57 @@ export default function SstTreinamentosPage() {
               </table>
             )}
           </div>
+        ) : aba === "certificados" ? (
+          <div className="space-y-4">
+            <div className="bg-card rounded-xl border border-border overflow-hidden">
+              <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 border-b border-border">
+                <h3 className="text-sm font-semibold text-foreground flex-1">Certificados pendentes <span className="font-normal text-muted-foreground">— treinamento feito, certificado ainda não arquivado</span></h3>
+                <Button size="sm" className="gap-1.5" disabled={marcando || selCert.size === 0} onClick={marcarSolicitados}><Send className="w-3.5 h-3.5" /> {marcando ? "Marcando…" : `Marcar ${selCert.size || ""} como solicitado(s)`}</Button>
+              </div>
+              {certPendentes.length === 0 ? <p className="px-4 py-6 text-sm text-muted-foreground italic">Nenhum certificado pendente.</p> : (
+                <table className="w-full text-sm">
+                  <thead className="bg-muted text-xs text-muted-foreground"><tr>
+                    <th className="w-8 px-4 py-2 text-left"><input type="checkbox" className="rounded" checked={certPendentes.filter((x) => x.s === "A_SOLICITAR").length > 0 && certPendentes.filter((x) => x.s === "A_SOLICITAR").every((x) => selCert.has(`${x.u.id}|${x.p.colaboradorId}`))}
+                      onChange={(e) => setSelCert(e.target.checked ? new Set(certPendentes.filter((x) => x.s === "A_SOLICITAR").map((x) => `${x.u.id}|${x.p.colaboradorId}`)) : new Set())} title="Marcar todos a solicitar" /></th>
+                    <th className="text-left px-3 py-2 font-semibold">Colaborador</th><th className="text-left px-3 py-2 font-semibold">Treinamento</th><th className="text-left px-3 py-2 font-semibold">Data</th>
+                    <th className="text-left px-3 py-2 font-semibold">Situação</th><th className="text-left px-3 py-2 font-semibold">Solicitado</th><th className="px-3 py-2"></th>
+                  </tr></thead>
+                  <tbody>{certPendentes.map(({ u, p, s: st }) => {
+                    const k = `${u.id}|${p.colaboradorId}`;
+                    return (
+                      <tr key={k} className="border-t border-border/60">
+                        <td className="px-4 py-2">{st === "A_SOLICITAR" && <input type="checkbox" className="rounded" checked={selCert.has(k)} onChange={(e) => { const n = new Set(selCert); if (e.target.checked) n.add(k); else n.delete(k); setSelCert(n); }} />}</td>
+                        <td className="px-3 py-2"><Link href={`/sst/colaboradores/${p.colaboradorId}`} className="text-foreground hover:text-info">{p.colaborador.nome}</Link></td>
+                        <td className="px-3 py-2 text-foreground">{u.tipo.nome}</td>
+                        <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{fmtData(u.data)}</td>
+                        <td className="px-3 py-2"><CertificadoBadge s={st} solicitadoEm={p.certificadoSolicitadoEm} /></td>
+                        <td className="px-3 py-2 text-xs text-muted-foreground">{p.certificadoSolicitadoEm ? `${fmtData(p.certificadoSolicitadoEm)}${p.certificadoSolicitadoPor ? ` · ${p.certificadoSolicitadoPor}` : ""}` : "—"}</td>
+                        <td className="px-3 py-2 text-right"><button onClick={() => abrirComprovacao(u.id)} className="text-xs text-info hover:underline">anexar certificado</button></td>
+                      </tr>
+                    );
+                  })}</tbody>
+                </table>
+              )}
+            </div>
+            <div className="bg-card rounded-xl border border-border overflow-hidden">
+              <h3 className="text-sm font-semibold text-foreground px-4 py-2.5 border-b border-border">Listas de presença assinadas não anexadas <span className="font-normal text-muted-foreground">— cobradas {LISTA_PRESENCA_DIAS} dias após a turma</span></h3>
+              {listasPendentes.length === 0 ? <p className="px-4 py-6 text-sm text-muted-foreground italic">Todas as listas estão anexadas.</p> : (
+                <table className="w-full text-sm">
+                  <tbody>{listasPendentes.map((u) => (
+                    <tr key={u.id} className="border-t border-border/60 first:border-t-0">
+                      <td className="px-4 py-2 text-muted-foreground whitespace-nowrap w-28">{fmtData(u.data)}</td>
+                      <td className="px-3 py-2 text-foreground">{u.tipo.nome}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{u.participantes.length} participante(s)</td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        <Link href={`/sst/treinamentos/${u.id}/lista`} target="_blank" className="text-xs text-info hover:underline mr-4">imprimir</Link>
+                        <button onClick={() => abrirComprovacao(u.id)} className="text-xs text-info hover:underline">anexar assinada</button>
+                      </td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              )}
+            </div>
+          </div>
         ) : (
           <div className="bg-card rounded-xl border border-border overflow-hidden">
             <table className="w-full text-sm">
@@ -144,7 +243,7 @@ export default function SstTreinamentosPage() {
                 {tipos.map((t) => (
                   <tr key={t.id} className={cn("border-t border-border/60", !t.ativo && "opacity-50")}>
                     <td className="px-4 py-2 text-foreground">{t.nome}</td><td className="px-3 py-2 text-muted-foreground">{t.norma ?? "—"}</td>
-                    <td className="px-3 py-2 text-right text-muted-foreground">{t.cargaHoraria ? `${t.cargaHoraria}h` : "—"}</td><td className="px-3 py-2 text-right text-muted-foreground">{t.validadeMeses ? `${t.validadeMeses} m` : "não vence"}</td>
+                    <td className="px-3 py-2 text-right text-muted-foreground">{t.cargaHoraria ? `${t.cargaHoraria}h` : "—"}</td><td className="px-3 py-2 text-right text-muted-foreground">{t.validadeMeses ? `${t.validadeMeses} m` : "não vence"}{!t.emiteCertificado && <span className="block text-[11px]">sem certificado</span>}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{t._count.requisitos}</td><td className="px-3 py-2 text-right tabular-nums">{t._count.turmas}</td>
                     <td className="px-3 py-2 text-right whitespace-nowrap"><AcoesLinha acoes={[{ label: "Editar", icon: <Pencil className="w-4 h-4 mr-2" />, onClick: () => abrirTipo(t) }, { label: "Excluir", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setDelTipo(t), danger: true, separadorAntes: true }]} /></td>
                   </tr>
@@ -166,6 +265,10 @@ export default function SstTreinamentosPage() {
               <div><Label>Carga (h)</Label><Input type="number" min={1} value={tCarga} onChange={(e) => setTCarga(e.target.value)} /></div>
               <div><Label>Validade (meses)</Label><Input type="number" min={1} value={tVal} onChange={(e) => setTVal(e.target.value)} placeholder="24" /></div>
             </div>
+            <label className="flex items-start gap-2 text-sm cursor-pointer">
+              <input type="checkbox" className="rounded mt-0.5" checked={tEmite} onChange={(e) => setTEmite(e.target.checked)} />
+              <span>Emite certificado por participante<span className="block text-xs text-muted-foreground">Desmarque para treinamentos internos (integração, DDS) — a lista de presença assinada é a comprovação.</span></span>
+            </label>
             {erro && <p className="text-sm text-danger">{erro}</p>}
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setDlgTipo(false)}>Cancelar</Button><Button onClick={salvarTipo} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button></DialogFooter>
@@ -198,12 +301,15 @@ export default function SstTreinamentosPage() {
               </div>
               {tipoSel?.validadeMeses && <p className="text-[11px] text-muted-foreground mt-1">Validade de cada participante: data + {tipoSel.validadeMeses} meses.</p>}
             </div>
-            <div><Label>Lista de presença / certificados</Label><UploadAnexo tipo="outro" titulo={`Lista de presença — ${tipoSel?.nome ?? "treinamento"} — ${uData}`} value={uLista} onChange={setULista} /></div>
+            <div><Label>Conteúdo programático <span className="text-muted-foreground font-normal text-xs">(sai na lista de presença)</span></Label><Input value={uObs} onChange={(e) => setUObs(e.target.value)} placeholder="Ex.: riscos em altura, uso do cinto, ancoragem, resgate" autoComplete="off" /></div>
+            <div><Label>Lista de presença assinada</Label><UploadAnexo tipo="lista-presenca" titulo={`Lista de presença — ${tipoSel?.nome ?? "treinamento"} — ${uData}`} value={uLista} onChange={setULista} />
+              <p className="text-[11px] text-muted-foreground mt-1">Imprima a lista pela turma (⋯ › Imprimir lista de presença) e anexe a assinada. Os certificados são anexados por participante, na comprovação da turma.</p></div>
             {erro && <p className="text-sm text-danger">{erro}</p>}
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setDlgTurma(false)}>Cancelar</Button><Button onClick={salvarTurma} disabled={saving}>{saving ? "Salvando…" : uEditId ? "Salvar" : "Registrar turma"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+      <TurmaTreinamentoDialog turmaId={turmaAberta} onFechar={() => abrirComprovacao(null)} onMudou={load} />
       <ConfirmDialog open={!!delTipo} onOpenChange={(o) => !o && setDelTipo(null)} title="Excluir tipo?" description={delTipo?.nome ?? ""} onConfirm={excluirTipo} loading={saving} confirmLabel="Excluir" />
       <ConfirmDialog open={!!delTurma} onOpenChange={(o) => !o && setDelTurma(null)} title="Excluir turma?" description="Os participantes perdem o registro deste treinamento. Vai para a lixeira." onConfirm={excluirTurma} loading={saving} confirmLabel="Excluir" />
     </div>

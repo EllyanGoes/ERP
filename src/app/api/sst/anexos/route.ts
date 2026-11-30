@@ -11,10 +11,12 @@ const CATEGORIAS: Record<string, { nome: string; slug: string; exigeValidade: bo
   "termo-epi": { nome: "Termo de EPI", slug: "sst-termo-epi", exigeValidade: false },
   "aso":       { nome: "ASO", slug: "sst-aso", exigeValidade: true },
   "exame":     { nome: "Exames complementares", slug: "sst-exame", exigeValidade: false },
+  "certificado":    { nome: "Certificados de treinamento", slug: "sst-certificado", exigeValidade: false },
+  "lista-presenca": { nome: "Listas de presença", slug: "sst-lista-presenca", exigeValidade: false },
   "outro":     { nome: "Outros", slug: "sst-outros", exigeValidade: false },
 };
 
-// POST multipart { file, tipo: termo-epi|aso|exame|outro, titulo, colaboradorId?, validade?, confidencial? }
+// POST multipart { file, tipo: termo-epi|aso|exame|certificado|lista-presenca|outro, titulo, colaboradorId?, validade?, confidencial? }
 // → { data: { documentoId } }
 export async function POST(req: NextRequest) {
   const auth = await requireModulo("sst");

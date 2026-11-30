@@ -34,6 +34,7 @@ const GRUPOS: { key: string; label: string; icon: typeof Users; tipos: string[];
     resumo: (t) => `${qt(t, "EPI_VENCIDO")} a reentregar${qt(t, "EPI_VENCE_EM_BREVE") ? ` · ${qt(t, "EPI_VENCE_EM_BREVE")} em breve` : ""}` },
   { key: "saude", label: "ASO e exames (NR-07)", icon: Stethoscope, tipos: ["ASO_INEXISTENTE", "ASO_VENCIDO", "ASO_VENCE_EM_BREVE", "ASO_INAPTO", "ASO_DEMISSIONAL_PENDENTE", "EXAME_PENDENTE"], link: "/sst/saude" },
   { key: "trein", label: "Treinamentos", icon: GraduationCap, tipos: ["TREINAMENTO_FALTANDO", "TREINAMENTO_VENCIDO", "TREINAMENTO_VENCE_EM_BREVE"], link: "/sst/treinamentos" },
+  { key: "treinDoc", label: "Certificados e listas de presença", icon: FileCheck2, tipos: ["CERTIFICADO_A_SOLICITAR", "CERTIFICADO_AGUARDANDO", "LISTA_PRESENCA_PENDENTE"], link: "/sst/treinamentos?aba=certificados" },
   { key: "maq", label: "Máquinas (NR-12)", icon: Cog, tipos: ["MAQUINA_NAO_AVALIADA", "MAQUINA_NAO_CONFORME", "MAQUINA_INTERDITADA"], link: "/sst/maquinas" },
   { key: "obrig", label: "Obrigações (PGR, PCMSO…)", icon: FileCheck2, tipos: ["OBRIGACAO_INEXISTENTE", "OBRIGACAO_VENCIDA", "OBRIGACAO_VENCE_EM_BREVE"], link: "/sst/obrigacoes" },
   { key: "inc", label: "Incidentes e CAT", icon: Siren, tipos: ["CAT_NAO_EMITIDA", "INCIDENTE_SEM_ACAO", "ACAO_ATRASADA"], link: "/sst/incidentes" },

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import Link from "next/link";
+import { CertificadoBadge, statusCertificado } from "@/components/sst/TurmaTreinamentoDialog";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
 import DatePicker from "@/components/shared/DatePicker";
@@ -28,7 +29,7 @@ type Ficha = {
   afastamento: { desde: string; ate: string | null; motivo: string | null } | null;
   setor: { nome: string } | null;
   sstFuncoes: { id: string; inicio: string; fim: string | null; funcao: { id: string; nome: string; requisitosExame: { periodicidadeMeses: number; exameTipo: { id: string; nome: string } }[]; requisitosTreinamento: { treinamentoTipo: { id: string; nome: string; validadeMeses: number | null } }[] } }[];
-  sstTreinamentos: { validade: string | null; aprovado: boolean; certificadoDocumentoId: string | null; treinamento: { id: string; tipoId: string; data: string; instrutor: string | null; cargaHoraria: number | null; tipo: { nome: string; norma: string | null } } }[];
+  sstTreinamentos: { validade: string | null; aprovado: boolean; certificadoDocumentoId: string | null; certificadoSolicitadoEm?: string | null; treinamento: { id: string; tipoId: string; data: string; instrutor: string | null; cargaHoraria: number | null; tipo: { nome: string; norma: string | null; emiteCertificado?: boolean } } }[];
   sstEpiEntregas: { id: string; epiId: string; tipo: string; data: string; vencimentoUso: string | null; quantidade: number; tamanho: string | null; ca?: string | null; motivo: string | null; documentoId: string | null; movimentacaoEstoqueId: string | null; epi: { nome: string; ca: string | null }; ficha: { id: string; numero: number; documentoId: string | null; historico?: boolean; fechadaEm?: string | null } | null }[];
   sstExames: { id: string; exameTipoId: string; data: string; resultado: string | null; observacao: string | null; documentoId: string | null; asoId: string | null; exameTipo: { nome: string }; aso: { tipo: string; data: string } | null }[];
   sstAsos: { id: string; tipo: string; data: string; validade: string | null; resultado: string; restricoes: string | null; medico: string | null; crm: string | null; medicoId: string | null; documentoId: string | null; exames: { exameTipoId: string; data: string; resultado: string | null; exameTipo: { nome: string } }[] }[];
@@ -563,7 +564,8 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                     <span className="text-xs text-muted-foreground w-20">{fmtData(t.treinamento.data)}</span>
                     <span className="text-foreground flex-1">{t.treinamento.tipo.nome}{t.treinamento.tipo.norma ? <span className="text-xs text-muted-foreground"> · {t.treinamento.tipo.norma}</span> : null}{t.treinamento.cargaHoraria ? <span className="text-xs text-muted-foreground"> · {t.treinamento.cargaHoraria}h</span> : null}{!t.aprovado && <span className="text-xs text-danger"> · reprovado</span>}</span>
                     <span className={cn("text-xs", t.validade && new Date(t.validade).getTime() < Date.now() ? "text-danger font-medium" : "text-muted-foreground")}>{t.validade ? `válido até ${fmtData(t.validade)}` : "não vence"}</span>
-                    <DocLink id={t.certificadoDocumentoId} label="certificado" />
+                    {t.certificadoDocumentoId ? <DocLink id={t.certificadoDocumentoId} label="certificado" />
+                      : <Link href={`/sst/treinamentos?turma=${t.treinamento.id}`} title="Abrir a comprovação da turma"><CertificadoBadge s={statusCertificado(t, t.treinamento.tipo.emiteCertificado !== false)} solicitadoEm={t.certificadoSolicitadoEm} /></Link>}
                   </li>
                 ))}
               </ul>

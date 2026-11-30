@@ -12,6 +12,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (b.norma !== undefined) data.norma = b.norma?.trim() || null;
   if (b.cargaHoraria !== undefined) data.cargaHoraria = b.cargaHoraria ? Number(b.cargaHoraria) : null;
   if (b.validadeMeses !== undefined) data.validadeMeses = b.validadeMeses ? Number(b.validadeMeses) : null;
+  if (typeof b.emiteCertificado === "boolean") data.emiteCertificado = b.emiteCertificado;
   if (b.ativo !== undefined) data.ativo = !!b.ativo;
   const t = await prisma.sstTreinamentoTipo.update({ where: { id: params.id }, data });
   return NextResponse.json({ data: t });

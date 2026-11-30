@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const nome = String(b.nome ?? "").trim();
   if (!nome) return NextResponse.json({ error: "Informe o nome do treinamento." }, { status: 400 });
   try {
-    const t = await prisma.sstTreinamentoTipo.create({ data: { empresaId: auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID, nome, norma: b.norma?.trim() || null, cargaHoraria: b.cargaHoraria ? Number(b.cargaHoraria) : null, validadeMeses: b.validadeMeses ? Number(b.validadeMeses) : null } });
+    const t = await prisma.sstTreinamentoTipo.create({ data: { empresaId: auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID, nome, norma: b.norma?.trim() || null, cargaHoraria: b.cargaHoraria ? Number(b.cargaHoraria) : null, validadeMeses: b.validadeMeses ? Number(b.validadeMeses) : null, emiteCertificado: b.emiteCertificado !== false } });
     return NextResponse.json({ data: t }, { status: 201 });
   } catch { return NextResponse.json({ error: "Já existe um treinamento com esse nome." }, { status: 400 }); }
 }

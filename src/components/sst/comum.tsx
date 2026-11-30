@@ -128,7 +128,7 @@ export function useLookups() {
  * devolve o documentoId para gravar no registro. Controlado: value/onChange.
  */
 export function UploadAnexo({ tipo, titulo, colaboradorId, validade, value, onChange, label = "Anexar arquivo" }: {
-  tipo: "termo-epi" | "aso" | "exame" | "outro"; titulo: string; colaboradorId?: string | null; validade?: string | null;
+  tipo: "termo-epi" | "aso" | "exame" | "certificado" | "lista-presenca" | "outro"; titulo: string; colaboradorId?: string | null; validade?: string | null;
   value: string | null; onChange: (documentoId: string | null) => void; label?: string;
 }) {
   const [enviando, setEnviando] = useState(false);
