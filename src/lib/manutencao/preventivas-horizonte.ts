@@ -193,7 +193,7 @@ export class ErroHorizonte extends Error { constructor(msg: string, public statu
  * sequência — a reserva é atômica (update condicional): se a sequência andou
  * desde a simulação, nada é criado e o usuário simula de novo.
  */
-export async function criarHorizonte(opts: Opts & { usuario: string; itens: { chave: string; numero: string }[] }) {
+export async function criarHorizonte(opts: Opts & { usuario: string; itens: { chave: string; numero: string; responsavelId?: string | null }[] }) {
   if (!opts.itens.length) throw new ErroHorizonte("Escolha ao menos uma OS.", 400);
   const paIds = Array.from(new Set(opts.itens.flatMap((i) => (i.chave.startsWith("R:") ? [] : [i.chave.split("|")[0]]))));
   const temRota = opts.itens.some((i) => i.chave.startsWith("R:"));
@@ -221,7 +221,7 @@ export async function criarHorizonte(opts: Opts & { usuario: string; itens: { ch
   const geradas: { numero: string; plano: string; ativo: string; data: string }[] = [];
   for (const i of opts.itens) {
     const prev = porChave.get(i.chave)!;
-    const ordem = await criarOsDosMembros(prev.membros, opts.usuario, `OS-${String(Number(i.numero.replace(/\D/g, ""))).padStart(4, "0")}`);
+    const ordem = await criarOsDosMembros(prev.membros, opts.usuario, `OS-${String(Number(i.numero.replace(/\D/g, ""))).padStart(4, "0")}`, i.responsavelId || null);
     geradas.push({ numero: ordem.numero, plano: prev.plano, ativo: prev.ativo, data: prev.programadaPara });
   }
   return { geradas };

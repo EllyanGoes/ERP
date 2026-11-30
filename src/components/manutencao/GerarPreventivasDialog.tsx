@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import DatePicker from "@/components/shared/DatePicker";
 import { cn } from "@/lib/utils";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, List, Loader2, Search } from "lucide-react";
-import { api, fmtData } from "./comum";
+import { api, fmtData, useManutLookups } from "./comum";
+import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 
 type Plano = {
   id: string; codigo: string; nome: string; ativo: boolean; rota?: string | null;
@@ -40,6 +41,10 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
   open: boolean; onOpenChange: (v: boolean) => void; onGeradas: () => void; onAbrirOS?: (id: string) => void;
 }) {
   const [passo, setPasso] = useState<Passo>("planos");
+  const lk = useManutLookups();
+  // Executante principal: um para todas (vazio = automático do plano) e troca por OS.
+  const [executante, setExecutante] = useState("");
+  const [executantePorOS, setExecutantePorOS] = useState<Record<string, string>>({});
   const [planos, setPlanos] = useState<Plano[] | null>(null);
   const [selPlanos, setSelPlanos] = useState<Set<string>>(new Set());
   const [busca, setBusca] = useState("");
@@ -56,7 +61,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
   // Abriu: volta ao passo 1 e carrega os planos ativos (todos marcados).
   useEffect(() => {
     if (!open) return;
-    setPasso("planos"); setSim(null); setErro(""); setGeradas([]); setBusca(""); setAte(iso(new Date()));
+    setPasso("planos"); setSim(null); setExecutante(""); setExecutantePorOS({}); setErro(""); setGeradas([]); setBusca(""); setAte(iso(new Date()));
     fetch("/api/pcm/planos-cadastro").then((r) => r.json()).then((j) => {
       const ativos: Plano[] = (j.data ?? []).filter((p: Plano) => p.ativo && p.ativos.some((a) => a.ativo && a.ativoRef.ativo));
       setPlanos(ativos); setSelPlanos(new Set(ativos.map((p) => p.id)));
@@ -84,7 +89,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
   async function criar() {
     if (!sim) return;
     setCarregando(true); setErro("");
-    const payload = sim.itens.filter((i) => codigos.has(i.chave)).map((i) => ({ chave: i.chave, numero: codigos.get(i.chave)! }));
+    const payload = sim.itens.filter((i) => codigos.has(i.chave)).map((i) => ({ chave: i.chave, numero: codigos.get(i.chave)!, responsavelId: executantePorOS[i.chave] || executante || null }));
     const r = await api<{ geradas: { numero: string; plano: string; ativo: string; data?: string }[] }>("/api/pcm/preventivas", "POST", { ate, planoIds: Array.from(selPlanos), itens: payload });
     setCarregando(false);
     if (!r.ok) { setErro(r.error!); return; }
@@ -182,6 +187,10 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                 {codigos.size > 0 && <span className="text-muted-foreground"> · códigos {Array.from(codigos.values())[0]} a {Array.from(codigos.values())[codigos.size - 1]}</span>}
                 {fora.length > 0 && <span className="block text-xs text-warning">{fora.length} ocorrência(s) deste período já têm OS — ficam de fora para não duplicar.</span>}
               </p>
+              <div className="w-64" title="Executante principal de todas as OS desta geração (dá para trocar por OS na lista)">
+                <ComboboxWithCreate value={executante} onChange={setExecutante} allowNone noneLabel="Executante: automático (do plano)"
+                  options={lk.colaboradores.map((c) => ({ value: c.id, label: c.nome }))} placeholder="Executante principal (todas)" />
+              </div>
               <div className="relative w-72">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <input value={buscaSim} onChange={(e) => setBuscaSim(e.target.value)} placeholder="Buscar ativo ou plano…" className="h-9 w-full pl-8 pr-2 text-sm border border-border rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-info/50" />
@@ -203,7 +212,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                 <table className="w-full text-sm">
                   <thead className="bg-muted text-xs text-muted-foreground sticky top-0"><tr>
                     <th className="w-8 px-3 py-1.5 text-left"><input type="checkbox" className="rounded" checked={geraveis.length > 0 && geraveis.every((i) => selItens.has(i.chave))} onChange={(e) => setSelItens(e.target.checked ? new Set(geraveis.map((i) => i.chave)) : new Set())} /></th>
-                    <th className="text-left py-2 w-24">Código</th><th className="text-left py-2 w-28">Programada</th><th className="text-left py-2 px-3">Ativo</th><th className="text-left py-2 px-3">Plano</th><th className="text-left py-2 px-3 w-56">Motivo</th><th className="text-left py-2 px-3">Inclui</th>
+                    <th className="text-left py-2 w-24">Código</th><th className="text-left py-2 w-28">Programada</th><th className="text-left py-2 px-3">Ativo</th><th className="text-left py-2 px-3">Plano</th><th className="text-left py-2 px-3 w-56">Motivo</th><th className="text-left py-2 px-3 w-52">Executante principal</th><th className="text-left py-2 px-3">Inclui</th>
                   </tr></thead>
                   <tbody>{itensVisiveis.map((i) => (
                     <tr key={i.chave} className={cn("border-t border-border/60 align-top", i.situacao !== "NOVA" && "opacity-60")}>
@@ -215,6 +224,10 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                       <td className="py-1.5 px-3">{i.ativo}</td>
                       <td className="py-1.5 px-3 text-xs">{i.planoCodigo && <span className="text-muted-foreground">{i.planoCodigo} </span>}{i.plano}{i.rota && i.planoCodigo && <span className="block text-info">rota {i.rota}</span>}</td>
                       <td className={cn("py-1.5 px-3 text-xs", i.atrasada ? "text-danger font-medium" : "text-muted-foreground")}>{i.motivo}</td>
+                      <td className="py-1 px-3">{i.situacao === "NOVA" && (
+                        <ComboboxWithCreate value={executantePorOS[i.chave] ?? ""} onChange={(v) => setExecutantePorOS((m) => ({ ...m, [i.chave]: v }))} allowNone
+                          noneLabel={executante ? "Igual ao geral" : "Automático (do plano)"} options={lk.colaboradores.map((c) => ({ value: c.id, label: c.nome }))} placeholder={executante ? "Igual ao geral" : "Automático"} triggerClassName="h-7 text-xs" />
+                      )}</td>
                       <td className="py-1.5 px-3 text-xs text-muted-foreground">
                         {i.situacao === "JA_CRIADA" ? <span className="text-warning">já criada — não será gerada de novo</span>
                           : `${i.checklist} itens de checklist${i.kit ? ` · kit ${i.kit}` : ""}${i.revisao ? ` · revisão ${i.revisao}` : ""}`}

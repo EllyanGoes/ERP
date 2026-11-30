@@ -190,13 +190,14 @@ export function membro<A extends AplicacaoBase>(pa: A, prev: Previsao, agora: Da
 const fmtNumero = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 
 /** Cria a OS de uma aplicação — ou a OS da rota, com um bloco de atividades por ponto. */
-export async function criarOsDosMembros(membros: Membro[], usuario?: string, numero?: string) {
+export async function criarOsDosMembros(membros: Membro[], usuario?: string, numero?: string, responsavelId?: string | null) {
   membros.sort((a, b) => a.programadaPara.getTime() - b.programadaPara.getTime());
   const [p1] = membros;
   const rota = membros.length > 1 ? p1.pa.plano.rota : null;
   // Responsável da OS: o 1º responsável da aplicação que tem colaborador vinculado.
   const respIds = Array.from(new Set(membros.flatMap((m) => m.pa.responsavelIds)));
-  const responsavel = respIds.length
+  // Executante principal escolhido na geração vence o automático da aplicação.
+  const responsavel = responsavelId ? { id: responsavelId } : respIds.length
     ? await db.colaborador.findFirst({ where: { usuarioId: { in: respIds }, ativo: true }, select: { id: true } })
     : null;
   const horas = membros.reduce((t, m) => t + (m.pa.plano.horasEstimadas != null ? Number(m.pa.plano.horasEstimadas) : 0), 0);

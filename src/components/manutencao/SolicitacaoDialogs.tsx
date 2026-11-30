@@ -128,7 +128,7 @@ export function TriagemSolicitacaoDialog({ alvo, onFechar, onTriada }: {
             <div><Label>Descrição da OS</Label><Textarea rows={3} value={t.descricao} onChange={(e) => setT({ ...t, descricao: e.target.value })} /></div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div><Label>Equipe</Label><SelectMenu value={t.equipeId} onChange={(v) => setT({ ...t, equipeId: v })} options={[{ value: "", label: "—" }, ...lk.equipes.map((e) => ({ value: e.id, label: e.nome }))]} /></div>
-              <div><Label>Responsável</Label><ComboboxWithCreate value={t.responsavelId} onChange={(v) => setT({ ...t, responsavelId: v })} allowNone options={lk.colaboradores.map((c) => ({ value: c.id, label: c.nome }))} placeholder="—" /></div>
+              <div><Label>Executante principal</Label><ComboboxWithCreate value={t.responsavelId} onChange={(v) => setT({ ...t, responsavelId: v })} allowNone options={lk.colaboradores.map((c) => ({ value: c.id, label: c.nome }))} placeholder="—" /></div>
             </div>
             <div><Label>Programar para</Label><DataHora value={t.programadaPara} onChange={(v) => setT({ ...t, programadaPara: v })} /></div>
             {ss.ativoParado && <p className="text-xs text-danger">A parada informada ({fmtDataHora(ss.paradoDesde)}) entra na OS e marca o ativo como parado.</p>}

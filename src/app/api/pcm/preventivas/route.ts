@@ -27,13 +27,15 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ data });
 }
 
-// POST /api/pcm/preventivas { ate, planoIds?, itens: [{ chave, numero }] } — cria
+// POST /api/pcm/preventivas { ate, planoIds?, itens: [{ chave, numero, responsavelId? }] } — cria
 // as OS escolhidas com os códigos da simulação (reserva atômica da numeração).
 export async function POST(req: NextRequest) {
   const auth = await requireModulo("pcm");
   if (!auth.ok) return auth.response;
   const b = await req.json().catch(() => ({}));
-  const itens = Array.isArray(b.itens) ? b.itens.filter((i: { chave?: unknown; numero?: unknown }) => typeof i?.chave === "string" && typeof i?.numero === "string") : [];
+  const itens = (Array.isArray(b.itens) ? b.itens : [])
+    .filter((i: { chave?: unknown; numero?: unknown }) => typeof i?.chave === "string" && typeof i?.numero === "string")
+    .map((i: { chave: string; numero: string; responsavelId?: unknown }) => ({ chave: i.chave, numero: i.numero, responsavelId: typeof i.responsavelId === "string" && i.responsavelId ? i.responsavelId : null }));
   try {
     const data = await criarHorizonte({
       empresaId: auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID, usuario: auth.session.nome,
