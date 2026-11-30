@@ -98,6 +98,19 @@ input[type="number"] {
   appearance: textfield;
 }
 
+/* Tabela COMPACTA (preferência da conta — Minha Conta › Tabelas; padrão).
+   Vale para TODAS as tabelas de tela, inclusive as feitas à mão (px-3 py-2…):
+   o seletor com atributo vence as utilidades do Tailwind. Documentos impressos
+   com estilo inline (cautela, ficha de EPI, lista de presença) não são afetados;
+   para escapar de propósito, marque o contêiner com data-tabela-livre. */
+html[data-tabelas="compacta"] :is(td, th):not([data-tabela-livre] *) {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+html[data-tabelas="compacta"] th:not([data-tabela-livre] *) {
+  height: auto;
+}
+
 /* Impressão de relatórios contábeis: imprime só o conteúdo principal,
    esconde a navegação e os controles marcados como .no-print. */
 @media print {

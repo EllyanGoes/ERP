@@ -29,6 +29,12 @@ export function UiPrefsProvider({ initial, children }: { initial: UiPrefs | null
     if (prefs.tema && theme && theme !== prefs.tema) setTheme(prefs.tema);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Densidade das tabelas vale para o sistema todo (CSS global em globals.css).
+  const compacta = prefs.tabelaCompacta ?? true;
+  useEffect(() => {
+    document.documentElement.dataset.tabelas = compacta ? "compacta" : "confortavel";
+  }, [compacta]);
+
   const salvar = useCallback((p: UiPrefs) => {
     setPrefs((atual) => ({ ...atual, ...p }));
     if (p.tema) setTheme(p.tema);
@@ -51,7 +57,7 @@ export function useTemaConta(): [Tema, (t: Tema) => void] {
   return [(prefs.tema ?? (theme as Tema) ?? "light"), (t: Tema) => salvar({ tema: t })];
 }
 
-/** Tabelas (DataTable) compactas — linhas baixas, como planilha. Padrão: compacta. */
+/** Tabelas compactas (todas as do sistema) — linhas baixas, como planilha. Padrão: compacta. */
 export function useTabelaCompacta(): [boolean, (v: boolean) => void] {
   const { prefs, salvar } = useContext(PrefsCtx);
   return [prefs.tabelaCompacta ?? true, (v: boolean) => salvar({ tabelaCompacta: v })];
