@@ -3,7 +3,24 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
-import { preverAplicacao, ritmoMedio } from "@/lib/manutencao/gatilho";
+import { DIA_MS, inicioDoDia, parseDia, preverAplicacao, proximaOcorrencia, ritmoMedio, somarIntervalo, usaCalendario } from "@/lib/manutencao/gatilho";
+import { custosComFallback } from "@/lib/custo-empresa";
+import { horasApontamento } from "@/lib/manutencao/ordem";
+
+/** Próximas datas do calendário de uma aplicação (a partir do próximo vencimento). */
+function proximasDatas(a: Parameters<typeof preverAplicacao>[0] & { proximoVencimento: Date | null; repeticao: string | null; intervaloDias: number | null; unidadeIntervalo: string; agendarProxima: string | null; fimTipo: string; fimData: Date | null }, n = 8): string[] {
+  if (!usaCalendario(a.gatilho)) return [];
+  const fim = parseDia(a.fimData);
+  const out: string[] = [];
+  let d: Date | null = parseDia(a.proximoVencimento) ?? (a.repeticao ? proximaOcorrencia(a, parseDia(a.inicio) ?? new Date()) : null);
+  for (let i = 0; d && out.length < n && i < n * 3; i++) {
+    if (a.fimTipo === "DATA" && fim && d > fim) break;
+    out.push(d.toISOString());
+    if (a.agendarProxima === "APOS_CONCLUSAO") break; // datas seguintes dependem da conclusão
+    d = a.repeticao ? proximaOcorrencia(a, d, { exclusiva: true }) : a.intervaloDias ? somarIntervalo(d, a.intervaloDias, a.unidadeIntervalo) : null;
+  }
+  return out;
+}
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -49,9 +66,43 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     const { leituras, ...medidor } = a.medidor ?? { leituras: [] as { data: Date; valor: Prisma.Decimal }[] };
     const ritmoDia = ritmoMedio(leituras);
     const previsao = preverAplicacao(a, { antecedenciaDias: p.antecedenciaDias, ritmoDia });
-    return { ...a, medidor: a.medidor ? { ...medidor, ritmoDia } : null, previsao, osAberta: abertas.find((o) => o.planoAtivoId === a.id || o.planoAtivosRota.includes(a.id)) ?? null };
+    return { ...a, medidor: a.medidor ? { ...medidor, ritmoDia } : null, previsao, proximas: proximasDatas(a), osAberta: abertas.find((o) => o.planoAtivoId === a.id || o.planoAtivosRota.includes(a.id)) ?? null };
   });
-  return NextResponse.json({ data: { ...p, ativos } });
+
+  // Indicadores do plano (12 meses): aderência no prazo, atrasadas, horas reais × estimadas, custo médio.
+  const desde = new Date(Date.now() - 365 * DIA_MS);
+  const hoje = inicioDoDia(new Date());
+  const os12 = await prismaSemEscopo.manutOrdem.findMany({
+    where: { planoId: p.id, createdAt: { gte: desde }, status: { not: "CANCELADA" } },
+    select: { status: true, prazo: true, programadaPara: true, concluidaEm: true, encerradaEm: true, horasEstimadas: true, custoMaoObra: true, custoMaterial: true, custoTerceiros: true, apontamentos: { select: { inicio: true, fim: true } } },
+  });
+  const concluidas = os12.filter((o) => o.status === "CONCLUIDA");
+  const limite = (o: (typeof os12)[number]) => { const ref = o.prazo ?? o.programadaPara; return ref ? new Date(inicioDoDia(ref).getTime() + DIA_MS - 1) : null; };
+  const noPrazo = concluidas.filter((o) => { const l = limite(o); const fim = o.encerradaEm ?? o.concluidaEm; return !l || (fim && fim <= l); }).length;
+  const atrasadas = os12.filter((o) => !["CONCLUIDA", "ENCERRADA"].includes(o.status) && (() => { const l = limite(o); return l && l < hoje; })()).length;
+  const horasReais = concluidas.reduce((t, o) => t + o.apontamentos.reduce((h, a) => h + horasApontamento(a), 0), 0);
+  const horasEst = concluidas.reduce((t, o) => t + (o.horasEstimadas != null ? Number(o.horasEstimadas) : p.horasEstimadas != null ? Number(p.horasEstimadas) : 0), 0);
+  const custoTotal = concluidas.reduce((t, o) => t + Number(o.custoMaoObra) + Number(o.custoMaterial) + Number(o.custoTerceiros), 0);
+  const proxima = ativos.filter((a) => a.ativo).map((a) => a.previsao.proximaData).filter((x): x is string => !!x).sort()[0] ?? null;
+  const indicadores = {
+    os: os12.length, concluidas: concluidas.length,
+    aderencia: concluidas.length ? noPrazo / concluidas.length : null,
+    atrasadas, proxima,
+    horasReais: Math.round(horasReais * 10) / 10, horasEstimadas: Math.round(horasEst * 10) / 10,
+    custoMedio: concluidas.length ? Math.round((custoTotal / concluidas.length) * 100) / 100 : null,
+  };
+
+  // Kit: saldo em estoque (empresa do plano) e custo unitário (CMPM) por item.
+  const itemIds = Array.from(new Set(p.materiais.map((m) => m.itemId)));
+  const estoque: Record<string, { saldo: number; custo: number }> = {};
+  if (itemIds.length) {
+    const [saldos, custos] = await Promise.all([
+      prismaSemEscopo.estoqueItem.groupBy({ by: ["itemId"], where: { itemId: { in: itemIds }, empresaId: p.empresaId }, _sum: { quantidadeAtual: true } }),
+      custosComFallback(prismaSemEscopo as never, p.empresaId, itemIds),
+    ]);
+    for (const id of itemIds) estoque[id] = { saldo: Number(saldos.find((x) => x.itemId === id)?._sum.quantidadeAtual ?? 0), custo: custos.get(id) ?? 0 };
+  }
+  return NextResponse.json({ data: { ...p, ativos, indicadores, estoque } });
 }
 
 // PATCH — cabeçalho e, se vierem, substitui o checklist (tarefas) e o kit (materiais).

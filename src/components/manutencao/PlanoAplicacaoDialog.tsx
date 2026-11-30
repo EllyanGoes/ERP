@@ -223,7 +223,8 @@ export default function PlanoAplicacaoDialog({ planoId, regras, aplicacao, ativo
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
+      {/* Painel lateral (direita, altura toda) em vez de diálogo centralizado. */}
+      <DialogContent className="top-0 left-auto right-0 translate-x-0 translate-y-0 h-[100dvh] max-h-[100dvh] max-w-full sm:max-w-2xl rounded-none sm:rounded-l-xl overflow-y-auto content-start data-open:zoom-in-100 data-closed:zoom-out-100">
         <DialogHeader><DialogTitle>{aplicacao ? `Editar aplicação — ${aplicacao.ativoRef.tag}` : "Aplicar plano a um ativo"}</DialogTitle></DialogHeader>
         {f && (
           <div className="space-y-4">

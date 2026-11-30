@@ -5,7 +5,7 @@ import { requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { gerarPreventivas, vencimentoInicial } from "@/lib/manutencao/preventivas";
 import {
-  diasSemanaValidos, normalizarGatilho, normalizarHorario, normalizarRepeticao, normalizarUnidade, parseDia, usaCalendario, usaMedidor,
+  diasSemanaValidos, inicioDoDia, normalizarGatilho, normalizarHorario, normalizarRepeticao, normalizarUnidade, parseDia, proximaOcorrencia, usaCalendario, usaMedidor,
 } from "@/lib/manutencao/gatilho";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -166,6 +166,19 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     data = g;
   }
   if ("ativo" in b) data.ativo = !!b.ativo;
+  // Lote: mudar a data de início (a regra recomeça dela) e/ou recalcular a próxima
+  // a partir de hoje (descarta um vencimento antigo travado).
+  if (typeof b.inicio === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.inicio)) {
+    const ini = parseDia(b.inicio)!;
+    data.inicio = ini;
+    if (pa.repeticao) data.proximoVencimento = proximaOcorrencia({ ...pa, inicio: ini }, ini);
+    else data.proximoVencimento = ini;
+  }
+  if (b.recalcularProxima && pa.repeticao) {
+    const hoje = inicioDoDia(new Date());
+    const ini = parseDia(pa.inicio);
+    data.proximoVencimento = proximaOcorrencia(pa, ini && ini > hoje ? ini : hoje);
+  }
   if (b.zerarOcorrencias) data.ocorrencias = 0;
   if (Object.keys(data).length) await prismaSemEscopo.manutPlanoAtivo.update({ where: { id: pa.id }, data });
   const geracao = b.gerarAgora ? await gerarAgora(pa.id, auth.session.nome) : undefined;

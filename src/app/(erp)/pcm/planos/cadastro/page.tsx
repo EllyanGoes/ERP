@@ -1,7 +1,8 @@
 "use client";
 
 // Cadastro de planos de manutenção: lista com os ativos aplicados e o próximo
-// vencimento de cada um. Edição (checklist, kit, gatilhos) em /pcm/planos/cadastro/[id].
+// vencimento de cada um. Clicar abre o plano em POP-UP (padrão dos Ativos, com
+// "Abrir em janela" → /pcm/planos/cadastro/[id]); o pop-up aberto fica salvo.
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { descreverGatilho, fmtDia } from "@/lib/manutencao/gatilho";
@@ -16,6 +17,7 @@ import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { Loader2, Plus, Search } from "lucide-react";
 import { STATUS_OS, api, useManutLookups } from "@/components/manutencao/comum";
+import PlanoEditor from "@/components/manutencao/PlanoEditor";
 import Link from "next/link";
 
 type Plano = {
@@ -35,7 +37,14 @@ export default function PlanosCadastroPage() {
   const [loading, setLoading] = useState(true);
   const [busca, setBusca] = useState("");
   const [mostrarInativos, setMostrarInativos] = usePersistedState<boolean>("pcm:planos:inativos", false);
-  useEffect(() => { fetch("/api/pcm/planos-cadastro").then((r) => r.json()).then((j) => { setLista(j.data ?? []); setLoading(false); }).catch(() => setLoading(false)); }, []);
+  const carregar = () => fetch("/api/pcm/planos-cadastro").then((r) => r.json()).then((j) => { setLista(j.data ?? []); setLoading(false); }).catch(() => setLoading(false));
+  useEffect(() => { carregar(); }, []);
+  // Plano aberto no pop-up (?plano=<id> abre direto); fica salvo ao voltar para a tela.
+  const [aberto, setAberto] = usePersistedState<string | null>("pcm:planos:aberto", null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("plano");
+    if (id) setAberto(id);
+  }, [setAberto]);
   const visiveis = useMemo(() => lista.filter((p) => mostrarInativos || p.ativo).filter((p) => !busca || `${p.codigo} ${p.nome} ${p.ativos.map((a) => `${a.ativoRef.tag} ${a.ativoRef.nome}`).join(" ")}`.toLowerCase().includes(busca.toLowerCase())), [lista, busca, mostrarInativos]);
   const hoje = new Date(new Date().toDateString());
 
@@ -47,7 +56,7 @@ export default function PlanosCadastroPage() {
     const r = await api<{ id: string }>("/api/pcm/planos-cadastro", "POST", novo);
     setSaving(false);
     if (!r.ok) { setErro(r.error!); return; }
-    router.push(`/pcm/planos/cadastro/${r.data!.id}`);
+    setNovo(null); carregar(); setAberto(r.data!.id);
   }
 
   return (
@@ -65,7 +74,7 @@ export default function PlanosCadastroPage() {
               <thead className="bg-muted text-xs text-muted-foreground"><tr><th className="text-left px-4 py-2 font-semibold">Plano</th><th className="text-left px-3 py-2 font-semibold">Tipo</th><th className="text-left px-3 py-2 font-semibold">Equipe</th><th className="text-left px-3 py-2 font-semibold">Checklist</th><th className="text-left px-3 py-2 font-semibold">Ativos e próximo vencimento</th></tr></thead>
               <tbody>
                 {visiveis.map((p) => (
-                  <tr key={p.id} onClick={() => router.push(`/pcm/planos/cadastro/${p.id}`)} className={cn("border-t border-border/60 hover:bg-muted/40 cursor-pointer align-top", !p.ativo && "opacity-50")}>
+                  <tr key={p.id} onClick={() => setAberto(p.id)} className={cn("border-t border-border/60 hover:bg-muted/40 cursor-pointer align-top", !p.ativo && "opacity-50")}>
                     <td className="px-4 py-2"><span className="text-xs text-muted-foreground">{p.codigo}</span> <span className="text-foreground">{p.nome}</span>{!p.ativo && <span className="ml-1 text-[10px]">(inativo)</span>}
                       {p.rota && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full border border-info/30 bg-info/10 text-info whitespace-nowrap">rota {p.rota}</span>}</td>
                     <td className="px-3 py-2 text-xs text-muted-foreground" title={p.tipo.nome}>{p.tipo.sigla}</td>
@@ -97,6 +106,15 @@ export default function PlanosCadastroPage() {
           </div>
         )}
       </div>
+
+      {/* Plano em pop-up (mesmo padrão do detalhe do ativo) */}
+      <Dialog open={!!aberto} onOpenChange={(v) => !v && setAberto(null)}>
+        <DialogContent showCloseButton={false} className="sm:max-w-[min(96vw,1300px)] w-[96vw] h-[90vh] overflow-hidden p-0 flex flex-col gap-0">
+          <DialogTitle className="sr-only">Plano de manutenção</DialogTitle>
+          {aberto && <PlanoEditor key={aberto} id={aberto} modo="popup" onFechar={() => setAberto(null)} onMudou={carregar}
+            onAbrirEmJanela={() => { const id = aberto; setAberto(null); router.push(`/pcm/planos/cadastro/${id}`); }} />}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!novo} onOpenChange={(v) => !v && setNovo(null)}>
         <DialogContent className="sm:max-w-lg">
