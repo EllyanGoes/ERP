@@ -216,7 +216,9 @@ export async function transicionarOrdem(
   }
   if (acao === "devolver") { data.encerradaEm = null; data.encerradaPor = null; }
   if (acao === "reabrir") { data.concluidaEm = null; data.concluidaPor = null; data.encerradaEm = null; data.encerradaPor = null; }
-  if (acao === "cancelar") { data.canceladaEm = agora; data.motivoCancelamento = motivo; }
+  // Cancelar libera a referência do vencimento do plano (único por aplicação ×
+  // planoRef) — senão a preventiva daquele vencimento nunca mais seria gerada.
+  if (acao === "cancelar") { data.canceladaEm = agora; data.motivoCancelamento = motivo; data.planoRef = null; }
 
   await db.manutOrdem.update({ where: { id: ordemId }, data });
   await db.manutOrdemEvento.create({ data: { ordemId, tipo: acao.toUpperCase(), detalhe: motivo, usuario: opts.usuario } });

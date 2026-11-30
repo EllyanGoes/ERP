@@ -120,11 +120,9 @@ function estadoAtividade(s: Servico): EstadoAtv {
   if (s.conforme === false) return "nok";
   return s.resposta === "N/A" ? "na" : "feito";
 }
-const ESTADO_ATV: Record<EstadoAtv, { label: string; cls: string; barra: string }> = {
-  pendente: { label: "Pendente", cls: "bg-muted text-muted-foreground border-border", barra: "bg-muted-foreground/30" },
-  feito: { label: "Feito", cls: "bg-success/10 text-success border-success/30", barra: "bg-success" },
-  nok: { label: "Não conforme", cls: "bg-danger/10 text-danger border-danger/30", barra: "bg-danger" },
-  na: { label: "N/A", cls: "bg-muted text-foreground border-border", barra: "bg-muted-foreground/60" },
+/** Faixa colorida à esquerda da linha da atividade, pelo estado. */
+const BORDA_ATV: Record<EstadoAtv, string> = {
+  pendente: "border-l-border", feito: "border-l-success", nok: "border-l-danger", na: "border-l-muted-foreground/50",
 };
 
 const SELO_RESERVA: Record<SituacaoReserva, { label: string; cls: string }> = {
@@ -677,8 +675,8 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
         )}
 
         {aba === "atividades" && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-3 pb-1.5">
               <div className="flex-1 min-w-[14rem]">
                 <div className="text-sm font-semibold text-foreground">Atividades · {atvFeitas}/{o.servicos.length}</div>
                 {o.servicos.length > 0 && <div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden max-w-md"><div className="h-full bg-success transition-all" style={{ width: `${(atvFeitas / o.servicos.length) * 100}%` }} /></div>}
@@ -689,27 +687,48 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
             {o.servicos.length === 0 && <Vazio t="Nenhuma atividade. OS de plano trazem o checklist; nas demais, registre aqui o que foi feito (e a falha, se for corretiva)." />}
             {o.servicos.map((s) => {
               const est = estadoAtividade(s);
-              const cfg = ESTADO_ATV[est];
               const pendReserva = s.materiais.filter((m) => situacaoReserva(m.itemId, o.requisicoes) === "pendente").length;
+              // Linha da atividade: descrição à esquerda, resposta e ações à
+              // DIREITA na mesma linha; detalhes (sintoma/causa, itens) só
+              // aparecem abaixo quando existem.
+              const resposta = s.tipoResposta === "OK_NOK" ? (
+                <div className="flex gap-1">
+                  {["OK", "NOK", "N/A"].map((r) => <button key={r} disabled={fechada} onClick={() => patchServico(s.id, { resposta: s.resposta === r ? null : r })} className={cn("text-xs w-12 py-1 rounded-md border", s.resposta === r ? (r === "OK" ? "bg-success/15 border-success/40 text-success font-semibold" : r === "NOK" ? "bg-danger/15 border-danger/40 text-danger font-semibold" : "bg-muted border-border text-foreground font-semibold") : "border-border text-muted-foreground hover:bg-muted")}>{r}</button>)}
+                </div>
+              ) : s.tipoResposta !== "NENHUMA" ? (
+                <div className="flex items-center gap-2">
+                  {s.tipoResposta === "NUMERO" && (s.faixaMin || s.faixaMax) && <span className="text-[11px] text-muted-foreground whitespace-nowrap">faixa {s.faixaMin != null ? Number(s.faixaMin) : "—"} a {s.faixaMax != null ? Number(s.faixaMax) : "—"}</span>}
+                  <Input key={s.resposta ?? ""} defaultValue={s.resposta ?? ""} disabled={fechada} inputMode={s.tipoResposta === "NUMERO" ? "decimal" : undefined} placeholder={s.tipoResposta === "NUMERO" ? "Valor medido" : "Resposta"}
+                    className={cn("h-8 w-44 text-sm", s.conforme === false && "border-danger")}
+                    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                    onBlur={(e) => e.target.value !== (s.resposta ?? "") && patchServico(s.id, { resposta: e.target.value || null })} />
+                </div>
+              ) : (
+                <button disabled={fechada} onClick={() => patchServico(s.id, { executado: !s.executado })} className={cn("text-xs px-3 py-1 rounded-md border inline-flex items-center gap-1 whitespace-nowrap", s.executado ? "bg-success/15 border-success/40 text-success" : "border-border text-muted-foreground hover:bg-muted")}>
+                  <Check className="w-3.5 h-3.5" />{s.executado ? "Executado" : "Marcar executado"}
+                </button>
+              );
+              const temDetalhe = !!(s.sintoma || s.causa) || (est === "nok" && !s.sintoma && !fechada) || s.materiais.length > 0 || novoItem?.onde === s.id;
               return (
-                <div key={s.id} className="bg-card border border-border rounded-xl">
-                  <div className="flex items-start gap-3 px-4 pt-3">
-                    <span className="text-xs font-mono text-muted-foreground mt-0.5 tabular-nums">{numAtv(s.seq)}</span>
+                <div key={s.id} className={cn("bg-card border border-border rounded-lg border-l-4", BORDA_ATV[est])}>
+                  <div className="flex items-center gap-3 px-3 py-2">
+                    <span className="text-xs font-mono text-muted-foreground tabular-nums shrink-0">{numAtv(s.seq)}</span>
                     <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className={cn("font-medium text-sm text-foreground", est === "nok" && "text-danger")}>{s.descricao}</span>
-                        <span className={cn("text-[11px] px-1.5 py-0.5 rounded border", cfg.cls)}>{cfg.label}</span>
-                        <span className="text-[11px] text-muted-foreground">{s.tipoResposta === "NENHUMA" ? "serviço" : "checklist"}</span>
+                        {s.servico && s.servico.descricao !== s.descricao && <span className="text-[11px] text-muted-foreground uppercase">{s.servico.descricao}</span>}
                       </div>
-                      <div className="mt-2 h-1.5 rounded-full bg-muted overflow-hidden"><div className={cn("h-full transition-all", cfg.barra)} style={{ width: est === "pendente" ? "0%" : "100%" }} /></div>
-                      <div className="mt-1 text-[11px] text-muted-foreground flex flex-wrap gap-x-3">
-                        {s.materiais.length > 0 && <span className="inline-flex items-center gap-1"><Package className="w-3 h-3" />{s.materiais.length} {s.materiais.length === 1 ? "reserva" : "reservas"}{pendReserva ? ` · ${pendReserva} pendente(s)` : ""}</span>}
-                        {s.tempoHoras && <span>{Number(s.tempoHoras)} h</span>}
-                        {s.servico && s.servico.descricao !== s.descricao && <span>{s.servico.descricao}</span>}
-                      </div>
+                      {(s.materiais.length > 0 || s.tempoHoras) && (
+                        <div className="text-[11px] text-muted-foreground flex flex-wrap gap-x-3">
+                          {s.materiais.length > 0 && <span className="inline-flex items-center gap-1"><Package className="w-3 h-3" />{s.materiais.length} {s.materiais.length === 1 ? "reserva" : "reservas"}{pendReserva ? ` · ${pendReserva} pendente(s)` : ""}</span>}
+                          {s.tempoHoras && <span>{Number(s.tempoHoras)} h</span>}
+                        </div>
+                      )}
                     </div>
+                    <div className="shrink-0">{resposta}</div>
                     {!fechada && (
                       <div className="flex items-center gap-0.5 shrink-0">
+                        {novoItem?.onde !== s.id && <button onClick={() => abrirNovoItem(s.id, s.id)} className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Adicionar item (material) nesta atividade"><Package className="w-4 h-4" /></button>}
                         <button onClick={() => setAba("apontamentos")} className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Cronômetro / apontar horas"><Timer className="w-4 h-4" /></button>
                         <button onClick={() => abrirServico(s)} className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Editar atividade (sintoma, causa, tempo)"><Pencil className="w-4 h-4" /></button>
                         <button onClick={() => removerServico(s.id)} className="p-1.5 rounded-md text-muted-foreground hover:text-danger hover:bg-muted" title="Excluir atividade"><Trash2 className="w-4 h-4" /></button>
@@ -717,49 +736,26 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                     )}
                   </div>
 
-                  <div className="px-4 py-3 space-y-3">
-                    {/* Resposta: checklist (OK/NOK/N.A., número, texto) ou serviço feito/não feito */}
-                    {s.tipoResposta === "OK_NOK" ? (
-                      <div className="flex gap-1">
-                        {["OK", "NOK", "N/A"].map((r) => <button key={r} disabled={fechada} onClick={() => patchServico(s.id, { resposta: s.resposta === r ? null : r })} className={cn("text-xs px-3 py-1 rounded-md border", s.resposta === r ? (r === "OK" ? "bg-success/15 border-success/40 text-success" : r === "NOK" ? "bg-danger/15 border-danger/40 text-danger" : "bg-muted border-border text-foreground") : "border-border text-muted-foreground hover:bg-muted")}>{r}</button>)}
-                      </div>
-                    ) : s.tipoResposta !== "NENHUMA" ? (
-                      <div className="flex items-center gap-2">
-                        <Input key={s.resposta ?? ""} defaultValue={s.resposta ?? ""} disabled={fechada} inputMode={s.tipoResposta === "NUMERO" ? "decimal" : undefined} placeholder={s.tipoResposta === "NUMERO" ? "Valor medido" : "Resposta"}
-                          className={cn("h-8 w-56 text-sm", s.conforme === false && "border-danger")}
-                          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                          onBlur={(e) => e.target.value !== (s.resposta ?? "") && patchServico(s.id, { resposta: e.target.value || null })} />
-                        {s.tipoResposta === "NUMERO" && (s.faixaMin || s.faixaMax) && <span className="text-[11px] text-muted-foreground">faixa {s.faixaMin != null ? Number(s.faixaMin) : "—"} a {s.faixaMax != null ? Number(s.faixaMax) : "—"}</span>}
-                      </div>
-                    ) : (
-                      <button disabled={fechada} onClick={() => patchServico(s.id, { executado: !s.executado })} className={cn("text-xs px-3 py-1 rounded-md border inline-flex items-center gap-1", s.executado ? "bg-success/15 border-success/40 text-success" : "border-border text-muted-foreground hover:bg-muted")}>
-                        <Check className="w-3.5 h-3.5" />{s.executado ? "Executado" : "Marcar como executado"}
-                      </button>
-                    )}
-                    {(s.sintoma || s.causa) && (
-                      <div className="text-xs grid grid-cols-1 sm:grid-cols-2 gap-1">
-                        <div><span className="text-muted-foreground">Sintoma: </span>{s.sintoma?.descricao ?? "—"}</div>
-                        <div><span className="text-muted-foreground">Causa: </span>{s.causa?.descricao ?? "—"}</div>
-                      </div>
-                    )}
-                    {est === "nok" && !s.sintoma && !fechada && <p className="text-[11px] text-danger">Não conforme — registre o sintoma/causa (lápis) ou abra uma corretiva.</p>}
-
-                    {/* Itens da atividade = material previsto da OS com servicoId */}
-                    <div className="rounded-lg border border-border/70">
-                      <div className="flex items-center justify-between px-3 py-1.5 border-b border-border/70 bg-muted/30 rounded-t-lg">
-                        <span className="text-xs font-semibold text-foreground">Itens</span>
-                        {!fechada && novoItem?.onde !== s.id && <button onClick={() => abrirNovoItem(s.id, s.id)} className="text-xs text-info hover:underline inline-flex items-center gap-1"><Plus className="w-3 h-3" /> Adicionar item</button>}
-                      </div>
-                      <div className="p-2 space-y-1">
-                        {s.materiais.length === 0 && novoItem?.onde !== s.id && <p className="text-[11px] text-muted-foreground px-1">Nenhum item nesta atividade.</p>}
-                        {s.materiais.map((m) => (
-                          <LinhaItem key={m.id} m={m} editavel={!fechada && m.origem === "PREVISTO"} situacao={situacaoReserva(m.itemId, o.requisicoes)}
-                            onQtd={(q) => patchMaterial(m.id, { quantidade: q })} onRemover={() => removerMaterial(m.id)} />
-                        ))}
-                        {formNovoItem(s.id, false)}
-                      </div>
+                  {temDetalhe && (
+                    <div className="px-3 pb-2.5 pl-12 space-y-2">
+                      {(s.sintoma || s.causa) && (
+                        <div className="text-xs grid grid-cols-1 sm:grid-cols-2 gap-1">
+                          <div><span className="text-muted-foreground">Sintoma: </span>{s.sintoma?.descricao ?? "—"}</div>
+                          <div><span className="text-muted-foreground">Causa: </span>{s.causa?.descricao ?? "—"}</div>
+                        </div>
+                      )}
+                      {est === "nok" && !s.sintoma && !fechada && <p className="text-[11px] text-danger">Não conforme — registre o sintoma/causa (lápis) ou abra uma corretiva.</p>}
+                      {(s.materiais.length > 0 || novoItem?.onde === s.id) && (
+                        <div className="rounded-lg border border-border/70 p-1.5 space-y-1">
+                          {s.materiais.map((m) => (
+                            <LinhaItem key={m.id} m={m} editavel={!fechada && m.origem === "PREVISTO"} situacao={situacaoReserva(m.itemId, o.requisicoes)}
+                              onQtd={(q) => patchMaterial(m.id, { quantidade: q })} onRemover={() => removerMaterial(m.id)} />
+                          ))}
+                          {formNovoItem(s.id, false)}
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  )}
                 </div>
               );
             })}

@@ -83,7 +83,8 @@ export async function gerarPreventivas(opts: { empresaId?: string; usuario?: str
     }
     const m = membro(pa, prev, agora);
     const aberta = await osAberta(pa.id);
-    const jaExiste = await db.manutOrdem.findFirst({ where: { OR: [{ planoAtivoId: pa.id, planoRef: m.ref }, { planoAtivosRota: { has: pa.id }, planoRef: m.ref }] }, select: { id: true, numero: true } });
+    // OS cancelada não conta: o vencimento volta a poder ser gerado.
+    const jaExiste = await db.manutOrdem.findFirst({ where: { status: { not: "CANCELADA" }, OR: [{ planoAtivoId: pa.id, planoRef: m.ref }, { planoAtivosRota: { has: pa.id }, planoRef: m.ref }] }, select: { id: true, numero: true } });
     if (opts.previa) {
       res.previa!.push({
         planoAtivoId: pa.id, plano: pa.plano.nome, planoCodigo: pa.plano.codigo, ativo: `${pa.ativoRef.tag} ${pa.ativoRef.nome}`, gatilho: pa.gatilho,
