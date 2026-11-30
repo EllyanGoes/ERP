@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useTheme } from "next-themes";
 
 export type Tema = "light" | "dark" | "system";
-export type UiPrefs = { tema?: Tema; barraModulos?: boolean };
+export type UiPrefs = { tema?: Tema; barraModulos?: boolean; tabelaCompacta?: boolean };
 
 type Ctx = { prefs: UiPrefs; salvar: (p: UiPrefs) => void };
 const PrefsCtx = createContext<Ctx>({ prefs: {}, salvar: () => {} });
@@ -49,4 +49,10 @@ export function useTemaConta(): [Tema, (t: Tema) => void] {
   const { prefs, salvar } = useContext(PrefsCtx);
   const { theme } = useTheme();
   return [(prefs.tema ?? (theme as Tema) ?? "light"), (t: Tema) => salvar({ tema: t })];
+}
+
+/** Tabelas (DataTable) compactas — linhas baixas, como planilha. Padrão: compacta. */
+export function useTabelaCompacta(): [boolean, (v: boolean) => void] {
+  const { prefs, salvar } = useContext(PrefsCtx);
+  return [prefs.tabelaCompacta ?? true, (v: boolean) => salvar({ tabelaCompacta: v })];
 }

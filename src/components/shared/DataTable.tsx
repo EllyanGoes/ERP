@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePersistedState } from "@/lib/use-persisted-state";
+import { useTabelaCompacta } from "@/lib/ui-prefs";
 import { cn } from "@/lib/utils";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, ArrowUpDown, ArrowUp, ArrowDown, EyeOff } from "lucide-react";
 import ColumnConfigurator from "@/components/shared/ColumnConfigurator";
@@ -82,6 +83,8 @@ function num(v: unknown): number {
 
 export default function DataTable<T>({ data, columns, searchPlaceholder = "Buscar...", isLoading, onRowClick, globalFilterFn, focusId, getRowId, hideSearch, containerClassName, headerClassName, columnConfig, itemLabel = "registro", toolbarLeft, groupBy, renderGroupHeader, stickyFirstColumn }: DataTableProps<T>) {
   const pathname = usePathname();
+  // Densidade das linhas: preferência da conta (Minha Conta › Tabelas).
+  const [compacta] = useTabelaCompacta();
   // Ordenação persistida por tela (padrão do sistema) — compartilhada entre o
   // clique no cabeçalho e o controle "Ordenar" estilo Notion da barra.
   const [sorting, setSorting] = usePersistedState<SortingState>(`datatable:${pathname}:sort`, []);
@@ -241,7 +244,7 @@ export default function DataTable<T>({ data, columns, searchPlaceholder = "Busca
         <TableCell
           key={cell.id}
           className={cn(
-            "py-3 text-sm text-foreground/80",
+            compacta ? "py-1 text-sm text-foreground/80" : "py-3 text-sm text-foreground/80",
             (cell.column.columnDef.meta as { className?: string; tdClass?: string } | undefined)?.className,
             (cell.column.columnDef.meta as { className?: string; tdClass?: string } | undefined)?.tdClass,
             (cell.column.columnDef.meta as { stickyRight?: boolean } | undefined)?.stickyRight &&
@@ -334,7 +337,8 @@ export default function DataTable<T>({ data, columns, searchPlaceholder = "Busca
                   <TableHead
                     key={header.id}
                     className={cn(
-                      "text-xs font-medium text-muted-foreground uppercase tracking-wide py-3",
+                      "text-xs font-medium text-muted-foreground uppercase tracking-wide",
+                      compacta ? "h-8 py-1.5" : "py-3",
                       (header.column.columnDef.meta as { className?: string; thClass?: string } | undefined)?.className,
                       (header.column.columnDef.meta as { className?: string; thClass?: string } | undefined)?.thClass,
                       // Coluna congelada à direita (ex.: ações ⋮) — precisa de fundo

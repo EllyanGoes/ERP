@@ -4,10 +4,10 @@
 // módulos). As preferências ficam salvas na conta: valem em qualquer navegador.
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, LayoutPanelLeft, Monitor, Moon, PanelLeft, Sun } from "lucide-react";
+import { ChevronRight, LayoutPanelLeft, Monitor, Moon, PanelLeft, Rows3, Rows4, Sun } from "lucide-react";
 import PageHeader from "@/components/shared/PageHeader";
 import { useSession } from "@/lib/session-context";
-import { useBarraModulos, useTemaConta } from "@/lib/ui-prefs";
+import { useBarraModulos, useTabelaCompacta, useTemaConta } from "@/lib/ui-prefs";
 import { cn } from "@/lib/utils";
 
 function Opcoes<T extends string>({
@@ -44,6 +44,7 @@ export default function MinhaContaPage() {
   const { user } = useSession();
   const [tema, setTema] = useTemaConta();
   const [barraModulos, setBarraModulos] = useBarraModulos();
+  const [tabelaCompacta, setTabelaCompacta] = useTabelaCompacta();
   const [montado, setMontado] = useState(false);
   useEffect(() => setMontado(true), []);
 
@@ -97,6 +98,17 @@ export default function MinhaContaPage() {
                 opcoes={[
                   { v: "mostrar", label: "Mostrar", icon: LayoutPanelLeft, ajuda: "Faixa de ícones à esquerda para trocar de módulo" },
                   { v: "ocultar", label: "Ocultar", icon: PanelLeft, ajuda: "Troca de módulo clicando no nome do módulo (lista com busca e recentes)" },
+                ]}
+              />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-2">Tabelas</p>
+              <Opcoes
+                valor={tabelaCompacta ? "compacta" : "confortavel"}
+                onChange={(v) => setTabelaCompacta(v === "compacta")}
+                opcoes={[
+                  { v: "compacta", label: "Compacta", icon: Rows4, ajuda: "Linhas baixas, mais registros na tela (como planilha)" },
+                  { v: "confortavel", label: "Confortável", icon: Rows3, ajuda: "Linhas mais altas e espaçadas" },
                 ]}
               />
             </div>
