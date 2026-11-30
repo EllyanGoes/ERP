@@ -1,5 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Versão do build (commit do deploy na Vercel): o cliente compara com
+  // /api/versao para avisar "Nova versão disponível".
+  env: {
+    NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || "dev",
+  },
   typescript: {
     // Type errors will be shown as warnings in dev but won't fail the build.
     // Fix progressively as each module stabilizes.

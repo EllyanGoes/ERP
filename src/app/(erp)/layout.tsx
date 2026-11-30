@@ -15,6 +15,7 @@ import { getUserModulos } from "@/lib/permissions";
 import { empresasParaSessao } from "@/lib/empresa";
 import { prisma } from "@/lib/prisma";
 import { UiPrefsProvider, type UiPrefs } from "@/lib/ui-prefs";
+import NovaVersaoAviso from "@/components/layout/NovaVersaoAviso";
 
 export default async function ErpLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -43,6 +44,7 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
       <ShortcutsProvider>
       <TabsProvider>
         <DirtyFormProvider>
+          <NovaVersaoAviso />
           <div className="flex h-screen bg-background">
             <Sidebar />
             {/* A sidebar participa do fluxo (sem fixed+margin): em qualquer zoom
