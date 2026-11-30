@@ -5,7 +5,7 @@
 // de OS. A aplicação a cada ativo (repetição de calendário / medidor / o que
 // vencer primeiro) é editada no PlanoAplicacaoDialog. Cada atividade do
 // checklist pode ter seus itens (produto + qtd); a aba Kit mostra o total.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
-import { ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronUp, Loader2, Package, Plus, Trash2, X, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Loader2, Package, Plus, Trash2, X, Zap } from "lucide-react";
 import { StatusOSBadge, api, fmtData, useManutLookups } from "@/components/manutencao/comum";
 import PlanoAplicacaoDialog, { descreverGeracao, type AplicacaoEdicao, type Geracao } from "@/components/manutencao/PlanoAplicacaoDialog";
 import { descreverGatilho, fmtDia, fmtNum, type Previsao } from "@/lib/manutencao/gatilho";
@@ -46,7 +46,7 @@ type Tarefa = { descricao: string; tipoResposta: string; faixaMin: string; faixa
 const MULTIPLOS = [1, 2, 3, 4, 6, 8, 12];
 
 const RESPOSTAS = [{ value: "OK_NOK", label: "OK / NOK" }, { value: "NUMERO", label: "Medição (número)" }, { value: "TEXTO", label: "Texto" }, { value: "NENHUMA", label: "Título / sem resposta" }];
-const ABAS = ["ativos", "checklist", "kit", "historico"] as const;
+const ABAS = ["dados", "ativos", "checklist", "kit", "historico"] as const;
 type Aba = (typeof ABAS)[number];
 
 export default function PlanoEdicaoPage() {
@@ -61,8 +61,6 @@ export default function PlanoEdicaoPage() {
   const [msg, setMsg] = useState(""); const [ok, setOk] = useState(""); const [saving, setSaving] = useState(false);
   const [abaSalva, setAba] = usePersistedState<Aba>("pcm:plano:aba", "ativos");
   const aba: Aba = ABAS.includes(abaSalva) ? abaSalva : "ativos";
-  const [dadosAbertos, setDadosAbertos] = useState(false);
-  const dadosRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
     const j = await fetch(`/api/pcm/planos-cadastro/${id}`).then((r) => r.json()).catch(() => ({}));
@@ -108,8 +106,7 @@ export default function PlanoEdicaoPage() {
   }
   function irParaDadosDoPlano() {
     setDialogApl({ open: false, aplicacao: null });
-    setDadosAbertos(true);
-    setTimeout(() => dadosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    setAba("dados");
   }
 
   // Regras do plano como estão no FORMULÁRIO (o dialog mostra o que vai valer, mesmo antes de salvar).
@@ -143,6 +140,7 @@ export default function PlanoEdicaoPage() {
 
   const atrasadas = p.ativos.filter((a) => a.ativo && a.previsao.atrasada).length;
   const abas: { id: Aba; label: string; n: string | number | null; alerta: boolean }[] = [
+    { id: "dados", label: "Dados do plano", n: null, alerta: !cab.ativo },
     { id: "ativos", label: "Ativos e gatilho", n: p.ativos.length, alerta: p.ativos.length === 0 || atrasadas > 0 },
     { id: "checklist", label: "Checklist", n: tarefas.length, alerta: false },
     { id: "kit", label: "Kit de materiais", n: totalKit, alerta: false },
@@ -161,23 +159,25 @@ export default function PlanoEdicaoPage() {
 
   return (
     <div>
-      <PageHeader title={`${p.codigo} — ${p.nome}`} subtitle={p.ativo ? "Plano ativo" : "Plano inativo (não gera OS)"} breadcrumbs={[{ label: "Manutenção" }, { label: "Planos", href: "/pcm/planos/cadastro" }, { label: p.codigo }]}
+      <PageHeader title={`${p.codigo} — ${p.nome}`} subtitle={`${p.ativo ? "" : "Plano inativo (não gera OS) · "}${resumoDados}`} breadcrumbs={[{ label: "Manutenção" }, { label: "Planos", href: "/pcm/planos/cadastro" }, { label: p.codigo }]}
         action={<Button onClick={salvar} disabled={saving}>{saving ? "Salvando…" : "Salvar plano"}</Button>} />
       <div className="px-8 pb-10 space-y-4">
         {msg && <p className="text-sm text-danger">{msg}</p>}
         {ok && <p className="text-sm text-success">{ok}</p>}
 
-        {/* Dados do plano — compacto; expande para editar */}
-        <div ref={dadosRef} className="bg-card border border-border rounded-xl">
-          <button type="button" onClick={() => setDadosAbertos((v) => !v)} className="w-full flex items-center gap-3 px-4 py-3 text-left">
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold flex items-center gap-2">Dados do plano {!cab.ativo && <span className="text-[11px] font-normal text-danger border border-danger/30 rounded-full px-2">inativo</span>}</div>
-              {!dadosAbertos && <p className="text-xs text-muted-foreground truncate">{resumoDados}</p>}
-            </div>
-            <span className="text-xs text-info inline-flex items-center gap-1">{dadosAbertos ? <>recolher <ChevronUp className="w-3.5 h-3.5" /></> : <>editar <ChevronDown className="w-3.5 h-3.5" /></>}</span>
-          </button>
-          {dadosAbertos && (
-            <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-4 gap-3 border-t border-border/60 pt-3">
+        {/* Abas */}
+        <div className="flex flex-wrap gap-1 border-b border-border">
+          {abas.map((a) => (
+            <button key={a.id} onClick={() => setAba(a.id)} className={cn("text-sm px-3 py-2 -mb-px border-b-2 inline-flex items-center gap-1.5", aba === a.id ? "border-info text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}>
+              {a.label}
+              {a.n != null && <span className={cn("text-[11px] rounded-full px-1.5 tabular-nums", a.alerta ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground")}>{a.n}</span>}
+            </button>
+          ))}
+        </div>
+
+        {/* Dados do plano */}
+        {aba === "dados" && (
+            <div className="bg-card border border-border rounded-xl p-4 grid grid-cols-1 md:grid-cols-4 gap-3">
               <div><Label>Código</Label><Input value={String(cab.codigo ?? "")} onChange={(e) => setCab({ ...cab, codigo: e.target.value })} /></div>
               <div className="md:col-span-3"><Label>Nome</Label><Input value={String(cab.nome ?? "")} onChange={(e) => setCab({ ...cab, nome: e.target.value })} /></div>
               <div><Label>Tipo</Label><SelectMenu value={String(cab.tipoId ?? "")} onChange={(v) => setCab({ ...cab, tipoId: v })} options={lk.tipos.map((t) => ({ value: t.id, label: `${t.sigla} — ${t.nome}` }))} /></div>
@@ -193,18 +193,7 @@ export default function PlanoEdicaoPage() {
               <div className="md:col-span-4"><Label>Observações</Label><Textarea rows={2} value={String(cab.observacoes ?? "")} onChange={(e) => setCab({ ...cab, observacoes: e.target.value })} /></div>
               <p className="md:col-span-4 text-[11px] text-muted-foreground">As mudanças aqui, no checklist e no kit entram com “Salvar plano”. A aplicação aos ativos salva na hora, pelo próprio dialog.</p>
             </div>
-          )}
-        </div>
-
-        {/* Abas */}
-        <div className="flex flex-wrap gap-1 border-b border-border">
-          {abas.map((a) => (
-            <button key={a.id} onClick={() => setAba(a.id)} className={cn("text-sm px-3 py-2 -mb-px border-b-2 inline-flex items-center gap-1.5", aba === a.id ? "border-info text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}>
-              {a.label}
-              {a.n != null && <span className={cn("text-[11px] rounded-full px-1.5 tabular-nums", a.alerta ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground")}>{a.n}</span>}
-            </button>
-          ))}
-        </div>
+        )}
 
         {/* Ativos e gatilho */}
         {aba === "ativos" && (
@@ -219,7 +208,7 @@ export default function PlanoEdicaoPage() {
                   <Button size="sm" variant="outline" className="gap-1" onClick={() => abrirApl()}><Plus className="w-3.5 h-3.5" /> Aplicar a um ativo</Button>
                 </div>
                 <table className="w-full text-sm">
-                  <thead className="text-xs text-muted-foreground"><tr><th className="text-left py-1">Ativo</th><th className="text-left py-1">Gatilho</th><th className="text-left py-1">Última</th><th className="text-left py-1">Próxima</th><th /></tr></thead>
+                  <thead className="text-xs text-muted-foreground"><tr><th className="text-left py-1">Ativo</th><th className="text-left py-1">Gatilho</th><th className="text-left py-1">Início</th><th className="text-left py-1">Última</th><th className="text-left py-1">Próxima</th><th /></tr></thead>
                   <tbody>{p.ativos.map((a) => {
                     const pv = a.previsao;
                     return (
@@ -229,6 +218,7 @@ export default function PlanoEdicaoPage() {
                           <div>{descreverGatilho(a)}</div>
                           {a.medidor && <div className="text-muted-foreground">{a.medidor.nome} · atual {fmtNum(a.medidor.acumulado, 2)} {a.medidor.unidade}{a.medidor.ritmoDia ? ` · ~${fmtNum(a.medidor.ritmoDia, 1)} ${a.medidor.unidade}/dia` : ""}</div>}
                         </td>
+                        <td className="py-1.5 text-xs text-muted-foreground">{a.inicio ? fmtDia(a.inicio) : "—"}</td>
                         <td className="py-1.5 text-xs">{fmtDia(a.ultimaExecucao)}{a.ultimaMedida ? ` · ${fmtNum(a.ultimaMedida, 2)} ${a.medidor?.unidade ?? ""}` : ""}</td>
                         <td className="py-1.5 text-xs">
                           <div className="flex flex-wrap items-center gap-1.5">
