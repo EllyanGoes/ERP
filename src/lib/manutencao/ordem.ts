@@ -235,6 +235,8 @@ export async function transicionarOrdem(
 }
 
 export type NovaOrdem = {
+  /** Número já reservado (geração por horizonte); vazio = próximo da sequência. */
+  numero?: string;
   empresaId: string;
   ativoId: string;
   tipoId: string;
@@ -272,7 +274,7 @@ export async function criarOrdem(n: NovaOrdem, db: typeof prismaSemEscopo = pris
   if (!prioridade) {
     prioridade = ativo.criticidade ? PRIORIDADE_POR_CRITICIDADE[ativo.criticidade] : "MEDIA";
   }
-  const numero = await proximoNumeroOS(n.empresaId);
+  const numero = n.numero ?? await proximoNumeroOS(n.empresaId);
   const ordem = await db.manutOrdem.create({
     data: {
       empresaId: n.empresaId, numero, ativoId: n.ativoId, tipoId: n.tipoId, descricao: n.descricao.trim(), prioridade,

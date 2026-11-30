@@ -132,7 +132,7 @@ export async function gerarPreventivas(opts: { empresaId?: string; usuario?: str
   return res;
 }
 
-type AplicacaoBase = {
+export type AplicacaoBase = {
   id: string; planoId: string; ativoId: string; gatilho: string; ocorrencias: number; intervaloDias: number | null; intervaloMedida: Prisma.Decimal | null;
   horario: string | null; vencimentoDias: number | null; responsavelIds: string[];
   plano: {
@@ -144,7 +144,7 @@ type AplicacaoBase = {
   medidor: { unidade: string } | null;
 };
 /** Uma aplicação vencida pronta para virar OS (sozinha ou dentro da OS da rota). */
-type Membro<A extends AplicacaoBase = AplicacaoBase> = {
+export type Membro<A extends AplicacaoBase = AplicacaoBase> = {
   pa: A; prev: Previsao; ref: string; programadaPara: Date; prazo: Date;
   /** Revisão escalonada ("1000 h") quando o plano tem atividades a cada N execuções. */
   revisao: string | null;
@@ -162,14 +162,14 @@ function execucaoN(pa: AplicacaoBase, prev: Previsao): number {
 }
 const entraNa = (multiplo: number, n: number) => multiplo <= 1 || n % multiplo === 0;
 
-function membro<A extends AplicacaoBase>(pa: A, prev: Previsao, agora: Date): Membro<A> {
+export function membro<A extends AplicacaoBase>(pa: A, prev: Previsao, agora: Date, nExec?: number): Membro<A> {
   // Referência idempotente do ciclo: a data do vencimento (calendário) ou o marco do medidor.
   const ref = prev.disparo === "MEDIDOR" ? `M:${prev.medidor!.alvo}` : isoDia(parseDia(prev.calendario!.vencimento));
   // Calendário: programa para o vencimento (com o horário do plano); medidor: para já (o uso chegou).
   const dia = prev.disparo === "MEDIDOR" ? inicioDoDia(agora) : parseDia(prev.calendario!.vencimento)!;
   const programadaPara = comHorario(dia, pa.horario);
   const prazo = pa.vencimentoDias != null ? new Date(programadaPara.getTime() + pa.vencimentoDias * DIA_MS) : programadaPara;
-  const n = execucaoN(pa, prev);
+  const n = nExec ?? execucaoN(pa, prev);
   // Atividades desta execução (escalonadas), sem repetir a mesma descrição.
   const vistas = new Set<string>();
   const tarefas = pa.plano.tarefas.filter((t) => {
@@ -190,7 +190,7 @@ function membro<A extends AplicacaoBase>(pa: A, prev: Previsao, agora: Date): Me
 const fmtNumero = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 
 /** Cria a OS de uma aplicação — ou a OS da rota, com um bloco de atividades por ponto. */
-async function criarOsDosMembros(membros: Membro[], usuario?: string) {
+export async function criarOsDosMembros(membros: Membro[], usuario?: string, numero?: string) {
   membros.sort((a, b) => a.programadaPara.getTime() - b.programadaPara.getTime());
   const [p1] = membros;
   const rota = membros.length > 1 ? p1.pa.plano.rota : null;
@@ -201,6 +201,7 @@ async function criarOsDosMembros(membros: Membro[], usuario?: string) {
     : null;
   const horas = membros.reduce((t, m) => t + (m.pa.plano.horasEstimadas != null ? Number(m.pa.plano.horasEstimadas) : 0), 0);
   const ordem = await criarOrdem({
+    numero,
     empresaId: p1.pa.ativoRef.empresaId, ativoId: p1.pa.ativoId, tipoId: p1.pa.plano.tipoId,
     descricao: rota
       ? `Rota ${rota} — ${membros.map((m) => m.pa.ativoRef.tag).join(", ")}`

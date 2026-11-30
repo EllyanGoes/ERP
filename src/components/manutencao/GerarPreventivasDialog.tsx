@@ -2,11 +2,11 @@
 
 // Gerar OS preventivas em 3 passos:
 //  1. Planos — escolhe quais planos entram e o horizonte ("o que vence até");
-//  2. Simulação — as OS que seriam criadas (data programada, prazo, motivo) em
-//     LISTA ou CALENDÁRIO, com as que ficam de fora e o porquê; dá para tirar
-//     OS uma a uma;
-//  3. Confirmar — cria só as marcadas, no mesmo horizonte, e mostra os números.
-// A simulação é o próprio gerador em modo prévia (nada é gravado até o OK).
+//  2. Simulação — TODAS as ocorrências até o horizonte (uma OS por data; rota =
+//     uma OS por rota × data), cada uma com o CÓDIGO que vai receber, em LISTA
+//     ou CALENDÁRIO; as que já têm OS aparecem como "já criada" e não entram;
+//  3. Confirmar — cria só as marcadas com exatamente esses códigos (se outra OS
+//     foi criada no meio tempo, o servidor recusa e pede nova simulação).
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,10 +21,12 @@ type Plano = {
   ativos: { id: string; ativo: boolean; proximoVencimento: string | null; ativoRef: { tag: string; nome: string; ativo: boolean }; osAberta: { numero: string } | null }[];
 };
 type Item = {
-  planoAtivoId: string; plano: string; planoCodigo: string; ativo: string; gatilho: string; vencimento: string | null;
-  medida: { alvo: number; atual: number; unidade: string } | null; atrasada: boolean; motivo: string; checklist: number; kit: number;
-  rota: string | null; bloqueio: string | null; osAberta: { id: string; numero: string } | null; programadaPara: string; prazo: string;
+  chave: string; ref: string; planoAtivoIds: string[]; ativo: string; plano: string; planoCodigo: string; rota: string | null;
+  programadaPara: string; prazo: string; atrasada: boolean; motivo: string; checklist: number; kit: number; revisao: string | null;
+  situacao: "NOVA" | "JA_CRIADA"; osExistente: { id: string; numero: string } | null;
 };
+type Simulacao = { ate: string; proximoNumero: number; itens: Item[]; avisos: { planoAtivoId: string; ativo: string; plano: string; aviso: string }[] };
+const fmtNumOS = (n: number) => `OS-${String(n).padStart(4, "0")}`;
 type Passo = "planos" | "simulacao" | "resultado";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -42,18 +44,19 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
   const [selPlanos, setSelPlanos] = useState<Set<string>>(new Set());
   const [busca, setBusca] = useState("");
   const [ate, setAte] = useState(iso(new Date()));
-  const [itens, setItens] = useState<Item[] | null>(null);
+  const [sim, setSim] = useState<Simulacao | null>(null);
+  const itens = sim?.itens ?? null;
   const [selItens, setSelItens] = useState<Set<string>>(new Set());
   const [visao, setVisao] = useState<"lista" | "calendario">("lista");
   const [mes, setMes] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
-  const [geradas, setGeradas] = useState<{ numero: string; plano: string; ativo: string }[]>([]);
+  const [geradas, setGeradas] = useState<{ numero: string; plano: string; ativo: string; data?: string }[]>([]);
 
   // Abriu: volta ao passo 1 e carrega os planos ativos (todos marcados).
   useEffect(() => {
     if (!open) return;
-    setPasso("planos"); setItens(null); setErro(""); setGeradas([]); setBusca(""); setAte(iso(new Date()));
+    setPasso("planos"); setSim(null); setErro(""); setGeradas([]); setBusca(""); setAte(iso(new Date()));
     fetch("/api/pcm/planos-cadastro").then((r) => r.json()).then((j) => {
       const ativos: Plano[] = (j.data ?? []).filter((p: Plano) => p.ativo && p.ativos.some((a) => a.ativo && a.ativoRef.ativo));
       setPlanos(ativos); setSelPlanos(new Set(ativos.map((p) => p.id)));
@@ -68,20 +71,21 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
   async function simular() {
     setCarregando(true); setErro("");
     const qs = new URLSearchParams({ ate, planos: Array.from(selPlanos).join(",") });
-    const r = await api<Item[]>(`/api/pcm/preventivas?${qs}`, "GET");
+    const r = await api<Simulacao>(`/api/pcm/preventivas?${qs}`, "GET");
     setCarregando(false);
     if (!r.ok) { setErro(r.error!); return; }
-    const lista = r.data!.sort((a, b) => a.programadaPara.localeCompare(b.programadaPara));
-    setItens(lista);
-    setSelItens(new Set(lista.filter((i) => !i.bloqueio).map((i) => i.planoAtivoId)));
-    const primeira = lista.find((i) => !i.bloqueio) ?? lista[0];
+    setSim(r.data!);
+    setSelItens(new Set(r.data!.itens.filter((i) => i.situacao === "NOVA").map((i) => i.chave)));
+    const primeira = r.data!.itens.find((i) => i.situacao === "NOVA") ?? r.data!.itens[0];
     if (primeira) { const d = new Date(primeira.programadaPara); setMes(new Date(d.getFullYear(), d.getMonth(), 1)); }
     setPasso("simulacao");
   }
 
   async function criar() {
+    if (!sim) return;
     setCarregando(true); setErro("");
-    const r = await api<{ geradas: { numero: string; plano: string; ativo: string }[] }>("/api/pcm/preventivas", "POST", { planoAtivoIds: Array.from(selItens), ate });
+    const payload = sim.itens.filter((i) => codigos.has(i.chave)).map((i) => ({ chave: i.chave, numero: codigos.get(i.chave)! }));
+    const r = await api<{ geradas: { numero: string; plano: string; ativo: string; data?: string }[] }>("/api/pcm/preventivas", "POST", { ate, planoIds: Array.from(selPlanos), itens: payload });
     setCarregando(false);
     if (!r.ok) { setErro(r.error!); return; }
     setGeradas(r.data!.geradas);
@@ -92,8 +96,16 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
   const [buscaSim, setBuscaSim] = useState("");
   const casaBusca = (i: Item) => { const q = buscaSim.trim().toLowerCase(); return !q || `${i.ativo} ${i.planoCodigo} ${i.plano} ${i.motivo}`.toLowerCase().includes(q); };
   const itensVisiveis = (itens ?? []).filter(casaBusca);
-  const geraveis = (itens ?? []).filter((i) => !i.bloqueio);
-  const fora = (itens ?? []).filter((i) => i.bloqueio);
+  const geraveis = (itens ?? []).filter((i) => i.situacao === "NOVA");
+  const fora = (itens ?? []).filter((i) => i.situacao === "JA_CRIADA");
+  // Código de cada OS a criar: sequência a partir do próximo número, na ordem da
+  // simulação (data), só entre as marcadas — é o número que ela vai receber.
+  const codigos = useMemo(() => {
+    const m = new Map<string, string>();
+    let n = sim?.proximoNumero ?? 1;
+    for (const i of sim?.itens ?? []) if (i.situacao === "NOVA" && selItens.has(i.chave)) m.set(i.chave, fmtNumOS(n++));
+    return m;
+  }, [sim, selItens]);
   const toggleItem = (id: string, on: boolean) => { const n = new Set(selItens); if (on) n.add(id); else n.delete(id); setSelItens(n); };
 
   // Calendário do mês: OS marcadas pelo dia programado.
@@ -166,7 +178,9 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
             <div className="flex flex-wrap items-center gap-3">
               <p className="text-sm flex-1">
                 <b className="text-foreground">{selItens.size}</b> de {geraveis.length} OS a criar
-                <span className="text-muted-foreground"> · até {fmtData(ate)}{fora.length ? ` · ${fora.length} fora (já têm OS)` : ""}</span>
+                <span className="text-muted-foreground"> · até {fmtData(ate)}</span>
+                {codigos.size > 0 && <span className="text-muted-foreground"> · códigos {Array.from(codigos.values())[0]} a {Array.from(codigos.values())[codigos.size - 1]}</span>}
+                {fora.length > 0 && <span className="block text-xs text-warning">{fora.length} ocorrência(s) deste período já têm OS — ficam de fora para não duplicar.</span>}
               </p>
               <div className="relative w-72">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
@@ -177,24 +191,33 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                 <button onClick={() => setVisao("calendario")} className={cn("px-3 py-1.5 inline-flex items-center gap-1.5", visao === "calendario" ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}><CalendarDays className="w-4 h-4" /> Calendário</button>
               </div>
             </div>
+            {sim && sim.avisos.length > 0 && (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer select-none">{sim.avisos.length} plano(s) geram só a próxima OS (medidor ou contagem a partir da conclusão)</summary>
+                <ul className="mt-1 ml-4 list-disc space-y-0.5">{sim.avisos.map((a) => <li key={a.planoAtivoId}><span className="text-foreground">{a.ativo}</span> · {a.plano} — {a.aviso}</li>)}</ul>
+              </details>
+            )}
             {itens.length === 0 ? <p className="text-sm text-muted-foreground py-8 text-center">Nenhuma preventiva vencendo até {fmtData(ate)} nos planos escolhidos. Aumente o horizonte ou inclua outros planos.</p>
             : visao === "lista" ? (
               <div className="flex-1 min-h-0 overflow-y-auto border border-border rounded-lg">
                 <table className="w-full text-sm">
                   <thead className="bg-muted text-xs text-muted-foreground sticky top-0"><tr>
-                    <th className="w-8 px-3 py-1.5 text-left"><input type="checkbox" className="rounded" checked={geraveis.length > 0 && geraveis.every((i) => selItens.has(i.planoAtivoId))} onChange={(e) => setSelItens(e.target.checked ? new Set(geraveis.map((i) => i.planoAtivoId)) : new Set())} /></th>
-                    <th className="text-left py-2 w-28">Programada</th><th className="text-left py-2 px-3">Ativo</th><th className="text-left py-2 px-3">Plano</th><th className="text-left py-2 px-3 w-56">Motivo</th><th className="text-left py-2 px-3">Inclui</th>
+                    <th className="w-8 px-3 py-1.5 text-left"><input type="checkbox" className="rounded" checked={geraveis.length > 0 && geraveis.every((i) => selItens.has(i.chave))} onChange={(e) => setSelItens(e.target.checked ? new Set(geraveis.map((i) => i.chave)) : new Set())} /></th>
+                    <th className="text-left py-2 w-24">Código</th><th className="text-left py-2 w-28">Programada</th><th className="text-left py-2 px-3">Ativo</th><th className="text-left py-2 px-3">Plano</th><th className="text-left py-2 px-3 w-56">Motivo</th><th className="text-left py-2 px-3">Inclui</th>
                   </tr></thead>
                   <tbody>{itensVisiveis.map((i) => (
-                    <tr key={i.planoAtivoId} className={cn("border-t border-border/60 align-top", i.bloqueio && "opacity-50")}>
-                      <td className="px-3 py-1.5"><input type="checkbox" className="rounded" disabled={!!i.bloqueio} checked={selItens.has(i.planoAtivoId)} onChange={(e) => toggleItem(i.planoAtivoId, e.target.checked)} /></td>
+                    <tr key={i.chave} className={cn("border-t border-border/60 align-top", i.situacao !== "NOVA" && "opacity-60")}>
+                      <td className="px-3 py-1.5"><input type="checkbox" className="rounded" disabled={i.situacao !== "NOVA"} checked={selItens.has(i.chave)} onChange={(e) => toggleItem(i.chave, e.target.checked)} /></td>
+                      <td className="py-1.5 font-mono text-xs whitespace-nowrap">{i.situacao === "JA_CRIADA"
+                        ? (onAbrirOS && i.osExistente ? <button type="button" onClick={() => { onOpenChange(false); onAbrirOS(i.osExistente!.id); }} className="text-info hover:underline">{i.osExistente.numero}</button> : i.osExistente?.numero)
+                        : <span className={codigos.get(i.chave) ? "font-semibold text-foreground" : "text-muted-foreground/50"}>{codigos.get(i.chave) ?? "—"}</span>}</td>
                       <td className="py-1.5 text-xs whitespace-nowrap">{fmtData(i.programadaPara)}<span className="block text-muted-foreground">prazo {fmtData(i.prazo)}</span></td>
                       <td className="py-1.5 px-3">{i.ativo}</td>
-                      <td className="py-1.5 px-3 text-xs"><span className="text-muted-foreground">{i.planoCodigo}</span> {i.plano}{i.rota && <span className="block text-info">rota {i.rota}</span>}</td>
+                      <td className="py-1.5 px-3 text-xs">{i.planoCodigo && <span className="text-muted-foreground">{i.planoCodigo} </span>}{i.plano}{i.rota && i.planoCodigo && <span className="block text-info">rota {i.rota}</span>}</td>
                       <td className={cn("py-1.5 px-3 text-xs", i.atrasada ? "text-danger font-medium" : "text-muted-foreground")}>{i.motivo}</td>
                       <td className="py-1.5 px-3 text-xs text-muted-foreground">
-                        {i.bloqueio ? <>{i.bloqueio}{i.osAberta && <> — {onAbrirOS ? <button type="button" onClick={() => { onOpenChange(false); onAbrirOS(i.osAberta!.id); }} className="text-info hover:underline">{i.osAberta.numero}</button> : i.osAberta.numero}</>}</>
-                          : `${i.checklist} itens de checklist${i.kit ? ` · kit ${i.kit}` : ""}`}
+                        {i.situacao === "JA_CRIADA" ? <span className="text-warning">já criada — não será gerada de novo</span>
+                          : `${i.checklist} itens de checklist${i.kit ? ` · kit ${i.kit}` : ""}${i.revisao ? ` · revisão ${i.revisao}` : ""}`}
                       </td>
                     </tr>
                   ))}</tbody>
@@ -215,9 +238,9 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                       <div key={k} className={cn("border-r border-b border-border min-h-[7rem] p-1 space-y-0.5", !doMes && "bg-muted/30")}>
                         <div className={cn("text-[11px] text-right", hoje ? "text-info font-bold" : doMes ? "text-muted-foreground" : "text-muted-foreground/40")}>{d.getDate()}</div>
                         {lista.map((i) => (
-                          <button key={i.planoAtivoId} type="button" onClick={() => toggleItem(i.planoAtivoId, !selItens.has(i.planoAtivoId))} title={`${i.planoCodigo} ${i.plano}\n${i.ativo}\n${i.motivo}`}
-                            className={cn("w-full text-left truncate rounded px-1 py-0.5 border text-[11px]", selItens.has(i.planoAtivoId) ? (i.atrasada ? "bg-danger/10 border-danger/30 text-danger" : "bg-info/10 border-info/30 text-info") : "border-border text-muted-foreground line-through")}>
-                            {i.ativo}
+                          <button key={i.chave} type="button" onClick={() => toggleItem(i.chave, !selItens.has(i.chave))} title={`${codigos.get(i.chave) ?? ""} ${i.planoCodigo} ${i.plano}\n${i.ativo}\n${i.motivo}`}
+                            className={cn("w-full text-left truncate rounded px-1 py-0.5 border text-[11px]", selItens.has(i.chave) ? (i.atrasada ? "bg-danger/10 border-danger/30 text-danger" : "bg-info/10 border-info/30 text-info") : "border-border text-muted-foreground line-through")}>
+                            {codigos.get(i.chave) && <span className="font-mono mr-1">{codigos.get(i.chave)!.replace("OS-", "")}</span>}{i.ativo}
                           </button>
                         ))}
                       </div>
@@ -236,7 +259,7 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
               <>
                 <p className="text-sm text-foreground mb-2 inline-flex items-center gap-1.5"><Check className="w-4 h-4 text-success" /> {geradas.length} OS criada(s).</p>
                 <ul className="divide-y divide-border border border-border rounded-lg">
-                  {geradas.map((g) => <li key={g.numero} className="px-3 py-1.5 text-sm flex gap-3"><span className="font-mono font-semibold text-info">{g.numero}</span><span className="flex-1">{g.ativo}</span><span className="text-xs text-muted-foreground">{g.plano}</span></li>)}
+                  {geradas.map((g) => <li key={g.numero} className="px-3 py-1.5 text-sm flex gap-3"><span className="font-mono font-semibold text-info">{g.numero}</span><span className="w-24 text-xs text-muted-foreground">{g.data ? fmtData(g.data) : ""}</span><span className="flex-1">{g.ativo}</span><span className="text-xs text-muted-foreground">{g.plano}</span></li>)}
                 </ul>
               </>
             )}
