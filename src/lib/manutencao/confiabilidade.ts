@@ -60,6 +60,8 @@ export interface FiltrosIndicadores {
   de: Date;
   ate: Date;
   ativoId?: string | null;
+  /** Com ativoId: inclui todos os equipamentos abaixo dele na árvore (área/linha). */
+  incluirFilhos?: boolean;
   criticidade?: "A" | "B" | "C" | null;
   horizonteDias?: number;
 }
@@ -123,7 +125,15 @@ export async function indicadoresConfiabilidade(f: FiltrosIndicadores): Promise<
 
   // Seleção: um ativo específico, ou os ativos ativos não-agrupadores (área/linha) (filtrados por criticidade).
   let selecionados = todos.filter((a) => a.ativo && !ehAgrupador(a.tipo));
-  if (f.ativoId) selecionados = todos.filter((a) => a.id === f.ativoId);
+  if (f.ativoId && f.incluirFilhos) {
+    // Subárvore (o próprio + descendentes), só equipamentos ativos (agrupadores não somam).
+    const filhosDe = new Map<string, string[]>();
+    for (const a of todos) if (a.paiId) filhosDe.set(a.paiId, [...(filhosDe.get(a.paiId) ?? []), a.id]);
+    const ids = new Set<string>([f.ativoId]);
+    const fila = [f.ativoId];
+    while (fila.length) for (const x of filhosDe.get(fila.shift()!) ?? []) if (!ids.has(x)) { ids.add(x); fila.push(x); }
+    selecionados = todos.filter((a) => ids.has(a.id) && a.ativo && !ehAgrupador(a.tipo));
+  } else if (f.ativoId) selecionados = todos.filter((a) => a.id === f.ativoId);
   else if (f.criticidade) selecionados = selecionados.filter((a) => a.criticidade === f.criticidade);
   const selecionadosIds = new Set(selecionados.map((a) => a.id));
 

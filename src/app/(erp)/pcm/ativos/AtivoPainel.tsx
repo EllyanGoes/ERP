@@ -216,7 +216,7 @@ export default function AtivoPainel({
   const abas: { key: AbaAtivo; label: string; icon: typeof FileText; count?: number }[] = [
     { key: "ficha", label: "Ficha", icon: FileText },
     { key: "os", label: "Ordens de serviço", icon: Wrench, count: d._count.ordens },
-    ...(!ehAgrupador(d.tipo) ? [{ key: "indicadores" as const, label: "Indicadores", icon: Activity }] : []),
+    { key: "indicadores", label: "Resultados", icon: Activity },
     { key: "planos", label: "Planos e medidores", icon: CalendarClock, count: d.planos.length + d.medidores.length },
     { key: "pecas", label: "Sobressalentes", icon: Package },
   ];
@@ -362,7 +362,7 @@ export default function AtivoPainel({
             );
           })()}
 
-          {abaAtual === "indicadores" && <AtivoIndicadores ativoId={d.id} />}
+          {abaAtual === "indicadores" && <AtivoIndicadores ativoId={d.id} agrupador={ehAgrupador(d.tipo)} />}
 
           {abaAtual === "planos" && (
             <>

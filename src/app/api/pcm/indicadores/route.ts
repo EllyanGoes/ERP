@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { indicadoresConfiabilidade } from "@/lib/manutencao/confiabilidade";
+import { prisma } from "@/lib/prisma";
 
 // GET /api/pcm/indicadores?de=YYYY-MM-DD&ate=YYYY-MM-DD&ativoId=&criticidade=A|B|C&horizonteDias=30
 // MTBF, MTTR, Disponibilidade e Confiabilidade R(t) por ativo e no total, com
@@ -30,8 +31,28 @@ export async function GET(req: NextRequest) {
   const data = await indicadoresConfiabilidade({
     de, ate,
     ativoId: sp.get("ativoId") || null,
+    incluirFilhos: sp.get("incluirFilhos") === "1",
     criticidade: crit === "A" || crit === "B" || crit === "C" ? crit : null,
     horizonteDias: Number.isFinite(horizonte) && horizonte > 0 ? Math.min(3650, Math.round(horizonte)) : 30,
   });
-  return NextResponse.json({ data });
+  // Resultados do ativo (aba do popup): custo e OS concluídas no período, por natureza.
+  let custos: { total: number; os: number; porNatureza: { natureza: string; os: number; custo: number }[] } | null = null;
+  if (sp.get("ativoId")) {
+    const ids = data.porAtivo.map((a) => a.ativoId);
+    const fim = new Date(ate.getFullYear(), ate.getMonth(), ate.getDate(), 23, 59, 59, 999);
+    const os = ids.length ? await prisma.manutOrdem.findMany({
+      where: { ativoId: { in: ids }, status: "CONCLUIDA", concluidaEm: { gte: de, lte: fim } },
+      select: { custoMaoObra: true, custoMaterial: true, custoTerceiros: true, tipo: { select: { natureza: true } } },
+    }) : [];
+    const porNat = new Map<string, { os: number; custo: number }>();
+    let total = 0;
+    for (const o of os) {
+      const c = Number(o.custoMaoObra) + Number(o.custoMaterial) + Number(o.custoTerceiros);
+      total += c;
+      const k = o.tipo.natureza; const acc = porNat.get(k) ?? { os: 0, custo: 0 };
+      acc.os++; acc.custo += c; porNat.set(k, acc);
+    }
+    custos = { total: Math.round(total * 100) / 100, os: os.length, porNatureza: Array.from(porNat.entries()).map(([natureza, v]) => ({ natureza, os: v.os, custo: Math.round(v.custo * 100) / 100 })).sort((a, b) => b.custo - a.custo) };
+  }
+  return NextResponse.json({ data: { ...data, custos } });
 }
