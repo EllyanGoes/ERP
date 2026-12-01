@@ -106,7 +106,7 @@ export default function NotasEmitidasPage() {
             { titulo: "Valor", valor: (n) => n.vTotal }, { titulo: "Situação", valor: (n) => STATUS[n.status]?.label ?? n.status }, { titulo: "Pedido", valor: (n) => n.pedido?.numero ?? "" },
             { titulo: "Etiquetas", valor: (n) => n.etiquetas.join(", ") }, { titulo: "Chave", valor: (n) => n.chave },
           ]}
-          extras={<button onClick={() => setFaltantes(true)} className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted"><FileSearch className="w-4 h-4" /> Notas faltantes</button>}
+          extras={<button onClick={() => setFaltantes(true)} title="Notas faltantes na numeração" className="flex items-center h-8 px-1.5 rounded-lg text-sm hover:bg-muted"><FileSearch className="w-4 h-4" /></button>}
           direita={<TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="autorizadas" />} />
         <div className="border border-border rounded-lg overflow-auto">
           <table className="w-full text-sm">

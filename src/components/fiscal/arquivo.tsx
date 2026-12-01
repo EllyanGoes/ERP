@@ -41,8 +41,8 @@ export function PeriodoTotal({ de, ate, onDe, onAte, quantidade, valor, rotulo =
 export function BuscaConteudo({ campo, onCampo, q, onQ, placeholderPrincipal }: { campo: string; onCampo: (v: string) => void; q: string; onQ: (v: string) => void; placeholderPrincipal: string }) {
   return (
     <div className="flex flex-1 min-w-[22rem] items-stretch">
-      <SelectMenu value={campo} onChange={onCampo} className="w-52 shrink-0" triggerClassName="rounded-r-none h-9"
-        options={[{ value: "principal", label: "Dados principais" }, { value: "conteudo", label: "Conteúdo da nota" }]} />
+      <SelectMenu value={campo} onChange={onCampo} className="w-32 shrink-0" triggerClassName="rounded-r-none h-9"
+        options={[{ value: "principal", label: "Principais" }, { value: "conteudo", label: "Conteúdo" }]} />
       <div className="relative flex-1">
         <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
         <Input value={q} onChange={(e) => onQ(e.target.value)} className="pl-8 rounded-l-none border-l-0 h-9"
@@ -59,7 +59,7 @@ export function EtiquetasChips({ etiquetas }: { etiquetas: string[] }) {
 }
 
 /** Menu de etiquetas (aplicar/remover) para uma lista de ids. */
-export function EtiquetasMenu({ tipo, ids, onFeito, rotulo = "Etiquetas", compacto }: { tipo: "emitida" | "recebida" | "cte"; ids: string[]; onFeito: () => void; rotulo?: string; compacto?: boolean }) {
+export function EtiquetasMenu({ tipo, ids, onFeito, rotulo = "Etiquetas", compacto, soIcone }: { tipo: "emitida" | "recebida" | "cte"; ids: string[]; onFeito: () => void; rotulo?: string; compacto?: boolean; soIcone?: boolean }) {
   const [todas, setTodas] = useState<string[]>([]);
   const [nova, setNova] = useState("");
   const carregar = () => fetch("/api/fiscal/etiquetas").then((r) => r.json()).then((j) => setTodas(j.data ?? [])).catch(() => {});
@@ -69,8 +69,8 @@ export function EtiquetasMenu({ tipo, ids, onFeito, rotulo = "Etiquetas", compac
   }
   return (
     <DropdownMenu onOpenChange={(v) => v && carregar()}>
-      <DropdownMenuTrigger render={<button disabled={!ids.length} className={cn("flex items-center gap-1.5 text-sm disabled:opacity-40", compacto ? "px-2 py-1 rounded hover:bg-white/10" : "h-9 px-2.5 rounded-lg hover:bg-muted")} />}>
-        <Tag className="w-4 h-4" /> {rotulo} <ChevronDown className="w-3.5 h-3.5" />
+      <DropdownMenuTrigger render={<button disabled={!ids.length} title={soIcone ? "Etiquetas (das selecionadas)" : undefined} className={cn("flex items-center gap-1.5 text-sm disabled:opacity-40", compacto ? "px-2 py-1 rounded hover:bg-white/10" : soIcone ? "h-8 px-1.5 rounded-lg hover:bg-muted" : "h-9 px-2.5 rounded-lg hover:bg-muted")} />}>
+        <Tag className="w-4 h-4" /> {!soIcone && rotulo} <ChevronDown className="w-3 h-3" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <div className="p-2 flex gap-1" onKeyDown={(e) => e.stopPropagation()}>
@@ -129,23 +129,24 @@ export function BarraSelecao<T extends { id: string; chave?: string | null }>({ 
   }
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <button onClick={() => onSelecionar(todos ? new Set() : new Set(linhas.map((l) => l.id)))}
-        className="flex items-center gap-2 h-9 px-3 rounded-lg border border-border bg-card text-sm hover:bg-muted">
-        {todos ? "Limpar seleção" : "Selecionar todas"} <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">{selecionados.size} / {linhas.length}</span>
+      <button onClick={() => onSelecionar(todos ? new Set() : new Set(linhas.map((l) => l.id)))} title={todos ? "Limpar seleção" : "Selecionar todas"}
+        className="flex items-center gap-1.5 h-8 px-2 rounded-lg border border-border bg-card text-xs hover:bg-muted">
+        <span className={cn("w-3.5 h-3.5 rounded border flex items-center justify-center", todos ? "bg-primary border-primary text-primary-foreground" : selecionados.size ? "bg-primary/40 border-primary" : "border-muted-foreground/50")}>{todos && <svg viewBox="0 0 12 12" className="w-2.5 h-2.5"><path d="M2 6l3 3 5-6" stroke="currentColor" strokeWidth="2" fill="none" /></svg>}</span>
+        <span className="tabular-nums text-muted-foreground">{selecionados.size}/{linhas.length}</span>
       </button>
-      <EtiquetasMenu tipo={tipo} ids={Array.from(selecionados)} onFeito={onAtualizar} />
+      <EtiquetasMenu tipo={tipo} ids={Array.from(selecionados)} onFeito={onAtualizar} soIcone />
       <DropdownMenu>
-        <DropdownMenuTrigger render={<button className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted" />}>
-          <FileSpreadsheet className="w-4 h-4" /> Relatórios <ChevronDown className="w-3.5 h-3.5" />
+        <DropdownMenuTrigger render={<button title="Relatórios" className="flex items-center gap-1 h-8 px-1.5 rounded-lg text-sm hover:bg-muted" />}>
+          <FileSpreadsheet className="w-4 h-4" /> <ChevronDown className="w-3 h-3" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuItem onClick={exportar}>Planilha {selecionados.size ? `das ${selecionados.size} selecionadas` : `das ${linhas.length} da lista`}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<button disabled={!!zipando} className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted disabled:opacity-60" />}>
+        <DropdownMenuTrigger render={<button disabled={!!zipando} title="Baixar e compartilhar" className="flex items-center gap-1 h-8 px-1.5 rounded-lg text-sm hover:bg-muted disabled:opacity-60" />}>
           {zipando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-          {zipando ? `Baixando ${zipando.n}/${zipando.total}…` : "Baixar e compartilhar"} <ChevronDown className="w-3.5 h-3.5" />
+          {zipando ? <span className="text-xs">{zipando.n}/{zipando.total}</span> : null} <ChevronDown className="w-3 h-3" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuItem onClick={zip}>XMLs em .zip ({alvo.length})</DropdownMenuItem>
@@ -217,7 +218,7 @@ export function PeriodoCompacto({ de, ate, onDe, onAte }: { de: string; ate: str
 /** "N notas · R$ X" discreto, para ir à direita da barra de ações. */
 export function TotalCompacto({ quantidade, valor, rotulo = "notas" }: { quantidade: number | null; valor: number | null; rotulo?: string }) {
   return (
-    <span className="ml-auto text-sm text-muted-foreground whitespace-nowrap">
+    <span className="ml-auto text-sm text-muted-foreground whitespace-nowrap" title={`Total do filtro: ${quantidade ?? "…"} ${rotulo}`}>
       <b className="text-foreground tabular-nums">{quantidade ?? "…"}</b> {rotulo} · <b className="text-foreground tabular-nums">{valor == null ? "…" : fmtBRL(valor)}</b>
     </span>
   );

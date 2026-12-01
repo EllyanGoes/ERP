@@ -21,7 +21,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, ChevronDown, Download, Eye, FileSignature, Link2, Loader2, RefreshCw, Settings2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Unlink, XCircle, Download, Eye, FileSignature, Link2, Loader2, RefreshCw, Settings2 } from "lucide-react";
 
 type Nota = {
   id: string; chave: string; numero: string | null; serie: string | null; emitenteCnpj: string; emitenteNome: string;
@@ -146,20 +146,20 @@ export default function NotasRecebidasPage() {
           ]}
           direita={<span className="ml-auto flex items-center gap-1.5">
             {resumo && [
-              { k: "NOVA", m: "", label: "sem vínculo", v: resumo.semVinculo, cls: "text-warning" },
-              { k: "todas", m: "PENDENTE", label: "a manifestar", v: resumo.semManifestacao, cls: "text-warning" },
-              { k: "todas", m: "", label: "canceladas", v: resumo.canceladas, cls: "text-danger" },
+              { k: "NOVA", m: "", label: "Sem vínculo com compra", Icone: Unlink, v: resumo.semVinculo, cls: "text-warning" },
+              { k: "todas", m: "PENDENTE", label: "Aguardando manifestação", Icone: FileSignature, v: resumo.semManifestacao, cls: "text-warning" },
+              { k: "todas", m: "", label: "Canceladas pelo emitente", Icone: XCircle, v: resumo.canceladas, cls: "text-danger" },
             ].filter((c) => c.v > 0).map((c) => (
-              <button key={c.label} onClick={() => { setVinculo(c.k); setManif(c.m); }} className="h-7 px-2 rounded-full border border-border text-xs hover:bg-muted">
-                <b className={c.cls}>{c.v}</b> {c.label}
+              <button key={c.label} title={c.label} onClick={() => { setVinculo(c.k); setManif(c.m); }} className="h-7 px-2 rounded-full border border-border text-xs hover:bg-muted flex items-center gap-1">
+                <c.Icone className={cn("w-3.5 h-3.5", c.cls)} /><b className={c.cls}>{c.v}</b>
               </button>
             ))}
             <TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} />
           </span>}
           extras={
             <DropdownMenu>
-              <DropdownMenuTrigger render={<button disabled={!sel.size || emLote || !config?.configurado} className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted disabled:opacity-40" />}>
-                {emLote ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSignature className="w-4 h-4" />} Manifestar <ChevronDown className="w-3.5 h-3.5" />
+              <DropdownMenuTrigger render={<button title="Manifestar as selecionadas" disabled={!sel.size || emLote || !config?.configurado} className="flex items-center gap-1 h-8 px-1.5 rounded-lg text-sm hover:bg-muted disabled:opacity-40" />}>
+                {emLote ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSignature className="w-4 h-4" />} <ChevronDown className="w-3 h-3" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuItem onClick={() => manifestarLote("CIENCIA")}>Ciência da operação ({sel.size})</DropdownMenuItem>
