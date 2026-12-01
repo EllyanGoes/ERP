@@ -105,7 +105,7 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
   // 2) Ciência automática nos resumos, pelo provedor principal (libera o XML completo).
   if (ef.manifestacaoAutomatica) {
     const resumos = await db.documentoFiscalRecebido.findMany({
-      where: { empresaId, tipoDocumento: { not: "CTE" }, manifestacao: "PENDENTE", xmlCompleto: false, NOT: { situacaoSefaz: "CANCELADA" } },
+      where: { empresaId, tipoDocumento: { not: "CTE" }, manifestacao: "PENDENTE", xmlCompleto: false, OR: [{ situacaoSefaz: null }, { situacaoSefaz: { not: "CANCELADA" } }] },
       select: { id: true, chave: true }, take: MAX_CIENCIA_POR_RODADA, orderBy: { dataEmissao: "desc" },
     });
     if (resumos.length) {

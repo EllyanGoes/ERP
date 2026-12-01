@@ -22,7 +22,8 @@ export async function GET(req: NextRequest) {
   }
   const docs = await db.documentoFiscalRecebido.findMany({
     where: {
-      empresaId, dataEmissao: periodo, situacaoSefaz: { notIn: ["CANCELADA", "CANCELADO"] },
+      // Situação vazia (XML importado) conta como autorizada — "notIn" sozinho descartaria NULL.
+      empresaId, dataEmissao: periodo, AND: [{ OR: [{ situacaoSefaz: null }, { situacaoSefaz: { notIn: ["CANCELADA", "CANCELADO"] } }] }],
       ...(bloco === "entradas" ? { tipoDocumento: { not: "CTE" }, NOT: { etiquetas: { has: "transporte" } } } : { tipoDocumento: "CTE" }),
       ...(bloco === "fretes" ? { dadosCte: { path: ["papel"], string_starts_with: "Tomador" } } : {}),
       ...(chave ? (bloco === "outrosCte" ? { dadosCte: { path: ["papel"], equals: chave } } : { emitenteCnpj: chave }) : {}),
