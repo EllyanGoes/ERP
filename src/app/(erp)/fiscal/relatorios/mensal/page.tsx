@@ -1,12 +1,11 @@
 "use client";
 
 // Resumo fiscal mensal (gerencial, padrão do Fluxo de Caixa): por mês de
-// emissão, entradas (NF-e recebidas, por fornecedor), saídas (NF-e emitidas
-// autorizadas, por natureza da operação) e fretes (CT-e tomados); saldo
-// saídas − entradas. Valor ⇄ quantidade, clique na célula abre as notas.
+// emissão, entradas (NF-e recebidas, por fornecedor) e saídas (NF-e emitidas
+// autorizadas, por natureza da operação). Valor ⇄ quantidade, clique na célula abre as notas.
 // Canceladas ficam fora dos totais (mostradas à parte).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import PageHeader from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -53,12 +52,8 @@ export default function ResumoFiscalMensalPage() {
   const k = modo;
   const tEnt = useMemo(() => rel ? somaLinhas(rel.entradas, k) : zeros(), [rel, k]);
   const tSai = useMemo(() => rel ? somaLinhas(rel.saidas, k) : zeros(), [rel, k]);
-  const tFre = useMemo(() => rel ? somaLinhas(rel.fretes, k) : zeros(), [rel, k]);
-  const tOut = useMemo(() => rel ? somaLinhas(rel.outrosCte, k) : zeros(), [rel, k]);
-  const saldo = tSai.map((v, i) => v - tEnt[i]);
-  const saldoFrete = saldo.map((v, i) => v - tFre[i]);
   const fmt = (v: number) => v === 0 ? "–" : modo === "valor" ? formatBRL(v) : v.toLocaleString("pt-BR");
-  const chart = MESES.map((m, i) => ({ mes: m, Entradas: rel ? somaLinhas(rel.entradas, "valor")[i] : 0, Saídas: rel ? somaLinhas(rel.saidas, "valor")[i] : 0, Fretes: rel ? somaLinhas(rel.fretes, "valor")[i] : 0, Saldo: rel ? somaLinhas(rel.saidas, "valor")[i] - somaLinhas(rel.entradas, "valor")[i] : 0 }));
+  const chart = MESES.map((m, i) => ({ mes: m, Entradas: rel ? somaLinhas(rel.entradas, "valor")[i] : 0, Saídas: rel ? somaLinhas(rel.saidas, "valor")[i] : 0 }));
 
   function baixarCsv() {
     if (!rel) return;
@@ -66,7 +61,6 @@ export default function ResumoFiscalMensalPage() {
     const add = (rot: string, vs: number[]) => linhas.push([rot, ...vs.map((v) => v.toFixed(2).replace(".", ",")), tot(vs).toFixed(2).replace(".", ",")]);
     add("ENTRADAS", tEnt); rel.entradas.forEach((l) => add(`  ${l.nome}`, l[k]));
     add("SAÍDAS", tSai); rel.saidas.forEach((l) => add(`  ${l.nome}`, l[k]));
-    add("FRETES (CT-e tomados)", tFre); add("SALDO (saídas − entradas)", saldo); add("SALDO APÓS FRETES", saldoFrete);
     const csv = linhas.map((l) => l.map((c) => `"${c.replace(/"/g, '""')}"`).join(";")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" })); a.download = `resumo-fiscal-${ano}-${modo}.csv`; a.click();
   }
@@ -104,14 +98,6 @@ export default function ResumoFiscalMensalPage() {
       </>
     );
   };
-  const Resultado = ({ rotulo, vs, forte }: { rotulo: string; vs: number[]; forte?: boolean }) => (
-    <tr className={cn("border-b border-border", forte ? "bg-muted" : "bg-slate-50 dark:bg-slate-500/15")}>
-      <td className={cn("px-4 py-2 sticky left-0 z-10 font-semibold", forte ? "bg-muted font-bold" : "bg-slate-50 dark:bg-slate-500/15")}>= {rotulo}</td>
-      {vs.map((v, i) => <td key={i} className={cn("px-3 py-2 text-right tabular-nums font-medium whitespace-nowrap", v > 0 ? "text-success" : v < 0 ? "text-danger" : "text-muted-foreground")}>{fmt(v)}</td>)}
-      <td className={cn("px-4 py-2 text-right tabular-nums font-bold whitespace-nowrap", tot(vs) > 0 ? "text-success" : tot(vs) < 0 ? "text-danger" : "text-muted-foreground")}>{fmt(tot(vs))}</td>
-    </tr>
-  );
-
   return (
     <div>
       <PageHeader title="Resumo fiscal mensal"
@@ -146,20 +132,11 @@ export default function ResumoFiscalMensalPage() {
                 <tbody>
                   <BlocoLinhas bloco="saidas" titulo="Saídas — NF-e emitidas" linhas={rel.saidas} totais={tSai} cor="text-success" />
                   <BlocoLinhas bloco="entradas" titulo="Entradas — NF-e recebidas" linhas={rel.entradas} totais={tEnt} cor="text-danger" />
-                  <Resultado rotulo="Saldo (saídas − entradas)" vs={saldo} />
-                  <BlocoLinhas bloco="fretes" titulo="Fretes — CT-e tomados" linhas={rel.fretes} totais={tFre} cor="text-warning" />
-                  <Resultado rotulo="Saldo após fretes" vs={saldoFrete} forte />
-                  {tot(tOut) > 0 && <BlocoLinhas bloco="outrosCte" titulo="Outros CT-e (não tomados — informativo)" linhas={rel.outrosCte} totais={tOut} cor="text-muted-foreground" />}
-                  <tr className="text-muted-foreground border-b border-border">
-                    <td className="px-4 py-1.5 sticky left-0 bg-card z-10 text-[11px]">Canceladas (fora dos totais) — entradas / saídas</td>
-                    {rel.canceladas.entradas.map((v, i) => <td key={i} className="px-3 py-1.5 text-right tabular-nums text-[11px]">{v || rel.canceladas.saidas[i] ? `${v} / ${rel.canceladas.saidas[i]}` : "–"}</td>)}
-                    <td className="px-4 py-1.5 text-right tabular-nums text-[11px]">{tot(rel.canceladas.entradas)} / {tot(rel.canceladas.saidas)}</td>
-                  </tr>
                 </tbody>
               </table>
             </div>
             <div className="border border-border rounded-xl bg-card shadow-sm p-5">
-              <h3 className="text-sm font-semibold mb-4">Entradas × saídas — {ano}</h3>
+              <h3 className="text-sm font-semibold mb-4">Entradas e saídas — {ano}</h3>
               <ResponsiveContainer width="100%" height={300}>
                 <ComposedChart data={chart} margin={{ top: 5, right: 16, left: 8, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
@@ -169,12 +146,10 @@ export default function ResumoFiscalMensalPage() {
                   <Legend />
                   <Bar dataKey="Saídas" fill="#22c55e" radius={[3, 3, 0, 0]} barSize={14} />
                   <Bar dataKey="Entradas" fill="#ef4444" radius={[3, 3, 0, 0]} barSize={14} />
-                  <Bar dataKey="Fretes" fill="#f59e0b" radius={[3, 3, 0, 0]} barSize={10} />
-                  <Line dataKey="Saldo" stroke="#0f172a" strokeWidth={2} dot={{ r: 3 }} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
-            <p className="text-xs text-muted-foreground">Por mês de emissão. Entradas = NF-e recebidas autorizadas (exceto as em que a empresa é só transportadora); saídas = NF-e emitidas autorizadas; fretes = CT-e em que a empresa é tomadora. É uma visão do arquivo fiscal (documentos), não do caixa — compare com o Fluxo de Caixa para ver o que foi pago/recebido.</p>
+            <p className="text-xs text-muted-foreground">Por mês de emissão. Entradas = NF-e recebidas autorizadas; saídas = NF-e emitidas autorizadas (canceladas ficam de fora). Visão do arquivo fiscal (documentos), não do caixa.</p>
           </>
         )}
       </div>
