@@ -125,7 +125,7 @@ export default function PlanoContasContabilPage() {
               </button>
             </div>
             <div className="rounded-xl border border-border bg-card overflow-hidden">
-              <div className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-4 px-5 py-2.5 border-b border-border bg-muted text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              <div data-linha className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-4 px-5 py-2.5 border-b border-border bg-muted text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                 <span>Conta</span>
                 <span className="text-center w-16">D/C</span>
                 <span className="text-center w-20">Tipo</span>
@@ -153,6 +153,7 @@ function Node({ conta, onChanged, flat, collapsed, onToggle }: {
   return (
     <li>
       <div
+        data-linha
         className={cn(
           "grid grid-cols-[1fr_auto_auto_auto] items-center gap-4 px-5 py-2 border-b border-gray-50 hover:bg-muted/60 text-sm",
           !conta.ativo && "opacity-50",

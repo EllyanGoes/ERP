@@ -110,6 +110,12 @@ html[data-tabelas="compacta"] :is(td, th):not([data-tabela-livre] *) {
 html[data-tabelas="compacta"] th:not([data-tabela-livre] *) {
   height: auto;
 }
+/* Linhas de "tabela" montadas com div (árvores da contabilidade: balancete,
+   balanço, plano de contas…) — marcadas com data-linha. */
+html[data-tabelas="compacta"] [data-linha]:not([data-tabela-livre] *) {
+  padding-top: 0.1875rem;
+  padding-bottom: 0.1875rem;
+}
 
 /* Impressão de relatórios contábeis: imprime só o conteúdo principal,
    esconde a navegação e os controles marcados como .no-print. */

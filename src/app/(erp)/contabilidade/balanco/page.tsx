@@ -36,7 +36,7 @@ function LinhaRow({ l, soComSaldo, modo, data, filhos, recolhido, onToggle }: {
 }) {
   if (soComSaldo && l.saldo === 0) return null;
   return (
-    <div className={cn(
+    <div data-linha className={cn(
       "flex items-center justify-between px-4 py-1.5 border-b border-gray-50 text-sm tabular-nums",
       l.tipo === "SINTETICA" ? "bg-muted/40 font-semibold text-foreground" : "text-foreground",
     )}>

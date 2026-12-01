@@ -128,7 +128,7 @@ export default function BalancetePage() {
 
         <div className="rounded-xl border border-border bg-card">
           <div className="max-h-[calc(100vh-16rem)] overflow-auto rounded-xl print-area">
-            <div className="grid grid-cols-[1fr_repeat(4,8rem)] gap-2 px-5 py-2.5 border-b border-border bg-muted text-xs font-semibold text-muted-foreground uppercase tracking-wide sticky top-0 z-10">
+            <div data-linha className="grid grid-cols-[1fr_repeat(4,8rem)] gap-2 px-5 py-2.5 border-b border-border bg-muted text-xs font-semibold text-muted-foreground uppercase tracking-wide sticky top-0 z-10">
               <span>Conta</span>
               <span className="text-right">Saldo Ant.</span>
               <span className="text-right">Débito</span>
@@ -145,7 +145,7 @@ export default function BalancetePage() {
                   const filhos = temFilhos(l);
                   const recolhido = collapsed.has(l.codigo);
                   return (
-                    <div key={l.id} className={cn(
+                    <div key={l.id} data-linha className={cn(
                       "grid grid-cols-[1fr_repeat(4,8rem)] gap-2 px-5 py-1.5 border-b border-gray-50 text-sm tabular-nums",
                       l.tipo === "SINTETICA" ? "bg-muted/40 font-semibold text-foreground" : "text-foreground",
                     )}>
@@ -167,7 +167,7 @@ export default function BalancetePage() {
                     </div>
                   );
                 })}
-                <div className="grid grid-cols-[1fr_repeat(4,8rem)] gap-2 px-5 py-2.5 border-t-2 border-border bg-muted text-sm font-bold tabular-nums sticky bottom-0">
+                <div data-linha className="grid grid-cols-[1fr_repeat(4,8rem)] gap-2 px-5 py-2.5 border-t-2 border-border bg-muted text-sm font-bold tabular-nums sticky bottom-0">
                   <span>Totais do período</span>
                   <span />
                   <span className="text-right text-info">{fmtColuna(resumo.totalDebito, modo)}</span>
