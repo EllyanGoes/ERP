@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FileUp, Loader2 } from "lucide-react";
+import { strFromU8, unzipSync } from "fflate";
 
 type Res = { nome: string; tipo: "EMITIDA" | "RECEBIDA" | "CTE" | "CANCELAMENTO" | "IGNORADA"; numero: string | null; novo: boolean; mensagem?: string };
 // Lotes pequenos (contador anda sem travar) e 3 em paralelo (mais rápido);
@@ -37,7 +38,19 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
 
   async function importar(files: FileList | null) {
     if (!files?.length) return;
-    const lista = Array.from(files).filter((f) => /\.xml$/i.test(f.name));
+    // Aceita XMLs soltos e pacotes .zip (ex.: "Baixar XMLs em ZIP" do Qive/contador):
+    // o .zip é aberto no navegador e só os .xml de dentro são importados.
+    const lista: { name: string; text: () => Promise<string> }[] = [];
+    for (const f of Array.from(files)) {
+      if (/\.xml$/i.test(f.name)) lista.push(f);
+      else if (/\.zip$/i.test(f.name)) {
+        try {
+          const ent = unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: (e) => /\.xml$/i.test(e.name) });
+          for (const [nome, dados] of Object.entries(ent)) lista.push({ name: nome.split("/").pop() ?? nome, text: async () => strFromU8(dados) });
+        } catch { /* .zip ilegível: ignora */ }
+      }
+    }
+    if (!lista.length) return;
     const todos: Res[] = [];
     const inicio = Date.now();
     setProg({ feitos: 0, total: lista.length, inicio });
@@ -91,7 +104,7 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
   const ignoradas = (res ?? []).filter((r) => r.tipo === "IGNORADA");
   return (
     <>
-      <input ref={ref} type="file" accept=".xml" multiple className="hidden" onChange={(e) => importar(e.target.files)} />
+      <input ref={ref} type="file" accept=".xml,.zip" multiple className="hidden" onChange={(e) => importar(e.target.files)} />
       <div className="relative">
         <Button variant={variant} onClick={() => ref.current?.click()} disabled={!!prog}
           title={prog ? `Decorrido ${fmtTempo(decorrido)} · ${pct}%` : undefined}>
@@ -127,7 +140,7 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
               {ignoradas.map((r, i) => <p key={i} className="px-3 py-1.5"><span className="font-medium">{r.nome}</span> — <span className="text-muted-foreground">{r.mensagem}</span></p>)}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Nada é duplicado: cada nota é identificada pela chave de acesso — a que já estava no arquivo (importada antes ou trazida pela consulta automática da SEFAZ) só é completada. Arquivo .zip: descompacte e selecione os XMLs.</p>
+          <p className="text-xs text-muted-foreground">Nada é duplicado: cada nota é identificada pela chave de acesso — a que já estava no arquivo (importada antes ou trazida pela consulta automática da SEFAZ) só é completada. Pode selecionar XMLs soltos ou o pacote .zip inteiro (ex.: “Baixar XMLs em ZIP” do Qive).</p>
           <DialogFooter><Button onClick={() => setRes(null)}>Fechar</Button></DialogFooter>
         </DialogContent>
       </Dialog>
