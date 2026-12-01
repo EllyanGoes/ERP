@@ -5,6 +5,7 @@
 // balancete do contador e comparativo com o balancete do ERP via De-Para.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
+import RazaoDexionDialog, { type ContaRazao } from "@/components/contabilidade/RazaoDexionDialog";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
@@ -314,6 +315,7 @@ function FiltrosPeriodo({ empresas, empresaId, setEmpresaId, exercicio, setExerc
 
 // ── Balancete do contador ───────────────────────────────────────────────────
 function AbaBalancete({ empresaId, exercicio, ate, onErro }: { empresaId: string; exercicio: number; ate: number; onErro: (m: string) => void }) {
+  const [razao, setRazao] = useState<ContaRazao | null>(null);
   const [nivel, setNivel] = usePersistedState<number>("contab:dexion:nivel", 3);
   const [busca, setBusca] = useState("");
   const [contas, setContas] = useState<ContaDexionDTO[] | null>(null);
@@ -368,8 +370,8 @@ function AbaBalancete({ empresaId, exercicio, ate, onErro }: { empresaId: string
             </thead>
             <tbody className="divide-y divide-border">
               {visiveis.map((c) => (
-                <tr key={c.conta} className={cn(c.sintetica && c.nivel <= 2 && "bg-muted/40 font-semibold")}>
-                  <td className="px-3 py-1.5 font-mono text-xs text-muted-foreground whitespace-nowrap">{c.conta}</td>
+                <tr key={c.conta} onClick={() => setRazao(c)} title="Abrir o razão da conta" className={cn("cursor-pointer hover:bg-info/5", c.sintetica && c.nivel <= 2 && "bg-muted/40 font-semibold")}>
+                  <td className="px-3 py-1.5 font-mono text-xs text-info whitespace-nowrap">{c.conta}</td>
                   <td className="px-3 py-1.5 text-foreground" style={{ paddingLeft: 12 + (c.nivel - 1) * 12 }}>{c.descricao}</td>
                   <td className="px-3 py-1.5 text-right">{fmt(c.saldoInicial)}</td>
                   <td className="px-3 py-1.5 text-right">{fmt(c.debitos)}</td>
@@ -380,15 +382,17 @@ function AbaBalancete({ empresaId, exercicio, ate, onErro }: { empresaId: string
               {visiveis.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">Nada encontrado.</td></tr>}
             </tbody>
           </table>
-          <p className="px-3 py-2 text-[11px] text-muted-foreground border-t border-border">Convenção do Dexion: saldo devedor positivo, credor negativo (em azul). {visiveis.length} contas.</p>
+          <p className="px-3 py-2 text-[11px] text-muted-foreground border-t border-border">Convenção do Dexion: saldo devedor positivo, credor negativo (em azul). {visiveis.length} contas. Clique na conta para abrir o razão.</p>
         </div>
       )}
+      <RazaoDexionDialog empresaId={empresaId} exercicio={exercicio} ate={ate} conta={razao} onFechar={() => setRazao(null)} />
     </div>
   );
 }
 
 // ── Comparativo ERP × Dexion ────────────────────────────────────────────────
 function AbaComparativo({ empresaId, exercicio, ate, onErro }: { empresaId: string; exercicio: number; ate: number; onErro: (m: string) => void }) {
+  const [razao, setRazao] = useState<ContaRazao | null>(null);
   const [nivel, setNivel] = usePersistedState<number>("contab:dexion:comp:nivel", 3);
   const [soMapeadas, setSoMapeadas] = usePersistedState<boolean>("contab:dexion:comp:mapeadas", false);
   const [linhas, setLinhas] = useState<LinhaComparativo[] | null>(null);
@@ -465,7 +469,7 @@ function AbaComparativo({ empresaId, exercicio, ate, onErro }: { empresaId: stri
             <tbody className="divide-y divide-border">
               {visiveis.map((l) => (
                 <tr key={l.conta} className={cn(l.sintetica && l.nivel <= 2 && "bg-muted/40 font-semibold")}>
-                  <td className="px-3 py-1.5 font-mono text-xs text-muted-foreground whitespace-nowrap">{l.conta}</td>
+                  <td className="px-3 py-1.5 font-mono text-xs whitespace-nowrap"><button type="button" onClick={() => setRazao({ conta: l.conta, descricao: l.descricao })} className="text-info hover:underline" title="Abrir o razão da conta no Dexion">{l.conta}</button></td>
                   <td className="px-3 py-1.5 text-foreground" style={{ paddingLeft: 12 + (l.nivel - 1) * 12 }}>{l.descricao}</td>
                   <td className={cn("px-3 py-1.5 text-right", l.saldoFinal < 0 && "text-info")}>{fmt(l.saldoFinal)}</td>
                   <td className="px-3 py-1.5 font-normal">
@@ -488,10 +492,11 @@ function AbaComparativo({ empresaId, exercicio, ate, onErro }: { empresaId: stri
             </tbody>
           </table>
           <p className="px-3 py-2 text-[11px] text-muted-foreground border-t border-border">
-            Saldo do ERP = partidas até o último dia do mês escolhido, somando as analíticas descendentes da conta mapeada. Diferença = Dexion − ERP.
+            Saldo do ERP = partidas até o último dia do mês escolhido, somando as analíticas descendentes da conta mapeada. Diferença = Dexion − ERP. Clique na conta do Dexion para abrir o razão.
           </p>
         </div>
       )}
+      <RazaoDexionDialog empresaId={empresaId} exercicio={exercicio} ate={ate} conta={razao} onFechar={() => setRazao(null)} />
     </div>
   );
 }
