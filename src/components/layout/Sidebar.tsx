@@ -176,6 +176,9 @@ function itemIsActive(item: NavItem, pathname: string) {
 }
 
 const kindStyle: Record<SubSection["kind"], string> = {
+  "Gerencial (ERP)":   "text-blue-500 dark:text-blue-400",
+  "Contador (Dexion)": "text-amber-600 dark:text-amber-400",
+  "Conciliação":       "text-emerald-600 dark:text-emerald-400",
   Cadastros:          "text-violet-500 dark:text-violet-400",
   Processos:          "text-blue-500 dark:text-blue-400",
   Estoque:            "text-emerald-500 dark:text-emerald-400",

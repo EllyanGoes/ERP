@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
+import SeloContabil from "@/components/contabilidade/SeloContabil";
 import BackfillConsistencia from "@/components/contabilidade/BackfillConsistencia";
 import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
 import { usePersistedState } from "@/lib/use-persisted-state";
@@ -103,7 +104,7 @@ export default function BalancetePage() {
 
   return (
     <div>
-      <PageHeader title="Balancete de Verificação" breadcrumbs={[{ label: "Contabilidade" }, { label: "Balancete" }]} />
+      <PageHeader badge={<SeloContabil fonte="erp" />} title="Balancete de Verificação" breadcrumbs={[{ label: "Contabilidade" }, { label: "Balancete" }]} />
       <div className="px-8 pb-8 space-y-4">
         <BackfillConsistencia onDone={refetch} />
         <div className="flex items-center gap-3 flex-wrap no-print">

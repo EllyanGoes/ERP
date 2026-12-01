@@ -93,7 +93,7 @@ export interface NavItem {
 }
 
 export interface SubSection {
-  kind: "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads";
+  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads";
   items: NavItem[];
 }
 
@@ -299,31 +299,38 @@ export const mainModules: Module[] = [
     id: "contabilidade",
     label: "Contabilidade",
     icon: Calculator,
+    // Duas contabilidades: a GERENCIAL nasce das operações do ERP; a OFICIAL é
+    // a do contador (Dexion). Não batem por natureza — a ponte é a Conciliação.
     sections: [
       {
-        kind: "Cadastros",
+        kind: "Gerencial (ERP)",
         items: [
           { href: "/contabilidade/plano-contas", label: "Plano de Contas", icon: FolderTree },
-          { href: "/contabilidade/imobilizado", label: "Imobilizado", icon: Calculator },
-        ],
-      },
-      {
-        kind: "Processos",
-        items: [
           { href: "/contabilidade/lancamentos", label: "Diário Contábil", icon: BarChart3 },
-          { href: "/contabilidade/cpv", label: "CPV", icon: Calculator },
-          { href: "/contabilidade/fechamento", label: "Encerramento do Exercício", icon: CalendarClock },
-          { href: "/contabilidade/integracao-dexion", label: "Integração Dexion", icon: Plug },
-        ],
-      },
-      {
-        kind: "Relatórios",
-        items: [
           { href: "/contabilidade/razao", label: "Razão", icon: FolderTree },
           { href: "/contabilidade/balancete", label: "Balancete", icon: Calculator },
-          { href: "/contabilidade/dre", label: "DRE", icon: BarChart3 },
           { href: "/contabilidade/balanco", label: "Balanço Patrimonial", icon: Calculator },
+          { href: "/contabilidade/dre", label: "DRE", icon: BarChart3 },
+          { href: "/contabilidade/cpv", label: "CPV", icon: Calculator },
+          { href: "/contabilidade/imobilizado", label: "Imobilizado", icon: Calculator },
+          { href: "/contabilidade/fechamento", label: "Encerramento do Exercício", icon: CalendarClock },
           { href: "/contabilidade/diagnostico", label: "Diagnóstico", icon: Activity },
+        ],
+      },
+      {
+        kind: "Contador (Dexion)",
+        items: [
+          { href: "/contabilidade/contador/balancete", label: "Balancete do contador", icon: Calculator },
+          { href: "/contabilidade/contador/razao", label: "Razão do contador", icon: FolderTree },
+          { href: "/contabilidade/contador/dre", label: "DRE do contador", icon: BarChart3 },
+          { href: "/contabilidade/contador/balanco", label: "Balanço do contador", icon: Calculator },
+        ],
+      },
+      {
+        kind: "Conciliação",
+        items: [
+          { href: "/contabilidade/conciliacao", label: "Comparativo ERP × Dexion", icon: Activity },
+          { href: "/contabilidade/integracao-dexion", label: "Conexão com o Dexion", icon: Plug },
         ],
       },
     ],

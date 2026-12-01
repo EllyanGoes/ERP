@@ -113,8 +113,14 @@ html[data-tabelas="compacta"] th:not([data-tabela-livre] *) {
 /* Linhas de "tabela" montadas com div (árvores da contabilidade: balancete,
    balanço, plano de contas…) — marcadas com data-linha. */
 html[data-tabelas="compacta"] [data-linha]:not([data-tabela-livre] *) {
-  padding-top: 0.1875rem;
-  padding-bottom: 0.1875rem;
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+  font-size: 0.8125rem;
+  line-height: 1.15rem;
+}
+html[data-tabelas="compacta"] [data-linha]:not([data-tabela-livre] *) svg {
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
 /* Impressão de relatórios contábeis: imprime só o conteúdo principal,

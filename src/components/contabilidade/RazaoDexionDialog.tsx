@@ -24,8 +24,10 @@ const fmt = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2,
 const fmtSaldo = (v: number) => `${fmt(Math.abs(v))} ${v < 0 ? "C" : v > 0 ? "D" : ""}`.trim();
 const dataBr = (iso: string) => iso.split("-").reverse().join("/");
 
-export default function RazaoDexionDialog({ empresaId, exercicio, ate, conta, onFechar }: {
+export default function RazaoDexionDialog({ empresaId, exercicio, ate, conta, onFechar, embutido = false }: {
   empresaId: string; exercicio: number; ate: number; conta: ContaRazao | null; onFechar: () => void;
+  /** Na tela "Razão do contador": renderiza o conteúdo direto, sem popup. */
+  embutido?: boolean;
 }) {
   const [lancs, setLancs] = useState<Lanc[] | null>(null);
   const [base, setBase] = useState<{ saldoInicial: number; mensal: number[] } | null>(null);
@@ -88,10 +90,8 @@ export default function RazaoDexionDialog({ empresaId, exercicio, ate, conta, on
     XLSX.writeFile(wb, `razao-dexion-${conta.conta}-${exercicio}${mes ? `-${MESES[mes - 1]}` : `-ate-${MESES[ate - 1]}`}.xlsx`);
   }
 
-  return (
-    <Dialog open={!!conta} onOpenChange={(v) => !v && onFechar()}>
-      <DialogContent className="sm:max-w-[min(96vw,1300px)] w-[96vw] h-[88vh] max-h-[88vh] flex flex-col gap-3">
-        <DialogHeader><DialogTitle>Razão (Dexion) — {conta?.conta} {conta?.descricao}</DialogTitle></DialogHeader>
+  const corpo = (
+    <>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <SelectMenu value={String(mes)} onChange={(v) => setMes(Number(v))} className="w-48"
             options={[{ value: "0", label: `Jan a ${MESES[ate - 1]} de ${exercicio}` }, ...MESES.slice(0, ate).map((m, i) => ({ value: String(i + 1), label: `${m}/${exercicio}` }))]} />
@@ -142,6 +142,14 @@ export default function RazaoDexionDialog({ empresaId, exercicio, ate, conta, on
             </table>
           </div>
         )}
+    </>
+  );
+  if (embutido) return conta ? <div className="flex flex-col gap-3 h-[calc(100vh-260px)] min-h-[24rem]">{corpo}</div> : null;
+  return (
+    <Dialog open={!!conta} onOpenChange={(v) => !v && onFechar()}>
+      <DialogContent className="sm:max-w-[min(96vw,1300px)] w-[96vw] h-[88vh] max-h-[88vh] flex flex-col gap-3">
+        <DialogHeader><DialogTitle>Razão (Dexion) — {conta?.conta} {conta?.descricao}</DialogTitle></DialogHeader>
+        {corpo}
       </DialogContent>
     </Dialog>
   );

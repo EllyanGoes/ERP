@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import PageHeader from "@/components/shared/PageHeader";
+import SeloContabil from "@/components/contabilidade/SeloContabil";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,7 +49,7 @@ export default function FechamentoPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <PageHeader
+      <PageHeader badge={<SeloContabil fonte="erp" />}
         title="Encerramento do Exercício"
         subtitle="Fecha o resultado contra o Patrimônio Líquido e trava o período"
         actions={<EncerrarDialog onDone={load} />}

@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
+import SeloContabil from "@/components/contabilidade/SeloContabil";
 import BackfillConsistencia from "@/components/contabilidade/BackfillConsistencia";
 import DatePicker from "@/components/shared/DatePicker";
 import { useTabTitle } from "@/lib/tabs-context";
@@ -129,7 +130,7 @@ export default function BalancoPage() {
 
   return (
     <div>
-      <PageHeader title="Balanço Patrimonial" breadcrumbs={[{ label: "Contabilidade" }, { label: "Balanço" }]} />
+      <PageHeader badge={<SeloContabil fonte="erp" />} title="Balanço Patrimonial" breadcrumbs={[{ label: "Contabilidade" }, { label: "Balanço" }]} />
       <div className="px-8 pb-8 space-y-4">
         <BackfillConsistencia onDone={refetch} />
         <div className="flex items-center gap-3 flex-wrap no-print">

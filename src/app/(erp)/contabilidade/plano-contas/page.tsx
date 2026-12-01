@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import PageHeader from "@/components/shared/PageHeader";
+import SeloContabil from "@/components/contabilidade/SeloContabil";
 import { Button } from "@/components/ui/button";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import { Autoria } from "@/components/shared/Autoria";
@@ -98,7 +99,7 @@ export default function PlanoContasContabilPage() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader badge={<SeloContabil fonte="erp" />}
         title="Plano de Contas Contábil"
         breadcrumbs={[{ label: "Contabilidade" }, { label: "Plano de Contas" }]}
         action={<NovaContaDialog flat={flat} onDone={load} />}

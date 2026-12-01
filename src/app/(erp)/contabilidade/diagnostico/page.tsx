@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
+import SeloContabil from "@/components/contabilidade/SeloContabil";
 import BackfillConsistencia from "@/components/contabilidade/BackfillConsistencia";
 import { useTabTitle } from "@/lib/tabs-context";
 import { formatBRL, cn } from "@/lib/utils";
@@ -28,7 +29,7 @@ export default function DiagnosticoPage() {
 
   return (
     <div>
-      <PageHeader title="Diagnóstico contábil" breadcrumbs={[{ label: "Contabilidade" }, { label: "Diagnóstico" }]} />
+      <PageHeader badge={<SeloContabil fonte="erp" />} title="Diagnóstico contábil" breadcrumbs={[{ label: "Contabilidade" }, { label: "Diagnóstico" }]} />
       <div className="px-8 pb-8 space-y-4 max-w-4xl">
         <BackfillConsistencia onDone={refetch} />
         <div className="flex items-start gap-3 bg-info/10 border border-info/20 rounded-xl p-4 text-sm text-info">
