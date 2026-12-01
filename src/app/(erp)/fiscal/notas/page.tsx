@@ -54,8 +54,8 @@ export default function NotasEmitidasPage() {
   const [de, setDe] = usePersistedState("fiscal-notas:de", "");
   const [ate, setAte] = usePersistedState("fiscal-notas:ate", "");
   const [campo, setCampo] = usePersistedState("fiscal-notas:campo", "principal");
-  const [busca, setBusca] = useState("");
-  const [etiqueta, setEtiqueta] = useState("");
+  const [busca, setBusca] = usePersistedState("fiscal-notas:busca", "");
+  const [etiqueta, setEtiqueta] = usePersistedState("fiscal-notas:etiqueta", "");
   const [nova, setNova] = useState(false);
   const [aberta, setAberta] = useState<string | null>(null); // emissão pelo ERP (rascunho/acompanhamento)
   const [visual, setVisual] = useState<number | null>(null); // visualizador (DANFE)
@@ -183,7 +183,7 @@ function FaltantesDialog({ open, onFechar }: { open: boolean; onFechar: () => vo
 type PedidoOpcao = { id: string; numero: string; valorTotal: number; dataEmissao: string; cliente: { razaoSocial: string; nomeFantasia: string | null }; notas: { numero: number | null; status: string }[] };
 
 function NovaNotaDialog({ open, operacoes, onFechar, onCriada }: { open: boolean; operacoes: Operacao[]; onFechar: () => void; onCriada: (id: string) => void }) {
-  const [busca, setBusca] = useState("");
+  const [busca, setBusca] = usePersistedState("fiscal-notas:busca", "");
   const [pedidos, setPedidos] = useState<PedidoOpcao[]>([]);
   const [pedidoId, setPedidoId] = useState("");
   const [operacaoId, setOperacaoId] = useState("");

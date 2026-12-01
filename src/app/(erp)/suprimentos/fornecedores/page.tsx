@@ -127,7 +127,8 @@ export default function FornecedoresPage() {
   }, []);
 
   // Initial load
-  useEffect(() => { load("", "todos"); }, [load]);
+  // Volta para a tela com a busca/filtro que estavam (persistidos por usuário).
+  useEffect(() => { load(search, ativo); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Debounced search
   function handleSearch(val: string) {

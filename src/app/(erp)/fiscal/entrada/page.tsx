@@ -55,8 +55,8 @@ export default function NotasRecebidasPage() {
   const [de, setDe] = usePersistedState("fiscal-entrada:de", "");
   const [ate, setAte] = usePersistedState("fiscal-entrada:ate", "");
   const [campo, setCampo] = usePersistedState("fiscal-entrada:campo", "principal");
-  const [etiqueta, setEtiqueta] = useState("");
-  const [busca, setBusca] = useState("");
+  const [etiqueta, setEtiqueta] = usePersistedState("fiscal-entrada:etiqueta", "");
+  const [busca, setBusca] = usePersistedState("fiscal-entrada:busca", "");
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
   const [manifAlvo, setManifAlvo] = useState<{ nota: Nota; evento: string } | null>(null);
@@ -287,7 +287,7 @@ function ManifestarDialog({ alvo, onFechar, onFeito }: { alvo: { nota: Nota; eve
 type PcOpcao = { id: string; numero: string; fornecedor: { razaoSocial: string; nomeFantasia: string | null } | null; valorTotal?: number | string | null };
 
 function VincularDialog({ nota, onFechar, onFeito }: { nota: Nota | null; onFechar: () => void; onFeito: () => void }) {
-  const [busca, setBusca] = useState("");
+  const [busca, setBusca] = usePersistedState("fiscal-entrada:busca", "");
   const [opcoes, setOpcoes] = useState<PcOpcao[]>([]);
   const [sel, setSel] = useState("");
   const [erro, setErro] = useState("");

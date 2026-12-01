@@ -34,8 +34,8 @@ export default function CtePage() {
   const [ate, setAte] = usePersistedState("fiscal-cte:ate", "");
   const [campo, setCampo] = usePersistedState("fiscal-cte:campo", "principal");
   const [papel, setPapel] = usePersistedState("fiscal-cte:papel", "");
-  const [busca, setBusca] = useState("");
-  const [etiqueta, setEtiqueta] = useState("");
+  const [busca, setBusca] = usePersistedState("fiscal-cte:busca", "");
+  const [etiqueta, setEtiqueta] = usePersistedState("fiscal-cte:etiqueta", "");
   const [aberta, setAberta] = useState<number | null>(null);
   const [erro, setErro] = useState("");
   const { sel, setSel, alternar } = useSelecao(`${de}|${ate}|${busca}|${campo}|${papel}|${etiqueta}`);

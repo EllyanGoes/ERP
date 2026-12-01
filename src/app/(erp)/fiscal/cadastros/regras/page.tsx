@@ -5,6 +5,7 @@
 // contribuinte). Sem regra que case, a emissão FALHA — o motor nunca chuta CST.
 // Os valores calculados são sugestão sobre a NF, revisáveis antes de transmitir.
 
+import { usePersistedState } from "@/lib/use-persisted-state";
 import { useState, useEffect, useCallback } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -81,7 +82,7 @@ export default function RegrasTributacaoPage() {
   const [operacoes, setOperacoes] = useState<Operacao[]>([]);
   const [grupos, setGrupos] = useState<Grupo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filtroOp, setFiltroOp] = useState("");
+  const [filtroOp, setFiltroOp] = usePersistedState("fiscal-regras:operacao", "");
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [f, setF] = useState<Form>(FORM_VAZIO);
