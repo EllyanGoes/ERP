@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import SelectMenu from "@/components/shared/SelectMenu";
-import { Loader2, Save, PlugZap, RefreshCw, ShieldCheck } from "lucide-react";
+import { Loader2, Save } from "lucide-react";
+import Link from "next/link";
 
 type Empresa = { id: string; razaoSocial: string; cnpj: string; ie: string | null; cidade: string | null; estado: string | null };
 type Config = {
@@ -50,8 +51,6 @@ export default function ConfiguracaoFiscalPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
-  const [testando, setTestando] = useState<string | null>(null);
-  const [sincronizando, setSincronizando] = useState(false);
 
   const [f, setF] = useState<Config>({
     crt: 3, regimeApuracao: null, cnaePrincipal: null, codigoMunicipioIBGE: null,
@@ -92,35 +91,9 @@ export default function ConfiguracaoFiscalPage() {
     }
   }
 
-  async function testar(provedor: string) {
-    setTestando(provedor); setMsg(null);
-    try {
-      const res = await fetch("/api/fiscal/config/testar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provedor }) });
-      const json = await res.json();
-      setMsg(json.ok
-        ? { tipo: "ok", texto: json.detalhe }
-        : { tipo: "erro", texto: json.error || json.detalhe || "Falha no teste" });
-    } catch {
-      setMsg({ tipo: "erro", texto: "Erro de conexão" });
-    } finally {
-      setTestando(null);
-    }
-  }
 
-  async function sincronizar() {
-    setSincronizando(true); setMsg(null);
-    try {
-      const res = await fetch("/api/fiscal/config/sincronizar", { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) { setMsg({ tipo: "erro", texto: json.error || "Falha ao sincronizar" }); return; }
-      setMsg({ tipo: "ok", texto: `Empresa sincronizada no provedor (ref ${json.provedorEmpresaRef}). ${json.aviso ?? ""}` });
-      await load();
-    } catch {
-      setMsg({ tipo: "erro", texto: "Erro de conexão" });
-    } finally {
-      setSincronizando(false);
-    }
-  }
+
+
 
   return (
     <div>
@@ -178,71 +151,16 @@ export default function ConfiguracaoFiscalPage() {
               </div>
             </div>
 
-            <div className="border border-border rounded-xl p-5 bg-card space-y-4">
-              <h3 className="font-semibold text-sm">Provedores</h3>
-              <p className="text-xs text-muted-foreground -mt-2">
-                Período de teste: preencha a Focus NFe e a Nuvem Fiscal — as duas consultam as notas recebidas em paralelo e a tela
-                Notas Recebidas mostra quem trouxe cada nota e quem chegou antes. Ciência/manifestação vão pelo provedor principal.
+            <div className="border border-border rounded-xl p-5 bg-card space-y-2">
+              <h3 className="font-semibold text-sm">Provedor e credenciais</h3>
+              <p className="text-sm text-foreground">
+                {f.provedor === "NUVEM_FISCAL" ? "Nuvem Fiscal" : "Focus NFe"} · {f.ambiente === "PRODUCAO" ? "Produção" : "Homologação (testes)"}
+                {f.tokenProducao || f.tokenHomologacao || f.nuvemClientId ? "" : " · sem credencial"}
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="Provedor principal" hint="Usado para manifestar e (depois) emitir">
-                  <SelectMenu value={f.provedor} onChange={(v) => set({ provedor: v })} options={[{ value: "FOCUS_NFE", label: "Focus NFe" }, { value: "NUVEM_FISCAL", label: "Nuvem Fiscal" }]} />
-                </Field>
-                <Field label="Ambiente" hint="Por empresa — vale para os dois provedores">
-                  <SelectMenu value={f.ambiente} onChange={(v) => set({ ambiente: v })} options={[{ value: "HOMOLOGACAO", label: "Homologação (testes)" }, { value: "PRODUCAO", label: "Produção" }]} />
-                </Field>
-              </div>
-            </div>
-
-            <div className="border border-border rounded-xl p-5 bg-card space-y-4">
-              <h3 className="font-semibold text-sm">Focus NFe</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="Token de homologação" hint="Secret — exibido mascarado; digite para substituir">
-                  <Input value={f.tokenHomologacao ?? ""} onChange={(e) => set({ tokenHomologacao: e.target.value })} placeholder="não configurado" />
-                </Field>
-                <Field label="Token de produção" hint="Secret — exibido mascarado; digite para substituir">
-                  <Input value={f.tokenProducao ?? ""} onChange={(e) => set({ tokenProducao: e.target.value })} placeholder="não configurado" />
-                </Field>
-              </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <Button variant="outline" size="sm" onClick={() => testar("FOCUS_NFE")} disabled={!!testando}>
-                  {testando === "FOCUS_NFE" ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <PlugZap className="w-4 h-4 mr-1" />}
-                  Testar conexão
-                </Button>
-                <Button variant="outline" size="sm" onClick={sincronizar} disabled={sincronizando}>
-                  {sincronizando ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <RefreshCw className="w-4 h-4 mr-1" />}
-                  Sincronizar empresa na Focus
-                </Button>
-                {f.provedorEmpresaRef && (
-                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground self-center">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> registrada na Focus (ref {f.provedorEmpresaRef})
-                  </span>
-                )}
-              </div>
               <p className="text-xs text-muted-foreground">
-                O certificado A1 fica hospedado na Focus. Os tokens aparecem no painel da Focus, na empresa cadastrada. Cursor das notas recebidas: {f.ultimoNsu}
-              </p>
-            </div>
-
-            <div className="border border-border rounded-xl p-5 bg-card space-y-4">
-              <h3 className="font-semibold text-sm">Nuvem Fiscal</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="Client ID">
-                  <Input value={f.nuvemClientId ?? ""} onChange={(e) => set({ nuvemClientId: e.target.value || null })} placeholder="não configurado" />
-                </Field>
-                <Field label="Client Secret" hint="Secret — exibido mascarado; digite para substituir">
-                  <Input value={f.nuvemClientSecret ?? ""} onChange={(e) => set({ nuvemClientSecret: e.target.value })} placeholder="não configurado" />
-                </Field>
-              </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <Button variant="outline" size="sm" onClick={() => testar("NUVEM_FISCAL")} disabled={!!testando}>
-                  {testando === "NUVEM_FISCAL" ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <PlugZap className="w-4 h-4 mr-1" />}
-                  Testar conexão
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                As credenciais ficam no painel da Nuvem Fiscal (Conta → Credenciais da API). Cadastre a empresa e envie o certificado A1
-                pelo painel deles. Homologação usa o sandbox da Nuvem. Salve antes de testar. Cursor das notas recebidas: {f.ultimoNsuNuvem}
+                Tokens, certificado A1, ambiente e o cadastro da empresa no provedor ficam em{" "}
+                <Link href="/configuracoes/integracoes/focus-nfe" className="underline">Configurações → Integrações → Focus NFe</Link>{" "}
+                (somente administradores).
               </p>
             </div>
 

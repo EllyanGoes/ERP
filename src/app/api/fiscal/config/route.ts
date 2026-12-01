@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
-// Configuração fiscal da EMPRESA ATIVA (EmpresaFiscal 1:1). Tokens são secrets:
+// Configuração fiscal da EMPRESA ATIVA (EmpresaFiscal 1:1) — só parâmetros fiscais.
+// Provedor/ambiente/tokens são geridos em Configurações → Integrações (admin). Tokens são secrets:
 // nunca voltam no GET (mascarados) e o PUT ignora valores mascarados/vazios.
 
 import { NextRequest, NextResponse } from "next/server";
@@ -44,24 +45,16 @@ export async function PUT(req: NextRequest) {
   if (![1, 2, 3, 4].includes(crt)) {
     return NextResponse.json({ error: "CRT inválido (1, 2, 3 ou 4)" }, { status: 400 });
   }
-  const ambiente = body.ambiente === "PRODUCAO" ? "PRODUCAO" : "HOMOLOGACAO";
 
   const dados = {
     crt,
     regimeApuracao: body.regimeApuracao?.trim() || null,
     cnaePrincipal: body.cnaePrincipal?.trim() || null,
     codigoMunicipioIBGE: body.codigoMunicipioIBGE?.trim() || null,
-    provedor: body.provedor === "NUVEM_FISCAL" ? "NUVEM_FISCAL" : "FOCUS_NFE",
-    nuvemClientId: body.nuvemClientId?.trim() || null,
-    ambiente,
     cscId: body.cscId?.trim() || null,
     manifestacaoAutomatica: Boolean(body.manifestacaoAutomatica ?? true),
     emiteIbsCbs: Boolean(body.emiteIbsCbs ?? false),
-    // secrets: só grava quando o usuário digitou um valor novo (não mascarado)
-    ...(!ehMascarado(body.tokenHomologacao) ? { tokenHomologacao: body.tokenHomologacao.trim() } : {}),
-    ...(!ehMascarado(body.tokenProducao) ? { tokenProducao: body.tokenProducao.trim() } : {}),
     ...(!ehMascarado(body.cscToken) ? { cscToken: body.cscToken.trim() } : {}),
-    ...(!ehMascarado(body.nuvemClientSecret) ? { nuvemClientSecret: body.nuvemClientSecret.trim() } : {}),
   };
 
   const existente = await prisma.empresaFiscal.findFirst();

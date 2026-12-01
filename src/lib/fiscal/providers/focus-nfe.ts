@@ -304,6 +304,12 @@ export const focusNfeProvider: FiscalProvider = {
     return mapEvento(status, json);
   },
 
+  async testarConexao(cred) {
+    const { status, json } = await focusFetch(cred, `/v2/nfe/teste-conexao-erp`);
+    if (status === 404) return { ok: true, detalhe: `Conexão OK com a Focus NFe (${cred.ambiente.toLowerCase()}).` };
+    return { ok: false, detalhe: `Token recusado pela Focus (HTTP ${status}): ${String(json?.mensagem ?? "")}` };
+  },
+
   async baixarArquivo(cred, path) {
     const res = await fetch(`${BASE[cred.ambiente]}${path.startsWith("/") ? path : `/${path}`}`, {
       headers: { Authorization: `Basic ${Buffer.from(`${cred.token}:`).toString("base64")}` },
@@ -366,3 +372,45 @@ export const focusNfeProvider: FiscalProvider = {
     return { ref, resultado: mapStatus(b) };
   },
 };
+
+// ── Gestão de empresas (token principal/master, sempre na API de produção) ────
+// Doc: POST/PUT/GET /v2/empresas — o certificado A1 vai em
+// arquivo_certificado_base64 + senha_certificado; os tokens de emissão da
+// empresa voltam em token_producao / token_homologacao.
+
+export type FocusEmpresa = Record<string, unknown> & {
+  id?: number; cnpj?: string; nome?: string; token_producao?: string; token_homologacao?: string;
+  certificado_valido_ate?: string; certificado_cnpj?: string;
+};
+
+async function masterFetch(master: string, path: string, init?: { method?: string; body?: unknown }) {
+  return focusFetch({ token: master, ambiente: "PRODUCAO" }, path, init);
+}
+
+const erroFocus = (status: number, json: FocusJson | null) => {
+  const erros = Array.isArray(json?.erros) ? (json!.erros as FocusJson[]).map((e) => `${e.campo ? `${e.campo}: ` : ""}${e.mensagem}`).join("; ") : "";
+  return `Focus NFe (HTTP ${status}): ${erros || String(json?.mensagem ?? "erro desconhecido")}`;
+};
+
+export async function focusBuscarEmpresa(master: string, cnpj: string): Promise<FocusEmpresa | null> {
+  const { status, json } = await masterFetch(master, `/v2/empresas?cnpj=${cnpj.replace(/\D/g, "")}`);
+  if (status === 401) throw new Error("Token principal da Focus inválido.");
+  if (status >= 400) throw new Error(erroFocus(status, json));
+  const lista = Array.isArray(json) ? (json as unknown as FocusEmpresa[]) : [];
+  return lista[0] ?? null;
+}
+
+export async function focusObterEmpresa(master: string, id: string | number): Promise<FocusEmpresa> {
+  const { status, json } = await masterFetch(master, `/v2/empresas/${id}`);
+  if (status >= 400 || !json) throw new Error(erroFocus(status, json));
+  return json as FocusEmpresa;
+}
+
+/** Cria (id null) ou atualiza a empresa na Focus. */
+export async function focusSalvarEmpresa(master: string, id: string | number | null, body: Record<string, unknown>): Promise<FocusEmpresa> {
+  const { status, json } = id
+    ? await masterFetch(master, `/v2/empresas/${id}`, { method: "PUT", body })
+    : await masterFetch(master, `/v2/empresas`, { method: "POST", body });
+  if (status >= 400 || !json) throw new Error(erroFocus(status, json));
+  return json as FocusEmpresa;
+}
