@@ -201,7 +201,7 @@ export default function NotasRecebidasPage() {
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted-foreground">A SEFAZ é consultada uma vez por dia (e quando você clica em “Buscar na SEFAZ”). Notas novas recebem “Ciência” automática para liberar o XML completo. Notas mais antigas que o alcance da SEFAZ entram por “Importar XML”.</p>
+        <p className="text-xs text-muted-foreground">A SEFAZ é consultada a cada hora (e quando você clica em “Buscar na SEFAZ”). Notas novas recebem “Ciência” automática para liberar o XML completo. Notas mais antigas que o alcance da SEFAZ entram por “Importar XML”.</p>
       </div>
 
       <ManifestarDialog alvo={manifAlvo} onFechar={() => setManifAlvo(null)} onFeito={(t) => { setManifAlvo(null); setMsg({ tipo: "ok", texto: t }); carregar(); }} />

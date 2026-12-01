@@ -70,7 +70,7 @@
     },
     {
       "path": "/api/cron/fiscal-dfe",
-      "schedule": "20 10 * * *"
+      "schedule": "20 * * * *"
     }
   ],
   "functions": {
