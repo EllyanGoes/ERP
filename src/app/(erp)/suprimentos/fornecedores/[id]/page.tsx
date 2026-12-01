@@ -113,6 +113,8 @@ type Fornecedor = {
     id: string;
     numero: string;
     descricao: string;
+    parcelaNumero?: number | null;
+    parcelaTotal?: number | null;
     status: string;
     dataVencimento: string | null;
     valorOriginal: unknown;
@@ -1195,6 +1197,7 @@ export default function FornecedorDetailPage() {
                       <tr>
                         <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Número</th>
                         <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Descrição</th>
+                        <th className="text-center px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Parcela</th>
                         <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Vencimento</th>
                         <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Status</th>
                         <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Valor</th>
@@ -1203,9 +1206,10 @@ export default function FornecedorDetailPage() {
                     </thead>
                     <tbody className="divide-y divide-border">
                       {fornecedor.contasPagar.map((c) => (
-                        <tr key={c.id} className="hover:bg-muted">
-                          <td className="px-4 py-3 font-mono text-xs font-semibold text-foreground">{c.numero}</td>
+                        <tr key={c.id} className="hover:bg-muted cursor-pointer" title="Abrir o título no Contas a Pagar" onClick={() => router.push(`/contas-pagar?abrir=${c.id}`)}>
+                          <td className="px-4 py-3 font-mono text-xs font-semibold text-info">{c.numero}</td>
                           <td className="px-4 py-3 text-foreground max-w-[240px] truncate" title={c.descricao}>{c.descricao}</td>
+                          <td className="px-4 py-3 text-center text-muted-foreground tabular-nums whitespace-nowrap">{c.parcelaNumero && c.parcelaTotal ? `${c.parcelaNumero}/${c.parcelaTotal}` : "—"}</td>
                           <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                             {c.dataVencimento ? formatDate(c.dataVencimento) : <span className="text-muted-foreground/60">—</span>}
                           </td>

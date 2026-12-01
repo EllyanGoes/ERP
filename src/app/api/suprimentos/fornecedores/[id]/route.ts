@@ -41,7 +41,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
         take: 50,
         select: {
           id: true, numero: true, descricao: true, status: true,
-          dataVencimento: true, valorOriginal: true, valorPago: true,
+          dataVencimento: true, valorOriginal: true, valorPago: true, parcelaNumero: true, parcelaTotal: true,
         },
       },
     },
