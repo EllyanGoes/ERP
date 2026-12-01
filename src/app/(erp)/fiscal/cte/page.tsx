@@ -11,7 +11,7 @@ import SelectMenu from "@/components/shared/SelectMenu";
 import { Input } from "@/components/ui/input";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoTotal, cnpjFmt, dataBr, fmtBRL, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, dataBr, fmtBRL, useSelecao } from "@/components/fiscal/arquivo";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { Download, Eye, Loader2, Truck } from "lucide-react";
@@ -52,24 +52,25 @@ export default function CtePage() {
   const lista = ctes ?? [];
   return (
     <div>
-      <PageHeader title="CT-e" subtitle="Conhecimentos de transporte em que a empresa é tomadora, remetente, destinatária ou transportadora"
-        actions={<ImportarXmlFiscal onConcluido={carregar} variant="default" />} />
+      <PageHeader title="CT-e"
+        actions={<div className="flex gap-2">
+          <AjudaBotao>
+            <p>Conhecimentos de transporte em que a empresa é tomadora (paga o frete), remetente, destinatária ou a própria transportadora.</p>
+            <p>Chegam pela SEFAZ junto com a consulta das notas quando “CT-e recebidos” está ligado na integração (Configurações → Integrações → Focus NFe). Os antigos entram por <b className="text-foreground">Importar XMLs</b>.</p>
+          </AjudaBotao>
+          <ImportarXmlFiscal onConcluido={carregar} variant="default" />
+        </div>} />
       <div className="px-8 pb-8 space-y-3">
         {erro && <p className="text-sm text-danger">{erro}</p>}
-        {ctes !== null && lista.length === 0 && !busca && !de && !ate && !papel && !etiqueta && (
-          <div className="rounded-lg border border-info/30 bg-info/5 px-4 py-3 text-sm text-muted-foreground">
-            Os CT-e chegam pela SEFAZ junto com a consulta das notas, quando o recebimento de CT-e está ligado na integração da empresa
-            (Configurações → Integrações → Focus NFe → “CT-e recebidos”). Os antigos entram por <b className="text-foreground">Importar XMLs</b>.
-          </div>
-        )}
         <div className="flex flex-wrap items-center gap-2">
           <BuscaConteudo campo={campo} onCampo={setCampo} q={busca} onQ={setBusca} placeholderPrincipal="Transportadora, CNPJ ou chave…" />
           <SelectMenu value={papel} onChange={setPapel} className="w-56" options={PAPEIS} />
-          <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-36 h-9" />
+          <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-32 h-9" />
+          <PeriodoCompacto de={de} ate={ate} onDe={setDe} onAte={setAte} />
         </div>
-        <PeriodoTotal de={de} ate={ate} onDe={setDe} onAte={setAte} quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="CT-e" />
         <BarraSelecao tipo="cte" linhas={lista} selecionados={sel} onSelecionar={setSel} onAtualizar={carregar} nomeArquivo="cte"
           xmlDe={(c) => c.temXml ? { nome: `CTe${c.chave}.xml`, href: `/api/fiscal/entrada/${c.id}/xml` } : null}
+          direita={<TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="CT-e" />}
           colunasRelatorio={[
             { titulo: "Emissão", valor: (c) => dataBr(c.dataEmissao) }, { titulo: "Número", valor: (c) => c.numero }, { titulo: "Transportadora", valor: (c) => c.emitenteNome },
             { titulo: "CNPJ", valor: (c) => cnpjFmt(c.emitenteCnpj) }, { titulo: "Papel da empresa", valor: (c) => c.papel }, { titulo: "Tomador", valor: (c) => c.tomador },

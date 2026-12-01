@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { usePersistedState } from "@/lib/use-persisted-state";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoTotal, cnpjFmt, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, useSelecao } from "@/components/fiscal/arquivo";
 import { cn } from "@/lib/utils";
 import { Download, Eye, FileSearch, FileText, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 
@@ -77,8 +77,13 @@ export default function NotasEmitidasPage() {
   const abrir = (n: Nota) => { const i = comXml.findIndex((x) => x.id === n.id); if (i >= 0) setVisual(i); else setAberta(n.id); };
   return (
     <div>
-      <PageHeader title="Notas emitidas" subtitle="Arquivo das NF-e de saída da empresa — importadas do XML ou emitidas pelo ERP"
+      <PageHeader title="Notas emitidas"
         actions={<div className="flex gap-2">
+          <AjudaBotao>
+            <p>Arquivo das NF-e/NFC-e de saída da empresa — importadas do XML ou emitidas pelo ERP.</p>
+            <p>A SEFAZ não fornece a lista das notas que a própria empresa emitiu: elas ficam no sistema que as emitiu. Exporte os XMLs desse emissor (ou peça ao contador) e use <b className="text-foreground">Importar XMLs</b> — o ERP separa sozinho emitidas, recebidas, CT-e e cancelamentos.</p>
+            <p>Notas em que a empresa também é a transportadora chegam sozinhas pela SEFAZ. <b className="text-foreground">Notas faltantes</b> mostra os buracos na numeração (XMLs que ainda faltam importar).</p>
+          </AjudaBotao>
           {operacoes.length > 0 && <Button variant="outline" onClick={() => setNova(true)}><Plus className="w-4 h-4 mr-1.5" /> Nova NF-e</Button>}
           <ImportarXmlFiscal onConcluido={carregar} variant="default" />
         </div>} />
@@ -86,20 +91,13 @@ export default function NotasEmitidasPage() {
         {config?.ambiente === "HOMOLOGACAO" && operacoes.length > 0 && (
           <p className="text-sm rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-foreground">Ambiente de <b>homologação</b>: notas emitidas pelo ERP são de teste, sem valor fiscal.</p>
         )}
-        {notas !== null && lista.length === 0 && !busca && !status && !de && !ate && !etiqueta && (
-          <div className="rounded-lg border border-info/30 bg-info/5 px-4 py-3 text-sm text-muted-foreground">
-            A SEFAZ não fornece a lista das notas que a própria empresa emitiu — elas ficam no sistema que as emitiu.
-            Exporte os XMLs desse emissor (ou peça ao contador) e use <b className="text-foreground">Importar XMLs</b>: o ERP separa
-            sozinho as emitidas, as recebidas, os CT-e e os cancelamentos. Notas em que a empresa também é a transportadora chegam sozinhas pela SEFAZ.
-          </div>
-        )}
         {erro && <p className="text-sm text-danger">{erro}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <BuscaConteudo campo={campo} onCampo={setCampo} q={busca} onQ={setBusca} placeholderPrincipal="Número, destinatário ou chave…" />
           <SelectMenu value={status} onChange={setStatus} className="w-48" options={[{ value: "", label: "Todas as situações" }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
-          <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-36 h-9" />
+          <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-32 h-9" />
+          <PeriodoCompacto de={de} ate={ate} onDe={setDe} onAte={setAte} />
         </div>
-        <PeriodoTotal de={de} ate={ate} onDe={setDe} onAte={setAte} quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="notas autorizadas" />
         <BarraSelecao tipo="emitida" linhas={lista} selecionados={sel} onSelecionar={setSel} onAtualizar={carregar} nomeArquivo="notas-emitidas"
           xmlDe={(n) => n.temXml ? { nome: `NFe${n.chave ?? n.numero}.xml`, href: `/api/fiscal/notas/${n.id}/arquivo?tipo=xml` } : null}
           colunasRelatorio={[
@@ -108,7 +106,8 @@ export default function NotasEmitidasPage() {
             { titulo: "Valor", valor: (n) => n.vTotal }, { titulo: "Situação", valor: (n) => STATUS[n.status]?.label ?? n.status }, { titulo: "Pedido", valor: (n) => n.pedido?.numero ?? "" },
             { titulo: "Etiquetas", valor: (n) => n.etiquetas.join(", ") }, { titulo: "Chave", valor: (n) => n.chave },
           ]}
-          extras={<button onClick={() => setFaltantes(true)} className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted"><FileSearch className="w-4 h-4" /> Notas faltantes</button>} />
+          extras={<button onClick={() => setFaltantes(true)} className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted"><FileSearch className="w-4 h-4" /> Notas faltantes</button>}
+          direita={<TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="autorizadas" />} />
         <div className="border border-border rounded-lg overflow-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted text-xs text-muted-foreground">

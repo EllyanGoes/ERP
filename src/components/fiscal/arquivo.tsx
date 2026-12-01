@@ -12,7 +12,7 @@ import SelectMenu from "@/components/shared/SelectMenu";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { CalendarDays, ChevronDown, Copy, Download, FileSpreadsheet, Loader2, Search, Tag, X } from "lucide-react";
+import { CalendarDays, ChevronDown, Copy, Download, FileSpreadsheet, HelpCircle, Loader2, Search, Tag, X } from "lucide-react";
 
 export const fmtBRL = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const dataBr = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleDateString("pt-BR") : "—";
@@ -108,10 +108,10 @@ export async function baixarZipXml(itens: { nome: string; href: string }[], arqu
 }
 
 /** Barra de ações em lote ("Selecionar todas 0/880", Etiquetas, Relatórios, Baixar e compartilhar, extras). */
-export function BarraSelecao<T extends { id: string; chave?: string | null }>({ tipo, linhas, selecionados, onSelecionar, onAtualizar, colunasRelatorio, nomeArquivo, xmlDe, extras }: {
+export function BarraSelecao<T extends { id: string; chave?: string | null }>({ tipo, linhas, selecionados, onSelecionar, onAtualizar, colunasRelatorio, nomeArquivo, xmlDe, extras, direita }: {
   tipo: "emitida" | "recebida" | "cte";
   linhas: T[]; selecionados: Set<string>; onSelecionar: (s: Set<string>) => void; onAtualizar: () => void;
-  colunasRelatorio: ColunaRelatorio<T>[]; nomeArquivo: string; xmlDe: (r: T) => { nome: string; href: string } | null; extras?: React.ReactNode;
+  colunasRelatorio: ColunaRelatorio<T>[]; nomeArquivo: string; xmlDe: (r: T) => { nome: string; href: string } | null; extras?: React.ReactNode; direita?: React.ReactNode;
 }) {
   const [zipando, setZipando] = useState<{ n: number; total: number } | null>(null);
   const alvo = selecionados.size ? linhas.filter((l) => selecionados.has(l.id)) : linhas;
@@ -153,6 +153,7 @@ export function BarraSelecao<T extends { id: string; chave?: string | null }>({ 
         </DropdownMenuContent>
       </DropdownMenu>
       {extras}
+      {direita}
     </div>
   );
 }
@@ -175,4 +176,69 @@ export function AcoesLinha({ children }: { children: React.ReactNode }) {
 }
 export function AcaoLinhaBtn({ onClick, children, title }: { onClick: () => void; children: React.ReactNode; title?: string }) {
   return <button type="button" title={title} onClick={(e) => { e.stopPropagation(); onClick(); }} className="flex items-center gap-1 px-2 py-1 rounded hover:bg-white/10 whitespace-nowrap">{children}</button>;
+}
+
+// ── Versões compactas do topo (menos espaço de tela) ─────────────────────────
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function atalhosPeriodo(): { label: string; de: string; ate: string }[] {
+  const h = new Date();
+  const ini = (y: number, m: number) => new Date(y, m, 1), fim = (y: number, m: number) => new Date(y, m + 1, 0);
+  const menos = (dias: number) => { const d = new Date(h); d.setDate(d.getDate() - dias); return d; };
+  return [
+    { label: "Este mês", de: iso(ini(h.getFullYear(), h.getMonth())), ate: iso(fim(h.getFullYear(), h.getMonth())) },
+    { label: "Mês passado", de: iso(ini(h.getFullYear(), h.getMonth() - 1)), ate: iso(fim(h.getFullYear(), h.getMonth() - 1)) },
+    { label: "Últimos 30 dias", de: iso(menos(30)), ate: iso(h) },
+    { label: "Últimos 90 dias", de: iso(menos(90)), ate: iso(h) },
+    { label: "Este ano", de: `${h.getFullYear()}-01-01`, ate: `${h.getFullYear()}-12-31` },
+    { label: "Todo o período", de: "", ate: "" },
+  ];
+}
+
+/** Período em uma linha só: [data] – [data] + atalhos (este mês, 90 dias…). */
+export function PeriodoCompacto({ de, ate, onDe, onAte }: { de: string; ate: string; onDe: (v: string) => void; onAte: (v: string) => void }) {
+  return (
+    <div className="flex items-center gap-1">
+      <DatePicker value={de} onChange={(v) => onDe(v ?? "")} placeholder="Emissão de" className="w-[8.5rem]" />
+      <span className="text-muted-foreground text-xs">–</span>
+      <DatePicker value={ate} onChange={(v) => onAte(v ?? "")} placeholder="até" className="w-[8.5rem]" />
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button className="h-9 px-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" title="Atalhos de período" />}>
+          <CalendarDays className="w-4 h-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {atalhosPeriodo().map((a) => <DropdownMenuItem key={a.label} onClick={() => { onDe(a.de); onAte(a.ate); }}>{a.label}</DropdownMenuItem>)}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+/** "N notas · R$ X" discreto, para ir à direita da barra de ações. */
+export function TotalCompacto({ quantidade, valor, rotulo = "notas" }: { quantidade: number | null; valor: number | null; rotulo?: string }) {
+  return (
+    <span className="ml-auto text-sm text-muted-foreground whitespace-nowrap">
+      <b className="text-foreground tabular-nums">{quantidade ?? "…"}</b> {rotulo} · <b className="text-foreground tabular-nums">{valor == null ? "…" : fmtBRL(valor)}</b>
+    </span>
+  );
+}
+
+/** Botão "?" que abre o texto explicativo da tela (no lugar das faixas fixas). */
+export function AjudaBotao({ titulo = "Como funciona", children, destaque }: { titulo?: string; children: React.ReactNode; destaque?: boolean }) {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setAberto((v) => !v)} title={titulo}
+        className={cn("h-9 w-9 flex items-center justify-center rounded-lg border hover:bg-muted", destaque ? "border-warning/60 text-warning" : "border-border text-muted-foreground")}>
+        <HelpCircle className="w-4 h-4" />
+      </button>
+      {aberto && <>
+        <div className="fixed inset-0 z-40" onMouseDown={() => setAberto(false)} />
+        <div className="absolute right-0 top-full mt-1 z-50 w-[26rem] max-w-[90vw] rounded-xl border border-border bg-popover p-4 text-sm text-muted-foreground shadow-xl space-y-2">
+          <p className="font-semibold text-foreground">{titulo}</p>
+          {children}
+        </div>
+      </>}
+    </div>
+  );
 }

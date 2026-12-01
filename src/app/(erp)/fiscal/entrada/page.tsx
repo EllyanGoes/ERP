@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useState } from "react";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoTotal, cnpjFmt, dataBr, fmtBRL as fmt, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, dataBr, fmtBRL as fmt, useSelecao } from "@/components/fiscal/arquivo";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
@@ -112,56 +112,29 @@ export default function NotasRecebidasPage() {
   const varios = (config?.provedores.length ?? 0) > 1;
   return (
     <div>
-      <PageHeader title="Notas recebidas" subtitle="NF-e emitidas contra o CNPJ da empresa — direto da SEFAZ ou importadas do XML"
+      <PageHeader title="Notas recebidas"
         actions={<div className="flex gap-2">
+          <AjudaBotao destaque={config ? !config.configurado : false}>
+            {config && !config.configurado && <p className="text-warning">Consulta automática ainda não ligada: falta a credencial do provedor fiscal desta empresa (<Link href="/configuracoes/integracoes/focus-nfe" className="underline">Integração</Link>). Enquanto isso, dá para importar os XMLs.</p>}
+            <p>NF-e emitidas contra o CNPJ da empresa — direto da SEFAZ ou importadas do XML.</p>
+            <p>A SEFAZ é consultada a cada hora (e em “Buscar na SEFAZ”). Notas novas recebem “Ciência” automática para liberar o XML completo. A SEFAZ só entrega os últimos ~3 meses; as mais antigas entram por “Importar XMLs”.</p>
+            {comparacao && <p>Teste Focus × Nuvem — trouxe: Focus {comparacao.focus} · Nuvem {comparacao.nuvem}; só um: Focus {comparacao.soFocus} · Nuvem {comparacao.soNuvem}; chegou antes: Focus {comparacao.focusAntes} · Nuvem {comparacao.nuvemAntes}.</p>}
+          </AjudaBotao>
           <ImportarXmlFiscal onConcluido={carregar} />
           <Button onClick={sincronizar} disabled={sincronizando || !config?.configurado}>
             {sincronizando ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-1.5" />} Buscar na SEFAZ
           </Button>
         </div>} />
       <div className="px-8 pb-8 space-y-3">
-        {config && !config.configurado && (
-          <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
-            <AlertTriangle className="w-4 h-4 text-warning mt-0.5 shrink-0" />
-            <div className="flex-1"><p className="font-medium text-foreground">Consulta automática ainda não ligada</p><p className="text-muted-foreground">Falta a credencial do provedor fiscal desta empresa. Enquanto isso, dá para importar os XMLs.</p></div>
-            <Link href="/configuracoes/integracoes/focus-nfe" className="text-info hover:underline flex items-center gap-1 whitespace-nowrap"><Settings2 className="w-3.5 h-3.5" /> Integração</Link>
-          </div>
-        )}
         {msg && <p className={cn("text-sm rounded-lg px-3 py-2", msg.tipo === "ok" ? "bg-success/10 text-success" : "bg-danger/10 text-danger")}>{msg.texto}</p>}
-
-        {resumo && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              { k: "todas", m: "", label: "Notas recebidas", v: resumo.total, cls: "" },
-              { k: "NOVA", m: "", label: "Sem vínculo com compra", v: resumo.semVinculo, cls: resumo.semVinculo ? "text-warning" : "" },
-              { k: "todas", m: "PENDENTE", label: "Aguardando manifestação", v: resumo.semManifestacao, cls: resumo.semManifestacao ? "text-warning" : "" },
-              { k: "todas", m: "", label: "Canceladas pelo emitente", v: resumo.canceladas, cls: resumo.canceladas ? "text-danger" : "" },
-            ].map((c) => (
-              <button key={c.label} onClick={() => { setVinculo(c.k); setManif(c.m); }} className="text-left rounded-lg border border-border bg-card px-4 py-2.5 hover:bg-muted/40">
-                <p className="text-xs text-muted-foreground">{c.label}</p>
-                <p className={cn("text-xl font-semibold tabular-nums", c.cls)}>{c.v}</p>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {comparacao && (
-          <div className="rounded-lg border border-info/30 bg-info/5 px-4 py-2 text-sm text-muted-foreground flex flex-wrap gap-x-6">
-            <span className="font-medium text-foreground">Teste Focus × Nuvem</span>
-            <span>Trouxe — Focus <b className="text-foreground">{comparacao.focus}</b> · Nuvem <b className="text-foreground">{comparacao.nuvem}</b></span>
-            <span>Só um — Focus <b className="text-foreground">{comparacao.soFocus}</b> · Nuvem <b className="text-foreground">{comparacao.soNuvem}</b></span>
-            <span>Chegou antes — Focus <b className="text-foreground">{comparacao.focusAntes}</b> · Nuvem <b className="text-foreground">{comparacao.nuvemAntes}</b></span>
-          </div>
-        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <BuscaConteudo campo={campo} onCampo={setCampo} q={busca} onQ={setBusca} placeholderPrincipal="Emitente, CNPJ ou chave…" />
           <SelectMenu value={vinculo} onChange={setVinculo} className="w-44" options={[{ value: "todas", label: "Todos os vínculos" }, { value: "NOVA", label: "Sem vínculo" }, { value: "VINCULADA", label: "Vinculadas" }, { value: "IGNORADA", label: "Ignoradas" }]} />
           <SelectMenu value={manif} onChange={setManif} className="w-48" options={[{ value: "", label: "Toda manifestação" }, ...Object.entries(MANIF).map(([value, m]) => ({ value, label: m.label }))]} />
-          <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-36 h-9" />
+          <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-32 h-9" />
+          <PeriodoCompacto de={de} ate={ate} onDe={setDe} onAte={setAte} />
         </div>
-
-        <PeriodoTotal de={de} ate={ate} onDe={setDe} onAte={setAte} quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} />
 
         <BarraSelecao tipo="recebida" linhas={lista} selecionados={sel} onSelecionar={setSel} onAtualizar={carregar} nomeArquivo="notas-recebidas"
           xmlDe={(n) => n.temXml ? { nome: `NFe${n.chave}.xml`, href: `/api/fiscal/entrada/${n.id}/xml` } : null}
@@ -171,6 +144,18 @@ export default function NotasRecebidasPage() {
             { titulo: "SEFAZ", valor: (n) => n.situacaoSefaz }, { titulo: "Manifestação", valor: (n) => MANIF[n.manifestacao]?.label ?? n.manifestacao },
             { titulo: "Pedido", valor: (n) => n.pedido?.numero ?? "" }, { titulo: "Etiquetas", valor: (n) => n.etiquetas.join(", ") }, { titulo: "Chave", valor: (n) => n.chave },
           ]}
+          direita={<span className="ml-auto flex items-center gap-1.5">
+            {resumo && [
+              { k: "NOVA", m: "", label: "sem vínculo", v: resumo.semVinculo, cls: "text-warning" },
+              { k: "todas", m: "PENDENTE", label: "a manifestar", v: resumo.semManifestacao, cls: "text-warning" },
+              { k: "todas", m: "", label: "canceladas", v: resumo.canceladas, cls: "text-danger" },
+            ].filter((c) => c.v > 0).map((c) => (
+              <button key={c.label} onClick={() => { setVinculo(c.k); setManif(c.m); }} className="h-7 px-2 rounded-full border border-border text-xs hover:bg-muted">
+                <b className={c.cls}>{c.v}</b> {c.label}
+              </button>
+            ))}
+            <TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} />
+          </span>}
           extras={
             <DropdownMenu>
               <DropdownMenuTrigger render={<button disabled={!sel.size || emLote || !config?.configurado} className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted disabled:opacity-40" />}>
@@ -237,7 +222,7 @@ export default function NotasRecebidasPage() {
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted-foreground">A SEFAZ é consultada a cada hora (e quando você clica em “Buscar na SEFAZ”). Notas novas recebem “Ciência” automática para liberar o XML completo. A SEFAZ só entrega as notas dos últimos ~3 meses; as mais antigas entram por “Importar XMLs”.</p>
+
       </div>
 
       <DocumentoViewer tipo="recebida" ids={lista.map((n) => n.id)} indice={aberta} onIndice={setAberta} onFechar={() => setAberta(null)} onAlterado={carregar}
