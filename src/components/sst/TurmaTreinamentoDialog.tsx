@@ -161,10 +161,10 @@ export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou }: {
                     <td className="py-1.5 text-xs text-muted-foreground">{p.colaborador.sstFuncoes[0]?.funcao.nome.split(" — ")[0] ?? "—"}</td>
                     <td className="py-1.5 text-xs text-muted-foreground">{p.validade ? fmtData(p.validade) : "não vence"}</td>
                     {emite && <td className="py-1.5">
-                      <div className="flex flex-col gap-0.5">
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={s === "SOLICITADO" && p.certificadoSolicitadoEm ? `Solicitado em ${fmtData(p.certificadoSolicitadoEm)}${p.certificadoSolicitadoPor ? ` por ${p.certificadoSolicitadoPor}` : ""}` : undefined}>
                         <CertificadoBadge s={s} solicitadoEm={p.certificadoSolicitadoEm} />
-                        {s === "SOLICITADO" && p.certificadoSolicitadoEm && <span className="text-[11px] text-muted-foreground">em {fmtData(p.certificadoSolicitadoEm)}{p.certificadoSolicitadoPor ? ` por ${p.certificadoSolicitadoPor}` : ""}</span>}
-                      </div>
+                        {s === "SOLICITADO" && p.certificadoSolicitadoEm && <span className="text-[11px] text-muted-foreground">desde {fmtData(p.certificadoSolicitadoEm).slice(0, 5)}</span>}
+                      </span>
                     </td>}
                     {emite && <td className="py-1.5 text-right whitespace-nowrap">
                       {s === "EMITIDO" ? (

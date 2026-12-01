@@ -141,7 +141,12 @@ function Treinamentos() {
                   <th className="text-left px-3 py-2 font-semibold">Lista de presença</th><th className="text-left px-3 py-2 font-semibold">Certificados</th><th className="px-3 py-2"></th>
                 </tr></thead>
                 <tbody>{turmas.map((u) => (
-                  <tr key={u.id} className="border-t border-border/60 cursor-pointer hover:bg-muted/40" onClick={(e) => { if ((e.target as HTMLElement).closest("button, a")) return; abrirComprovacao(u.id); }}>
+                  <tr key={u.id} className="border-t border-border/60 cursor-pointer hover:bg-muted/40" onClick={(e) => {
+                    // Menus (⋯) abrem em portal: o clique sobe pelo React até a linha sem
+                    // estar dentro dela no DOM — só clique DENTRO da linha abre a comprovação.
+                    if (!e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest("button, a")) return;
+                    abrirComprovacao(u.id);
+                  }}>
                     <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{fmtData(u.data)}</td>
                     <td className="px-3 py-2 text-foreground font-medium">{u.tipo.nome}</td>
                     <td className="px-3 py-2 text-muted-foreground">{u.tipo.norma ?? "—"}</td>
