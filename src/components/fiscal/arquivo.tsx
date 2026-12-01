@@ -1,0 +1,178 @@
+"use client";
+
+// Peças comuns das telas do arquivo fiscal (Notas Recebidas, Notas Emitidas,
+// CT-e) — padrões inspirados no Qive: faixa de período com o total, busca no
+// conteúdo da nota, seleção em lote (etiquetas, relatório, .zip dos XMLs) e
+// ações que aparecem ao passar o mouse na linha.
+import { useEffect, useState } from "react";
+import * as XLSX from "xlsx";
+import { zipSync, strToU8 } from "fflate";
+import DatePicker from "@/components/shared/DatePicker";
+import SelectMenu from "@/components/shared/SelectMenu";
+import { Input } from "@/components/ui/input";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import { CalendarDays, ChevronDown, Copy, Download, FileSpreadsheet, Loader2, Search, Tag, X } from "lucide-react";
+
+export const fmtBRL = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+export const dataBr = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleDateString("pt-BR") : "—";
+export const cnpjFmt = (c: string | null | undefined) => !c ? "—" : c.length === 14 ? c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : c.length === 11 ? c.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : c;
+
+/** "Período de emissão: [de] a [até]" à esquerda, "Valor total das N notas: R$" à direita. */
+export function PeriodoTotal({ de, ate, onDe, onAte, quantidade, valor, rotulo = "notas" }: {
+  de: string; ate: string; onDe: (v: string) => void; onAte: (v: string) => void; quantidade: number | null; valor: number | null; rotulo?: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/60 px-4 py-2.5 text-sm">
+      <CalendarDays className="w-4 h-4 text-muted-foreground" />
+      <span className="text-muted-foreground">Período de emissão:</span>
+      <DatePicker value={de} onChange={(v) => onDe(v ?? "")} placeholder="início" className="w-36" />
+      <span className="text-muted-foreground">a</span>
+      <DatePicker value={ate} onChange={(v) => onAte(v ?? "")} placeholder="hoje" className="w-36" />
+      {(de || ate) && <button onClick={() => { onDe(""); onAte(""); }} className="text-xs text-info hover:underline">Todo o período</button>}
+      <span className="ml-auto text-muted-foreground">
+        Valor total das <b className="text-foreground">{quantidade ?? "…"}</b> {rotulo}: <b className="text-foreground">{valor == null ? "…" : fmtBRL(valor)}</b>
+      </span>
+    </div>
+  );
+}
+
+/** Busca com seletor "Dados principais" × "Conteúdo da nota" (itens, NCM, CFOP, observações). */
+export function BuscaConteudo({ campo, onCampo, q, onQ, placeholderPrincipal }: { campo: string; onCampo: (v: string) => void; q: string; onQ: (v: string) => void; placeholderPrincipal: string }) {
+  return (
+    <div className="flex flex-1 min-w-[22rem] items-stretch">
+      <SelectMenu value={campo} onChange={onCampo} className="w-52 shrink-0" triggerClassName="rounded-r-none h-9"
+        options={[{ value: "principal", label: "Dados principais" }, { value: "conteudo", label: "Conteúdo da nota" }]} />
+      <div className="relative flex-1">
+        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+        <Input value={q} onChange={(e) => onQ(e.target.value)} className="pl-8 rounded-l-none border-l-0 h-9"
+          placeholder={campo === "conteudo" ? "Busque por produto, código, NCM, CFOP ou texto da nota…" : placeholderPrincipal} />
+        {q && <button onClick={() => onQ("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /></button>}
+      </div>
+    </div>
+  );
+}
+
+export function EtiquetasChips({ etiquetas }: { etiquetas: string[] }) {
+  if (!etiquetas?.length) return <span className="text-muted-foreground">—</span>;
+  return <span className="flex flex-wrap gap-1">{etiquetas.map((e) => <span key={e} className="rounded bg-violet-500/15 text-violet-700 dark:text-violet-300 px-1.5 py-px text-[10px] font-medium">{e}</span>)}</span>;
+}
+
+/** Menu de etiquetas (aplicar/remover) para uma lista de ids. */
+export function EtiquetasMenu({ tipo, ids, onFeito, rotulo = "Etiquetas", compacto }: { tipo: "emitida" | "recebida" | "cte"; ids: string[]; onFeito: () => void; rotulo?: string; compacto?: boolean }) {
+  const [todas, setTodas] = useState<string[]>([]);
+  const [nova, setNova] = useState("");
+  const carregar = () => fetch("/api/fiscal/etiquetas").then((r) => r.json()).then((j) => setTodas(j.data ?? [])).catch(() => {});
+  async function aplicar(body: { adicionar?: string[]; remover?: string[] }) {
+    await fetch("/api/fiscal/etiquetas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tipo, ids, ...body }) });
+    setNova(""); onFeito(); carregar();
+  }
+  return (
+    <DropdownMenu onOpenChange={(v) => v && carregar()}>
+      <DropdownMenuTrigger render={<button disabled={!ids.length} className={cn("flex items-center gap-1.5 text-sm disabled:opacity-40", compacto ? "px-2 py-1 rounded hover:bg-white/10" : "h-9 px-2.5 rounded-lg hover:bg-muted")} />}>
+        <Tag className="w-4 h-4" /> {rotulo} <ChevronDown className="w-3.5 h-3.5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <div className="p-2 flex gap-1" onKeyDown={(e) => e.stopPropagation()}>
+          <Input value={nova} onChange={(e) => setNova(e.target.value)} placeholder="Nova etiqueta…" className="h-8"
+            onKeyDown={(e) => { if (e.key === "Enter" && nova.trim()) aplicar({ adicionar: [nova.trim()] }); }} />
+        </div>
+        {todas.length > 0 && <DropdownMenuSeparator />}
+        {todas.map((t) => (
+          <div key={t} className="flex items-center gap-1 px-1">
+            <DropdownMenuItem className="flex-1" onClick={() => aplicar({ adicionar: [t] })}>+ {t}</DropdownMenuItem>
+            <button className="text-xs text-muted-foreground hover:text-danger px-1" title={`Remover "${t}" dos selecionados`} onClick={() => aplicar({ remover: [t] })}>remover</button>
+          </div>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export type ColunaRelatorio<T> = { titulo: string; valor: (r: T) => string | number | null };
+
+/** Baixa os XMLs (no navegador, em .zip) — sem limite de tamanho do servidor. */
+export async function baixarZipXml(itens: { nome: string; href: string }[], arquivo: string, onProgresso?: (n: number) => void) {
+  const files: Record<string, Uint8Array> = {};
+  let n = 0;
+  for (const it of itens) {
+    const r = await fetch(it.href).catch(() => null);
+    if (r?.ok) files[it.nome] = new Uint8Array(await r.arrayBuffer());
+    onProgresso?.(++n);
+  }
+  if (!Object.keys(files).length) files["LEIA-ME.txt"] = strToU8("Nenhum XML disponível para as notas selecionadas.");
+  const zip = zipSync(files, { level: 6 });
+  const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: "application/zip" }));
+  const a = document.createElement("a"); a.href = url; a.download = arquivo; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/** Barra de ações em lote ("Selecionar todas 0/880", Etiquetas, Relatórios, Baixar e compartilhar, extras). */
+export function BarraSelecao<T extends { id: string; chave?: string | null }>({ tipo, linhas, selecionados, onSelecionar, onAtualizar, colunasRelatorio, nomeArquivo, xmlDe, extras }: {
+  tipo: "emitida" | "recebida" | "cte";
+  linhas: T[]; selecionados: Set<string>; onSelecionar: (s: Set<string>) => void; onAtualizar: () => void;
+  colunasRelatorio: ColunaRelatorio<T>[]; nomeArquivo: string; xmlDe: (r: T) => { nome: string; href: string } | null; extras?: React.ReactNode;
+}) {
+  const [zipando, setZipando] = useState<{ n: number; total: number } | null>(null);
+  const alvo = selecionados.size ? linhas.filter((l) => selecionados.has(l.id)) : linhas;
+  const todos = linhas.length > 0 && selecionados.size === linhas.length;
+  function exportar() {
+    const ws = XLSX.utils.json_to_sheet(alvo.map((r) => Object.fromEntries(colunasRelatorio.map((c) => [c.titulo, c.valor(r) ?? ""]))));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Notas");
+    XLSX.writeFile(wb, `${nomeArquivo}.xlsx`);
+  }
+  async function zip() {
+    const itens = alvo.map(xmlDe).filter((x): x is { nome: string; href: string } => !!x);
+    setZipando({ n: 0, total: itens.length });
+    await baixarZipXml(itens, `${nomeArquivo}-xml.zip`, (n) => setZipando({ n, total: itens.length }));
+    setZipando(null);
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <button onClick={() => onSelecionar(todos ? new Set() : new Set(linhas.map((l) => l.id)))}
+        className="flex items-center gap-2 h-9 px-3 rounded-lg border border-border bg-card text-sm hover:bg-muted">
+        {todos ? "Limpar seleção" : "Selecionar todas"} <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">{selecionados.size} / {linhas.length}</span>
+      </button>
+      <EtiquetasMenu tipo={tipo} ids={Array.from(selecionados)} onFeito={onAtualizar} />
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted" />}>
+          <FileSpreadsheet className="w-4 h-4" /> Relatórios <ChevronDown className="w-3.5 h-3.5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem onClick={exportar}>Planilha {selecionados.size ? `das ${selecionados.size} selecionadas` : `das ${linhas.length} da lista`}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button disabled={!!zipando} className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted disabled:opacity-60" />}>
+          {zipando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+          {zipando ? `Baixando ${zipando.n}/${zipando.total}…` : "Baixar e compartilhar"} <ChevronDown className="w-3.5 h-3.5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem onClick={zip}>XMLs em .zip ({alvo.length})</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigator.clipboard?.writeText(alvo.map((r) => r.chave).filter(Boolean).join("\n"))}><Copy className="w-3.5 h-3.5 mr-2" /> Copiar chaves de acesso</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {extras}
+    </div>
+  );
+}
+
+/** Seleção por linha (checkbox) + persistência simples ao trocar filtros. */
+export function useSelecao(chaveReset: unknown) {
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  useEffect(() => { setSel(new Set()); }, [chaveReset]);
+  const alternar = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return { sel, setSel, alternar };
+}
+
+/** Barra escura de ações que aparece ao passar o mouse na linha (estilo Qive). */
+export function AcoesLinha({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="pointer-events-none absolute right-2 top-full z-20 -mt-1 hidden group-hover:flex">
+      <div className="pointer-events-auto flex items-center gap-1 rounded-b-lg bg-neutral-800 text-white px-2 py-1 text-xs shadow-lg dark:bg-neutral-700">{children}</div>
+    </div>
+  );
+}
+export function AcaoLinhaBtn({ onClick, children, title }: { onClick: () => void; children: React.ReactNode; title?: string }) {
+  return <button type="button" title={title} onClick={(e) => { e.stopPropagation(); onClick(); }} className="flex items-center gap-1 px-2 py-1 rounded hover:bg-white/10 whitespace-nowrap">{children}</button>;
+}

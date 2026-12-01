@@ -212,7 +212,7 @@ type Detalhe = {
 const RECURSOS: { k: string; label: string; dica: string }[] = [
   { k: "habilita_nfe", label: "Emitir NF-e (modelo 55)", dica: "Notas de venda/remessa" },
   { k: "habilita_manifestacao", label: "Notas recebidas (NF-e)", dica: "Consulta na SEFAZ + manifestação" },
-  { k: "habilita_manifestacao_cte", label: "CT-e recebidos", dica: "Conhecimentos de transporte contra o CNPJ" },
+  { k: "habilita_manifestacao_cte", label: "CT-e recebidos", dica: "Conhecimentos de transporte contra o CNPJ (tela Fiscal → CT-e)" },
   { k: "habilita_nfce", label: "Emitir NFC-e (cupom)", dica: "Venda ao consumidor (precisa do CSC)" },
   { k: "habilita_nfse", label: "Emitir NFS-e", dica: "Nota de serviço da prefeitura" },
 ];
@@ -324,6 +324,7 @@ function EmpresaDialog({ empresa, onFechar }: { empresa: EmpresaStatus | null; o
               </div>
               <div className="space-y-1.5">
                 <Label>Recursos ligados</Label>
+                <p className="text-xs text-muted-foreground -mt-1">Ao ligar NF-e ou CT-e recebidos, o recebimento começa em 01/01/2025 (a Focus não deixa mudar essa data depois).</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {RECURSOS.map((r) => (
                     <label key={r.k} className="flex items-start gap-2 text-sm rounded-md border border-border px-3 py-2 cursor-pointer">

@@ -30,8 +30,16 @@ export async function GET(req: NextRequest) {
   if (sp.get("status")) where.status = sp.get("status") as Prisma.NotaFiscalWhereInput["status"];
   const de = sp.get("de"), ate = sp.get("ate");
   if (de || ate) where.dataEmissao = { ...(de ? { gte: new Date(`${de}T00:00:00`) } : {}), ...(ate ? { lte: new Date(`${ate}T23:59:59`) } : {}) };
+  if (sp.get("etiqueta")) where.etiquetas = { has: sp.get("etiqueta")! };
+  if (sp.get("origem")) where.origem = sp.get("origem")!;
   const q = (sp.get("q") ?? "").trim();
-  if (q) {
+  if (q && sp.get("campo") === "conteudo") {
+    const termos = q.split(/\s+/).filter(Boolean);
+    where.AND = termos.map((t) => ({ OR: [
+      { itens: { some: { OR: [{ descricao: { contains: t, mode: "insensitive" as const } }, { codigo: { contains: t, mode: "insensitive" as const } }, { ncm: { contains: t } }, { cfop: { contains: t } }] } } },
+      { observacoes: { contains: t, mode: "insensitive" as const } }, { naturezaOperacao: { contains: t, mode: "insensitive" as const } },
+    ] }));
+  } else if (q) {
     const n = Number(q.replace(/\D/g, ""));
     where.OR = [
       { naturezaOperacao: { contains: q, mode: "insensitive" } },
@@ -52,9 +60,12 @@ export async function GET(req: NextRequest) {
       id: n.id, serie: n.serie, numero: n.numero > 0 ? n.numero : null, status: n.status, ambiente: n.ambiente, dataEmissao: n.dataEmissao,
       dataAutorizacao: n.dataAutorizacao, chave: n.chave, naturezaOperacao: n.naturezaOperacao, destinatario: (n.destSnapshot as { nome?: string })?.nome ?? "—",
       vTotal: Number(n.vTotal), motivoRejeicao: n.motivoRejeicao, pedido: n.pedidoVendaId ? { id: n.pedidoVendaId, numero: pn.get(n.pedidoVendaId) ?? "—" } : null,
-      temDanfe: !!n.danfeUrl, temXml: !!n.xmlUrl, origem: n.origem,
+      temDanfe: !!n.danfeUrl, temXml: !!n.xmlUrl, origem: n.origem, etiquetas: n.etiquetas,
+      destinatarioDoc: (n.destSnapshot as { cpfCnpj?: string })?.cpfCnpj ?? null,
     })),
     operacoes, config: ef,
+    periodo: await db.notaFiscal.aggregate({ where: { ...where, status: { notIn: ["CANCELADA", "EM_DIGITACAO", "REJEITADA", "DENEGADA", "ERRO"] } }, _count: true, _sum: { vTotal: true } })
+      .then((a) => ({ quantidade: a._count, valor: Number(a._sum.vTotal ?? 0) })),
   });
 }
 

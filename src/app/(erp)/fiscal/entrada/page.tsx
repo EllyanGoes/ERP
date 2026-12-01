@@ -1,11 +1,15 @@
 "use client";
 
 // Notas recebidas (Consultor de entrada — docs/fiscal-prd.md §5.2): toda NF-e
-// emitida contra o CNPJ da empresa, vinda da SEFAZ pela Focus NFe (cron diário
-// + "Buscar agora") ou importada pelo XML. Manifestação, XML, vínculo com a
-// compra e pendências. Só leitura/prestação de contas: não lança entrada.
-import { useCallback, useEffect, useMemo, useState } from "react";
+// emitida contra o CNPJ da empresa, vinda da SEFAZ pela Focus (a cada hora +
+// "Buscar na SEFAZ") ou importada pelo XML. Padrões do Qive: faixa de período
+// com total, busca no conteúdo, seleção em lote (etiquetas, relatório, .zip,
+// manifestação), ações ao passar o mouse e visualizador com DANFE.
+// Só leitura/prestação de contas: não lança entrada.
+import { useCallback, useEffect, useState } from "react";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
+import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
+import { AcaoLinhaBtn, AcoesLinha, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoTotal, cnpjFmt, dataBr, fmtBRL as fmt, useSelecao } from "@/components/fiscal/arquivo";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
@@ -17,20 +21,19 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, Download, Loader2, MoreHorizontal, RefreshCw, Search, Settings2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Download, Eye, FileSignature, Link2, Loader2, RefreshCw, Settings2 } from "lucide-react";
 
 type Nota = {
   id: string; chave: string; numero: string | null; serie: string | null; emitenteCnpj: string; emitenteNome: string;
   fornecedorId: string | null; fornecedorNome: string | null; dataEmissao: string | null; valorTotal: number | null;
   situacaoSefaz: string | null; manifestacao: string; statusVinculo: string; xmlCompleto: boolean; temXml: boolean; origem: string;
-  pedido: { id: string; numero: string } | null; entradas: { id: string; numero: string }[];
+  pedido: { id: string; numero: string } | null; entradas: { id: string; numero: string }[]; etiquetas: string[];
   encontradoFocusEm: string | null; encontradoNuvemEm: string | null; xmlProvedor: string | null;
 };
 type Comparacao = { focus: number; nuvem: number; soFocus: number; soNuvem: number; focusAntes: number; nuvemAntes: number };
 type Resumo = { total: number; semVinculo: number; semManifestacao: number; canceladas: number };
 type Config = { configurado: boolean; provedores: string[]; principal: string | null; ambiente: string | null; manifestacaoAutomatica: boolean };
 const NOME_PROV: Record<string, string> = { FOCUS_NFE: "Focus", NUVEM_FISCAL: "Nuvem" };
-const dataHora = (iso: string | null) => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 
 const MANIF: Record<string, { label: string; cls: string }> = {
   PENDENTE: { label: "Pendente", cls: "bg-warning/15 text-warning" },
@@ -40,31 +43,35 @@ const MANIF: Record<string, { label: string; cls: string }> = {
   NAO_REALIZADA: { label: "Não realizada", cls: "bg-danger/15 text-danger" },
 };
 const VINC: Record<string, string> = { NOVA: "Sem vínculo", VINCULADA: "Vinculada", IGNORADA: "Ignorada" };
-const fmt = (v: number | null) => v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const dataBr = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("pt-BR") : "—";
-const cnpjFmt = (c: string) => c.length === 14 ? c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : c;
 
 export default function NotasRecebidasPage() {
   const [notas, setNotas] = useState<Nota[] | null>(null);
   const [resumo, setResumo] = useState<Resumo | null>(null);
+  const [periodo, setPeriodo] = useState<{ quantidade: number; valor: number } | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   const [comparacao, setComparacao] = useState<Comparacao | null>(null);
   const [vinculo, setVinculo] = usePersistedState("fiscal-entrada:vinculo", "todas");
   const [manif, setManif] = usePersistedState("fiscal-entrada:manifestacao", "");
+  const [de, setDe] = usePersistedState("fiscal-entrada:de", "");
+  const [ate, setAte] = usePersistedState("fiscal-entrada:ate", "");
+  const [campo, setCampo] = usePersistedState("fiscal-entrada:campo", "principal");
+  const [etiqueta, setEtiqueta] = useState("");
   const [busca, setBusca] = useState("");
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
   const [manifAlvo, setManifAlvo] = useState<{ nota: Nota; evento: string } | null>(null);
   const [vincAlvo, setVincAlvo] = useState<Nota | null>(null);
-  const [detalhe, setDetalhe] = useState<Nota | null>(null);
+  const [aberta, setAberta] = useState<number | null>(null);
+  const [emLote, setEmLote] = useState(false);
+  const { sel, setSel, alternar } = useSelecao(`${vinculo}|${manif}|${de}|${ate}|${busca}|${campo}|${etiqueta}`);
 
   const carregar = useCallback(async () => {
-    const qs = new URLSearchParams({ vinculo, ...(manif ? { manifestacao: manif } : {}), ...(busca.trim() ? { q: busca.trim() } : {}) });
+    const qs = new URLSearchParams({ vinculo, ...(manif ? { manifestacao: manif } : {}), ...(busca.trim() ? { q: busca.trim(), campo } : {}), ...(de ? { de } : {}), ...(ate ? { ate } : {}), ...(etiqueta ? { etiqueta } : {}) });
     const r = await fetch(`/api/fiscal/entrada?${qs}`);
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setMsg({ tipo: "erro", texto: j.error ?? "Falha ao carregar." }); setNotas([]); return; }
-    setNotas(j.data); setResumo(j.resumo); setConfig(j.config); setComparacao(j.comparacao ?? null);
-  }, [vinculo, manif, busca]);
+    setNotas(j.data); setResumo(j.resumo); setPeriodo(j.periodo ?? null); setConfig(j.config); setComparacao(j.comparacao ?? null);
+  }, [vinculo, manif, busca, campo, de, ate, etiqueta]);
   useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [carregar]);
 
   async function sincronizar() {
@@ -74,8 +81,8 @@ export default function NotasRecebidasPage() {
     setSincronizando(false);
     if (!r.ok) { setMsg({ tipo: "erro", texto: j.error ?? "Falha na consulta." }); return; }
     const d = j.data;
-    const porProv = (d.porProvedor ?? []).map((p: { provedor: string; novas: number; atualizadas: number; erro: string | null }) => `${NOME_PROV[p.provedor] ?? p.provedor}: ${p.erro ? "erro" : `${p.novas} nova(s)`}`).join(" · ");
-    setMsg({ tipo: d.erros?.length ? "erro" : "ok", texto: `${porProv ? `[${porProv}] ` : ""}${d.novas} nota(s) nova(s), ${d.atualizadas} atualizada(s), ${d.ciencias} ciência(s), ${d.xmls} XML(s) baixado(s), ${d.vinculadas} vinculada(s) à compra.${d.erros?.length ? ` Avisos: ${d.erros.slice(0, 3).join(" · ")}` : ""}` });
+    const porProv = (d.porProvedor ?? []).map((p: { provedor: string; novas: number; erro: string | null }) => `${NOME_PROV[p.provedor] ?? p.provedor}: ${p.erro ? "erro" : `${p.novas} nova(s)`}`).join(" · ");
+    setMsg({ tipo: d.erros?.length ? "erro" : "ok", texto: `${porProv ? `[${porProv}] ` : ""}${d.novas} nota(s) nova(s), ${d.atualizadas} atualizada(s), ${d.ciencias} ciência(s), ${d.xmls} XML(s), ${d.vinculadas} vinculada(s), ${d.ctes ?? 0} CT-e.${d.erros?.length ? ` Avisos: ${d.erros.slice(0, 3).join(" · ")}` : ""}` });
     carregar();
   }
 
@@ -86,27 +93,38 @@ export default function NotasRecebidasPage() {
     carregar();
   }
 
-  const lista = notas ?? [];
-  const totalValor = useMemo(() => lista.reduce((t, n) => t + (n.valorTotal ?? 0), 0), [lista]);
+  // Manifestação em lote (Ciência / Confirmação / Desconhecimento) — uma chamada por nota.
+  async function manifestarLote(evento: string) {
+    const alvo = (notas ?? []).filter((n) => sel.has(n.id) && n.situacaoSefaz !== "CANCELADA");
+    if (!alvo.length) return;
+    setEmLote(true); setMsg(null);
+    let ok = 0; const falhas: string[] = [];
+    for (const n of alvo) {
+      const r = await fetch(`/api/fiscal/entrada/${n.id}/manifestar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evento }) });
+      if (r.ok) ok++; else falhas.push(`NF ${n.numero}: ${(await r.json().catch(() => ({}))).error ?? r.status}`);
+    }
+    setEmLote(false);
+    setMsg({ tipo: falhas.length ? "erro" : "ok", texto: `${ok} manifestação(ões) registrada(s).${falhas.length ? ` Falhas: ${falhas.slice(0, 5).join(" · ")}` : ""}` });
+    carregar();
+  }
 
+  const lista = notas ?? [];
+  const varios = (config?.provedores.length ?? 0) > 1;
   return (
     <div>
-      <PageHeader title="Notas recebidas" subtitle="NF-e emitidas contra o CNPJ da empresa, direto da SEFAZ — manifestação, XML e vínculo com a compra"
+      <PageHeader title="Notas recebidas" subtitle="NF-e emitidas contra o CNPJ da empresa — direto da SEFAZ ou importadas do XML"
         actions={<div className="flex gap-2">
           <ImportarXmlFiscal onConcluido={carregar} />
           <Button onClick={sincronizar} disabled={sincronizando || !config?.configurado}>
             {sincronizando ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-1.5" />} Buscar na SEFAZ
           </Button>
         </div>} />
-      <div className="px-8 pb-8 space-y-4">
+      <div className="px-8 pb-8 space-y-3">
         {config && !config.configurado && (
           <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
             <AlertTriangle className="w-4 h-4 text-warning mt-0.5 shrink-0" />
-            <div className="flex-1">
-              <p className="font-medium text-foreground">Consulta automática ainda não ligada</p>
-              <p className="text-muted-foreground">Falta a credencial da Focus NFe e/ou da Nuvem Fiscal (e o certificado digital A1 cadastrado lá). Enquanto isso, dá para importar os XMLs manualmente.</p>
-            </div>
-            <Link href="/fiscal/cadastros/configuracao" className="text-info hover:underline flex items-center gap-1 whitespace-nowrap"><Settings2 className="w-3.5 h-3.5" /> Configuração Fiscal</Link>
+            <div className="flex-1"><p className="font-medium text-foreground">Consulta automática ainda não ligada</p><p className="text-muted-foreground">Falta a credencial do provedor fiscal desta empresa. Enquanto isso, dá para importar os XMLs.</p></div>
+            <Link href="/configuracoes/integracoes/focus-nfe" className="text-info hover:underline flex items-center gap-1 whitespace-nowrap"><Settings2 className="w-3.5 h-3.5" /> Integração</Link>
           </div>
         )}
         {msg && <p className={cn("text-sm rounded-lg px-3 py-2", msg.tipo === "ok" ? "bg-success/10 text-success" : "bg-danger/10 text-danger")}>{msg.texto}</p>}
@@ -119,95 +137,99 @@ export default function NotasRecebidasPage() {
               { k: "todas", m: "PENDENTE", label: "Aguardando manifestação", v: resumo.semManifestacao, cls: resumo.semManifestacao ? "text-warning" : "" },
               { k: "todas", m: "", label: "Canceladas pelo emitente", v: resumo.canceladas, cls: resumo.canceladas ? "text-danger" : "" },
             ].map((c) => (
-              <button key={c.label} onClick={() => { setVinculo(c.k); setManif(c.m); }} className="text-left rounded-lg border border-border bg-card px-4 py-3 hover:bg-muted/40">
+              <button key={c.label} onClick={() => { setVinculo(c.k); setManif(c.m); }} className="text-left rounded-lg border border-border bg-card px-4 py-2.5 hover:bg-muted/40">
                 <p className="text-xs text-muted-foreground">{c.label}</p>
-                <p className={cn("text-2xl font-semibold tabular-nums", c.cls)}>{c.v}</p>
+                <p className={cn("text-xl font-semibold tabular-nums", c.cls)}>{c.v}</p>
               </button>
             ))}
           </div>
         )}
 
         {comparacao && (
-          <div className="rounded-lg border border-info/30 bg-info/5 px-4 py-3 text-sm">
-            <p className="font-medium text-foreground mb-1">Teste Focus NFe × Nuvem Fiscal</p>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-1 text-muted-foreground">
-              <span>Notas trazidas — Focus: <b className="text-foreground">{comparacao.focus}</b> · Nuvem: <b className="text-foreground">{comparacao.nuvem}</b></span>
-              <span>Só um trouxe — Focus: <b className={comparacao.soFocus ? "text-warning" : "text-foreground"}>{comparacao.soFocus}</b> · Nuvem: <b className={comparacao.soNuvem ? "text-warning" : "text-foreground"}>{comparacao.soNuvem}</b></span>
-              <span>Chegou antes — Focus: <b className="text-foreground">{comparacao.focusAntes}</b> · Nuvem: <b className="text-foreground">{comparacao.nuvemAntes}</b></span>
-            </div>
+          <div className="rounded-lg border border-info/30 bg-info/5 px-4 py-2 text-sm text-muted-foreground flex flex-wrap gap-x-6">
+            <span className="font-medium text-foreground">Teste Focus × Nuvem</span>
+            <span>Trouxe — Focus <b className="text-foreground">{comparacao.focus}</b> · Nuvem <b className="text-foreground">{comparacao.nuvem}</b></span>
+            <span>Só um — Focus <b className="text-foreground">{comparacao.soFocus}</b> · Nuvem <b className="text-foreground">{comparacao.soNuvem}</b></span>
+            <span>Chegou antes — Focus <b className="text-foreground">{comparacao.focusAntes}</b> · Nuvem <b className="text-foreground">{comparacao.nuvemAntes}</b></span>
           </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-80">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-            <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Emitente, CNPJ ou chave…" className="pl-8" />
-          </div>
-          <SelectMenu value={vinculo} onChange={setVinculo} className="w-48" options={[{ value: "todas", label: "Todos os vínculos" }, { value: "NOVA", label: "Sem vínculo" }, { value: "VINCULADA", label: "Vinculadas" }, { value: "IGNORADA", label: "Ignoradas" }]} />
-          <SelectMenu value={manif} onChange={setManif} className="w-52" options={[{ value: "", label: "Toda manifestação" }, ...Object.entries(MANIF).map(([value, m]) => ({ value, label: m.label }))]} />
-          <span className="ml-auto text-xs text-muted-foreground">{lista.length} nota(s) · {fmt(totalValor)}</span>
+          <BuscaConteudo campo={campo} onCampo={setCampo} q={busca} onQ={setBusca} placeholderPrincipal="Emitente, CNPJ ou chave…" />
+          <SelectMenu value={vinculo} onChange={setVinculo} className="w-44" options={[{ value: "todas", label: "Todos os vínculos" }, { value: "NOVA", label: "Sem vínculo" }, { value: "VINCULADA", label: "Vinculadas" }, { value: "IGNORADA", label: "Ignoradas" }]} />
+          <SelectMenu value={manif} onChange={setManif} className="w-48" options={[{ value: "", label: "Toda manifestação" }, ...Object.entries(MANIF).map(([value, m]) => ({ value, label: m.label }))]} />
+          <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-36 h-9" />
         </div>
+
+        <PeriodoTotal de={de} ate={ate} onDe={setDe} onAte={setAte} quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} />
+
+        <BarraSelecao tipo="recebida" linhas={lista} selecionados={sel} onSelecionar={setSel} onAtualizar={carregar} nomeArquivo="notas-recebidas"
+          xmlDe={(n) => n.temXml ? { nome: `NFe${n.chave}.xml`, href: `/api/fiscal/entrada/${n.id}/xml` } : null}
+          colunasRelatorio={[
+            { titulo: "Emissão", valor: (n) => dataBr(n.dataEmissao) }, { titulo: "Número", valor: (n) => n.numero }, { titulo: "Série", valor: (n) => n.serie },
+            { titulo: "Emitente", valor: (n) => n.emitenteNome }, { titulo: "CNPJ emitente", valor: (n) => cnpjFmt(n.emitenteCnpj) }, { titulo: "Valor", valor: (n) => n.valorTotal },
+            { titulo: "SEFAZ", valor: (n) => n.situacaoSefaz }, { titulo: "Manifestação", valor: (n) => MANIF[n.manifestacao]?.label ?? n.manifestacao },
+            { titulo: "Pedido", valor: (n) => n.pedido?.numero ?? "" }, { titulo: "Etiquetas", valor: (n) => n.etiquetas.join(", ") }, { titulo: "Chave", valor: (n) => n.chave },
+          ]}
+          extras={
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<button disabled={!sel.size || emLote || !config?.configurado} className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm hover:bg-muted disabled:opacity-40" />}>
+                {emLote ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSignature className="w-4 h-4" />} Manifestar <ChevronDown className="w-3.5 h-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onClick={() => manifestarLote("CIENCIA")}>Ciência da operação ({sel.size})</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => manifestarLote("CONFIRMACAO")}>Confirmar operação ({sel.size})</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-danger" onClick={() => manifestarLote("DESCONHECIMENTO")}>Desconhecer ({sel.size})</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          } />
 
         <div className="border border-border rounded-lg overflow-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted text-xs text-muted-foreground">
               <tr>
-                <th className="text-left px-3 py-2">NF</th><th className="text-left px-3 py-2">Emissão</th><th className="text-left px-3 py-2">Emitente</th>
-                <th className="text-right px-3 py-2">Valor</th><th className="text-left px-3 py-2">SEFAZ</th><th className="text-left px-3 py-2">Manifestação</th>
-                <th className="text-left px-3 py-2">Compra</th>{(config?.provedores.length ?? 0) > 1 && <th className="text-left px-3 py-2">Fonte</th>}<th className="w-10" />
+                <th className="w-8 px-2" />
+                <th className="text-left px-3 py-2">Emissão</th><th className="text-left px-3 py-2">Número</th><th className="text-right px-3 py-2">Valor</th>
+                <th className="text-left px-3 py-2">Emitente</th><th className="text-left px-3 py-2">Status</th><th className="text-left px-3 py-2">Manifestação</th>
+                <th className="text-left px-3 py-2">Compra</th><th className="text-left px-3 py-2">Etiquetas</th>{varios && <th className="text-left px-3 py-2">Fonte</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {notas === null && <tr><td colSpan={9} className="py-12 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
-              {notas !== null && lista.length === 0 && <tr><td colSpan={9} className="py-12 text-center text-muted-foreground">Nenhuma nota{config?.configurado ? "" : " — ligue a consulta ou importe XMLs"}.</td></tr>}
-              {lista.map((n) => {
+              {notas === null && <tr><td colSpan={10} className="py-12 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
+              {notas !== null && lista.length === 0 && <tr><td colSpan={10} className="py-12 text-center text-muted-foreground">Nenhuma nota{config?.configurado ? "" : " — ligue a consulta ou importe XMLs"}.</td></tr>}
+              {lista.map((n, idx) => {
                 const cancelada = n.situacaoSefaz === "CANCELADA";
                 const m = MANIF[n.manifestacao] ?? MANIF.PENDENTE;
                 return (
-                  <tr key={n.id} className={cn("hover:bg-muted/30 cursor-pointer", cancelada && "opacity-60")} onClick={() => setDetalhe(n)}>
-                    <td className="px-3 py-1.5 whitespace-nowrap"><span className="font-medium">{n.numero ?? "—"}</span>{n.serie && <span className="text-xs text-muted-foreground"> / {n.serie}</span>}</td>
+                  <tr key={n.id} className={cn("group relative hover:bg-muted/40 cursor-pointer", sel.has(n.id) && "bg-info/5", cancelada && "opacity-60")} onClick={() => setAberta(idx)}>
+                    <td className="px-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="rounded" checked={sel.has(n.id)} onChange={() => alternar(n.id)} /></td>
                     <td className="px-3 py-1.5 whitespace-nowrap text-muted-foreground">{dataBr(n.dataEmissao)}</td>
-                    <td className="px-3 py-1.5">
-                      <p className="text-foreground truncate max-w-[22rem]" title={n.emitenteNome}>{n.fornecedorNome ?? n.emitenteNome}</p>
-                      <p className="text-xs text-muted-foreground">{cnpjFmt(n.emitenteCnpj)}{!n.fornecedorId && <span className="text-warning"> · fornecedor não cadastrado</span>}</p>
-                    </td>
+                    <td className="px-3 py-1.5 whitespace-nowrap"><span className="font-medium">{n.numero ?? "—"}</span>{n.serie && <span className="text-xs text-muted-foreground"> / {n.serie}</span>}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap">{fmt(n.valorTotal)}</td>
-                    <td className="px-3 py-1.5"><span className={cn("text-xs", cancelada ? "text-danger font-medium" : "text-muted-foreground")}>{cancelada ? "Cancelada" : n.situacaoSefaz ? n.situacaoSefaz.charAt(0) + n.situacaoSefaz.slice(1).toLowerCase() : "—"}</span>{n.origem === "IMPORT_XML" && <span className="text-xs text-muted-foreground"> · XML</span>}</td>
+                    <td className="px-3 py-1.5">
+                      <p className="text-foreground truncate max-w-[20rem]" title={n.emitenteNome}>{n.fornecedorNome ?? n.emitenteNome}</p>
+                      <p className="text-xs text-muted-foreground">{cnpjFmt(n.emitenteCnpj)}{!n.fornecedorId && <span className="text-warning"> · não cadastrado</span>}</p>
+                    </td>
+                    <td className="px-3 py-1.5"><span className={cn("text-[10px] font-semibold rounded px-1.5 py-0.5 uppercase", cancelada ? "bg-danger/15 text-danger" : "bg-success/15 text-success")}>{cancelada ? "Cancelada" : n.situacaoSefaz ? n.situacaoSefaz.toLowerCase() : "autorizada"}</span></td>
                     <td className="px-3 py-1.5"><span className={cn("text-xs rounded px-1.5 py-0.5", m.cls)}>{m.label}</span></td>
                     <td className="px-3 py-1.5 text-xs">
-                      {n.pedido ? <Link href={`/compras/compra/${n.pedido.numero}`} className="text-info hover:underline">{n.pedido.numero}</Link>
+                      {n.pedido ? <Link href={`/compras/compra/${n.pedido.numero}`} onClick={(e) => e.stopPropagation()} className="text-info hover:underline">{n.pedido.numero}</Link>
                         : <span className={n.statusVinculo === "NOVA" && !cancelada ? "text-warning" : "text-muted-foreground"}>{VINC[n.statusVinculo] ?? n.statusVinculo}</span>}
                       {n.entradas.length > 0 && <span className="text-muted-foreground"> · {n.entradas.map((e) => e.numero).join(", ")}</span>}
                     </td>
-                    {(config?.provedores.length ?? 0) > 1 && (
-                      <td className="px-3 py-1.5 text-xs whitespace-nowrap">
-                        {n.origem === "IMPORT_XML" ? <span className="text-muted-foreground">XML manual</span> : <div className="flex gap-1">
-                          {(["FOCUS_NFE", "NUVEM_FISCAL"] as const).map((p) => {
-                            const em = p === "FOCUS_NFE" ? n.encontradoFocusEm : n.encontradoNuvemEm;
-                            return <span key={p} title={em ? `${NOME_PROV[p]} trouxe em ${dataHora(em)}${n.xmlProvedor === p ? " · XML baixado daqui" : ""}` : `${NOME_PROV[p]} ainda não trouxe`}
-                              className={cn("rounded px-1.5 py-0.5", em ? "bg-success/15 text-success" : "bg-muted text-muted-foreground line-through")}>{NOME_PROV[p]}</span>;
-                          })}
-                        </div>}
-                      </td>
-                    )}
-                    <td className="px-1" onClick={(e) => e.stopPropagation()}>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger render={<button className="p-1 rounded hover:bg-muted text-muted-foreground" aria-label="Ações"><MoreHorizontal className="w-4 h-4" /></button>} />
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem disabled={!n.temXml} onClick={() => window.open(`/api/fiscal/entrada/${n.id}/xml`, "_blank")}><Download className="w-3.5 h-3.5 mr-2" /> Baixar XML</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => navigator.clipboard?.writeText(n.chave)}>Copiar chave de acesso</DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem disabled={!config?.configurado} onClick={() => setManifAlvo({ nota: n, evento: "CONFIRMACAO" })}>Confirmar operação</DropdownMenuItem>
-                          <DropdownMenuItem disabled={!config?.configurado} onClick={() => setManifAlvo({ nota: n, evento: "NAO_REALIZADA" })}>Operação não realizada…</DropdownMenuItem>
-                          <DropdownMenuItem disabled={!config?.configurado} className="text-danger" onClick={() => setManifAlvo({ nota: n, evento: "DESCONHECIMENTO" })}>Desconhecer a nota…</DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => setVincAlvo(n)}>{n.pedido ? "Trocar pedido vinculado…" : "Vincular a um pedido…"}</DropdownMenuItem>
-                          {n.pedido && <DropdownMenuItem onClick={() => patch(n, { pedidoCompraId: null })}>Desfazer vínculo</DropdownMenuItem>}
-                          {n.statusVinculo === "IGNORADA"
-                            ? <DropdownMenuItem onClick={() => patch(n, { statusVinculo: "NOVA" })}>Voltar para pendentes</DropdownMenuItem>
-                            : !n.pedido && <DropdownMenuItem onClick={() => patch(n, { statusVinculo: "IGNORADA" })}>Ignorar (não é compra)</DropdownMenuItem>}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                    <td className="px-3 py-1.5 text-xs"><EtiquetasChips etiquetas={n.etiquetas} /></td>
+                    {varios && <td className="px-3 py-1.5 text-xs whitespace-nowrap">{n.origem === "IMPORT_XML" ? "XML" : [n.encontradoFocusEm && "Focus", n.encontradoNuvemEm && "Nuvem"].filter(Boolean).join(" · ")}</td>}
+                    <td className="p-0 w-0">
+                      <AcoesLinha>
+                        <AcaoLinhaBtn onClick={() => setAberta(idx)}><Eye className="w-3.5 h-3.5" /> Visualizar</AcaoLinhaBtn>
+                        {n.temXml && <AcaoLinhaBtn onClick={() => window.open(`/api/fiscal/entrada/${n.id}/xml`, "_blank")}><Download className="w-3.5 h-3.5" /> XML</AcaoLinhaBtn>}
+                        {config?.configurado && !cancelada && <AcaoLinhaBtn onClick={() => setManifAlvo({ nota: n, evento: "CONFIRMACAO" })}><FileSignature className="w-3.5 h-3.5" /> Confirmar</AcaoLinhaBtn>}
+                        <AcaoLinhaBtn onClick={() => setVincAlvo(n)}><Link2 className="w-3.5 h-3.5" /> {n.pedido ? "Trocar pedido" : "Vincular pedido"}</AcaoLinhaBtn>
+                        {n.statusVinculo === "IGNORADA"
+                          ? <AcaoLinhaBtn onClick={() => patch(n, { statusVinculo: "NOVA" })}>Voltar p/ pendentes</AcaoLinhaBtn>
+                          : !n.pedido && <AcaoLinhaBtn onClick={() => patch(n, { statusVinculo: "IGNORADA" })}>Ignorar</AcaoLinhaBtn>}
+                      </AcoesLinha>
                     </td>
                   </tr>
                 );
@@ -215,11 +237,25 @@ export default function NotasRecebidasPage() {
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted-foreground">A SEFAZ é consultada a cada hora (e quando você clica em “Buscar na SEFAZ”). Notas novas recebem “Ciência” automática para liberar o XML completo. A SEFAZ só entrega as notas dos últimos ~3 meses; as mais antigas entram por “Importar XMLs” (do contador, do portal ou dos fornecedores).</p>
+        <p className="text-xs text-muted-foreground">A SEFAZ é consultada a cada hora (e quando você clica em “Buscar na SEFAZ”). Notas novas recebem “Ciência” automática para liberar o XML completo. A SEFAZ só entrega as notas dos últimos ~3 meses; as mais antigas entram por “Importar XMLs”.</p>
       </div>
 
+      <DocumentoViewer tipo="recebida" ids={lista.map((n) => n.id)} indice={aberta} onIndice={setAberta} onFechar={() => setAberta(null)} onAlterado={carregar}
+        acoesExtras={(d) => {
+          const n = lista.find((x) => x.id === d.id);
+          if (!n || !config?.configurado) return null;
+          return (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}><FileSignature className="w-4 h-4 mr-1" /> Manifestar <ChevronDown className="w-3.5 h-3.5 ml-1" /></DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem onClick={() => setManifAlvo({ nota: n, evento: "CONFIRMACAO" })}>Confirmar operação</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setManifAlvo({ nota: n, evento: "NAO_REALIZADA" })}>Operação não realizada…</DropdownMenuItem>
+                <DropdownMenuItem className="text-danger" onClick={() => setManifAlvo({ nota: n, evento: "DESCONHECIMENTO" })}>Desconhecer a nota…</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          );
+        }} />
       <ManifestarDialog alvo={manifAlvo} onFechar={() => setManifAlvo(null)} onFeito={(t) => { setManifAlvo(null); setMsg({ tipo: "ok", texto: t }); carregar(); }} />
-      <DetalheRecebidaDialog nota={detalhe} onFechar={() => setDetalhe(null)} />
       <VincularDialog nota={vincAlvo} onFechar={() => setVincAlvo(null)} onFeito={() => { setVincAlvo(null); carregar(); }} />
     </div>
   );
@@ -309,57 +345,3 @@ function VincularDialog({ nota, onFechar, onFeito }: { nota: Nota | null; onFech
   );
 }
 
-type DetalheXml = {
-  natOp: string; numero: string; serie: string; emissao: string | null; infCpl: string | null;
-  itens: { nItem: number; cProd: string; xProd: string; ncm: string | null; cfop: string | null; uCom: string; qCom: number; vUnCom: number; vProd: number; vDesc: number; vICMS: number; vIPI: number }[];
-  totais: { vProd: number; vFrete: number; vDesc: number; vIPI: number; vICMS: number; vNF: number };
-  duplicatas: { numero: string | null; vencimento: string | null; valor: number }[];
-  pagamentos: { meio: string; valor: number }[];
-};
-
-function DetalheRecebidaDialog({ nota, onFechar }: { nota: Nota | null; onFechar: () => void }) {
-  const [d, setD] = useState<DetalheXml | null>(null);
-  const [aviso, setAviso] = useState("");
-  const [carregando, setCarregando] = useState(false);
-  useEffect(() => {
-    if (!nota) return;
-    setD(null); setAviso(""); setCarregando(true);
-    fetch(`/api/fiscal/entrada/${nota.id}`).then((r) => r.json()).then((j) => { setD(j.data ?? null); setAviso(j.aviso ?? j.error ?? ""); }).finally(() => setCarregando(false));
-  }, [nota]);
-  return (
-    <Dialog open={!!nota} onOpenChange={(v) => !v && onFechar()}>
-      <DialogContent className="sm:max-w-[min(96vw,1000px)] max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>NF {nota?.numero}{nota?.serie ? ` / ${nota.serie}` : ""} — {nota?.fornecedorNome ?? nota?.emitenteNome}</DialogTitle></DialogHeader>
-        <p className="text-xs text-muted-foreground">{nota && `${cnpjFmt(nota.emitenteCnpj)} · emitida em ${dataBr(nota.dataEmissao)} · ${fmt(nota.valorTotal)}`}{d?.natOp ? ` · ${d.natOp}` : ""}</p>
-        <p className="text-[11px] font-mono text-muted-foreground break-all">{nota?.chave}</p>
-        {carregando && <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>}
-        {aviso && <p className="text-sm text-muted-foreground">{aviso}</p>}
-        {d && (
-          <div className="space-y-3 text-sm">
-            <div className="border border-border rounded-lg overflow-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-muted text-muted-foreground"><tr><th className="text-left px-2 py-1.5">#</th><th className="text-left px-2 py-1.5">Produto</th><th className="text-left px-2 py-1.5">NCM</th><th className="text-left px-2 py-1.5">CFOP</th><th className="text-right px-2 py-1.5">Qtd</th><th className="text-right px-2 py-1.5">Unit.</th><th className="text-right px-2 py-1.5">Total</th><th className="text-right px-2 py-1.5">ICMS</th><th className="text-right px-2 py-1.5">IPI</th></tr></thead>
-                <tbody className="divide-y divide-border">
-                  {d.itens.map((i) => (
-                    <tr key={i.nItem}><td className="px-2 py-1">{i.nItem}</td><td className="px-2 py-1"><span className="text-muted-foreground">{i.cProd}</span> {i.xProd}</td><td className="px-2 py-1 font-mono">{i.ncm ?? "—"}</td><td className="px-2 py-1 font-mono">{i.cfop ?? "—"}</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{i.qCom.toLocaleString("pt-BR")} {i.uCom}</td><td className="px-2 py-1 text-right tabular-nums">{fmt(i.vUnCom)}</td><td className="px-2 py-1 text-right tabular-nums">{fmt(i.vProd)}</td><td className="px-2 py-1 text-right tabular-nums">{i.vICMS ? fmt(i.vICMS) : "—"}</td><td className="px-2 py-1 text-right tabular-nums">{i.vIPI ? fmt(i.vIPI) : "—"}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap justify-end gap-x-5 text-xs text-muted-foreground">
-              <span>Produtos {fmt(d.totais.vProd)}</span>{d.totais.vFrete > 0 && <span>Frete {fmt(d.totais.vFrete)}</span>}{d.totais.vDesc > 0 && <span>Desconto {fmt(d.totais.vDesc)}</span>}<span>ICMS {fmt(d.totais.vICMS)}</span><span>IPI {fmt(d.totais.vIPI)}</span><span className="text-foreground font-semibold text-sm">Total {fmt(d.totais.vNF)}</span>
-            </div>
-            {(d.duplicatas.length > 0 || d.pagamentos.length > 0) && (
-              <p className="text-xs text-muted-foreground">
-                {d.pagamentos.length > 0 && <>Pagamento: {d.pagamentos.map((p) => `${p.meio} ${fmt(p.valor)}`).join(", ")}. </>}
-                {d.duplicatas.length > 0 && <>Duplicatas: {d.duplicatas.map((x) => `${x.numero ?? "—"} ${x.vencimento ? dataBr(`${x.vencimento}T12:00:00`) : ""} ${fmt(x.valor)}`).join(" · ")}</>}
-              </p>
-            )}
-            {d.infCpl && <p className="text-xs text-muted-foreground whitespace-pre-wrap">{d.infCpl}</p>}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FileUp, Loader2 } from "lucide-react";
 
-type Res = { nome: string; tipo: "EMITIDA" | "RECEBIDA" | "CANCELAMENTO" | "IGNORADA"; numero: string | null; novo: boolean; mensagem?: string };
+type Res = { nome: string; tipo: "EMITIDA" | "RECEBIDA" | "CTE" | "CANCELAMENTO" | "IGNORADA"; numero: string | null; novo: boolean; mensagem?: string };
 const LOTE_BYTES = 2_500_000;
 
 export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: { onConcluido: () => void; variant?: "outline" | "default" }) {
@@ -55,10 +55,11 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
       <Dialog open={!!res} onOpenChange={(v) => !v && setRes(null)}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader><DialogTitle>Importação de XMLs — {res?.length ?? 0} arquivo(s)</DialogTitle></DialogHeader>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
             {[
               { l: "Emitidas", v: cont("EMITIDA"), d: `${cont("EMITIDA", true)} novas` },
               { l: "Recebidas", v: cont("RECEBIDA"), d: `${cont("RECEBIDA", true)} novas` },
+              { l: "CT-e", v: cont("CTE"), d: `${cont("CTE", true)} novos` },
               { l: "Cancelamentos", v: cont("CANCELAMENTO"), d: "aplicados" },
               { l: "Ignorados", v: ignoradas.length, d: "ver abaixo" },
             ].map((c) => (

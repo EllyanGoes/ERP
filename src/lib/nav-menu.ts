@@ -346,6 +346,7 @@ export const mainModules: Module[] = [
         items: [
           { href: "/fiscal/notas", label: "Notas Emitidas", icon: Send },
           { href: "/fiscal/entrada", label: "Notas Recebidas", icon: Inbox },
+          { href: "/fiscal/cte", label: "CT-e", icon: Truck },
         ],
       },
       {

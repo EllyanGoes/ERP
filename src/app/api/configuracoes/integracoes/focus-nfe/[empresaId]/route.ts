@@ -145,6 +145,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ emp
     if (b.certificadoBase64) { body.arquivo_certificado_base64 = String(b.certificadoBase64); body.senha_certificado = String(b.senhaCertificado ?? ""); }
     const habilita = (b.habilita ?? {}) as Record<string, boolean>;
     for (const k of RECURSOS) if (typeof habilita[k] === "boolean") body[k] = habilita[k];
+    // Sem a data de início a Focus não começa a buscar os documentos recebidos
+    // (foi o que travou as NF-e da Tramontin). Só preenche se ainda estiver vazia
+    // — a Focus não deixa alterar depois. 01/01/2025: a SEFAZ entrega ~3 meses.
+    if (habilita.habilita_manifestacao && !existente?.data_inicio_recebimento_nfe) body.data_inicio_recebimento_nfe = "2025-01-01";
+    if (habilita.habilita_manifestacao_cte && !existente?.data_inicio_recebimento_cte) body.data_inicio_recebimento_cte = "2025-01-01";
     // Série e próximo número (continuar a numeração de quem emitia antes).
     for (const amb of ["producao", "homologacao"] as const) {
       const s = b[`serie_${amb}`], n = b[`proximo_numero_${amb}`];
