@@ -23,7 +23,7 @@ import {
   ChevronDown as ChevronDownIcon, CalendarDays, Download, Check,
   ShoppingCart, AlertTriangle, Trash2, Shuffle, Truck,
   ArrowUp, ArrowDown, ArrowUpDown, CircleDot, FileX,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, MoreHorizontal, Plus,
 } from "lucide-react";
 import EmpresaTag from "@/components/shared/EmpresaTag";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
@@ -387,7 +387,24 @@ function StatusFilterChip({
   );
 }
 
-// ── Kanban card ───────────────────────────────────────────────────────────────
+// ── Kanban (mesmo padrão do Fluxo de Compras) ─────────────────────────────────
+// Cor da etiqueta de cada coluna (hex: o fundo usa a mesma cor com alfa 1f).
+const KANBAN_COR: Record<string, string> = { ORCAMENTO: "#9ca3af", CONFIRMADO: "#3b82f6", EM_AGENDAMENTO: "#8b5cf6", CONCLUIDO: "#22c55e" };
+const KANBAN_DONO: Record<string, string> = { ORCAMENTO: "Vendedor (fechar com o cliente)", CONFIRMADO: "Logística (agendar a entrega)", EM_AGENDAMENTO: "Expedição (entregar)", CONCLUIDO: "" };
+const DIAS_ALERTA_PEDIDO = 7;
+const diasDesdePedido = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+const hojeIso = () => new Date().toISOString().slice(0, 10);
+const pedidoAtrasado = (p: PedidoRow) => !!p.dataEntrega && p.status !== "CONCLUIDO" && p.dataEntrega.slice(0, 10) < hojeIso();
+const medianaPedido = (d: number[]) => { if (!d.length) return 0; const o = [...d].sort((x, y) => x - y); const m = Math.floor(o.length / 2); return o.length % 2 ? o[m] : Math.round((o[m - 1] + o[m]) / 2); };
+// Situação usada no filtro da coluna (entrega × financeiro).
+const SITUACAO_PEDIDO: Record<string, { label: string; cor: string }> = {
+  ATRASADO: { label: "Entrega atrasada", cor: "bg-red-500" },
+  PENDENTE: { label: "Entrega pendente", cor: "bg-gray-400" },
+  PARCIAL: { label: "Entrega parcial", cor: "bg-amber-500" },
+  ENTREGUE: { label: "Entregue", cor: "bg-emerald-500" },
+};
+const situacaoPedido = (p: PedidoRow) => pedidoAtrasado(p) ? "ATRASADO" : (p.statusEntrega ?? "PENDENTE");
+
 function KanbanCard({
   p, onClick, onDragStart, onDragEnd, isDragging,
 }: {
@@ -397,48 +414,57 @@ function KanbanCard({
   onDragEnd: () => void;
   isDragging: boolean;
 }) {
+  const concluido = p.status === "CONCLUIDO";
+  const dias = diasDesdePedido(p.dataEmissao);
+  const atrasado = pedidoAtrasado(p);
+  const tempo = `Emitido há ${dias} d${p.dataEntrega ? ` · Entrega ${formatDate(p.dataEntrega)}` : ""}`;
+  const aOrdem = !!p.estoqueOrigemEmpresaId;
+  const entregaOrdem = !aOrdem && !!p.pedidoVendaOrigemId;
+  const parcial = p.statusEntrega === "PARCIAL";
   return (
     <div
+      role="button"
+      tabIndex={0}
       draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onClick}
+      onKeyDown={(e) => { if (e.key === "Enter") onClick(); }}
       className={cn(
-        "bg-card border border-border rounded-lg p-3 shadow-sm transition-all cursor-grab active:cursor-grabbing group",
-        isDragging
-          ? "opacity-40 scale-95 shadow-none"
-          : "hover:shadow-md hover:border-blue-300"
+        "bg-card rounded-lg border border-border px-3 py-2.5 shadow-sm cursor-pointer transition-colors hover:border-blue-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isDragging && "opacity-40",
       )}
     >
-      <div className="flex items-start justify-between gap-2 mb-2">
-        <span className="font-mono text-xs font-semibold text-foreground">{p.numero}</span> <EmpresaTag empresaId={p.empresaId} />
-        <StatusBadge status={p.status} />
+      {(aOrdem || entregaOrdem || parcial || (p.statusFinanceiro && p.statusFinanceiro !== "NAO_FATURADO")) && (
+        <div className="flex flex-wrap gap-1 mb-1.5">
+          {aOrdem && <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-px text-[10px] font-semibold bg-violet-500/15 text-violet-600 dark:text-violet-300"><Shuffle className="w-2.5 h-2.5" /> À ordem</span>}
+          {entregaOrdem && <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-px text-[10px] font-semibold bg-violet-500/15 text-violet-600 dark:text-violet-300"><Truck className="w-2.5 h-2.5" /> Entrega à ordem</span>}
+          {parcial && <span className="rounded px-1.5 py-px text-[10px] font-semibold bg-warning/15 text-warning">Entrega parcial</span>}
+          {p.statusFinanceiro === "A_RECEBER" && <span className="rounded px-1.5 py-px text-[10px] font-medium bg-info/15 text-info">A receber</span>}
+          {p.statusFinanceiro === "PARCIAL" && <span className="rounded px-1.5 py-px text-[10px] font-medium bg-warning/15 text-warning">Recebido parcial</span>}
+          {p.statusFinanceiro === "RECEBIDO" && <span className="rounded px-1.5 py-px text-[10px] font-medium bg-success/15 text-success">Recebido</span>}
+        </div>
+      )}
+      <div className="flex items-start gap-1.5">
+        {concluido && <Check className="w-4 h-4 mt-0.5 shrink-0 text-success" />}
+        <p className={cn("text-sm leading-snug flex-1 line-clamp-2", concluido ? "text-muted-foreground" : "text-foreground")} title={p.cliente.razaoSocial}>
+          {p.cliente.nomeFantasia || p.cliente.razaoSocial}
+        </p>
       </div>
-      <p className="text-xs text-foreground font-medium mb-1 leading-snug line-clamp-2">
-        {p.cliente.nomeFantasia || p.cliente.razaoSocial}
-      </p>
-      {p.estoqueOrigemEmpresaId && (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-violet-100 dark:bg-violet-500/25 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 mb-1">
-          <Shuffle className="w-2.5 h-2.5" /> À ordem
-        </span>
-      )}
-      {!p.estoqueOrigemEmpresaId && p.pedidoVendaOrigemId && (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-violet-100 dark:bg-violet-500/25 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 mb-1">
-          <Truck className="w-2.5 h-2.5" /> Entrega à ordem
-        </span>
-      )}
-      {p.condicaoPagamento && (
-        <p className="text-xs text-muted-foreground mb-1">{p.condicaoPagamento}</p>
-      )}
-      <StatusDimBadges entrega={p.statusEntrega} financeiro={p.statusFinanceiro} className="mb-1" />
-      <div className="flex items-center justify-between mt-2 pt-2 border-t border-border">
-        <span className="text-xs font-semibold text-foreground">{formatBRL(decimalToNumber(p.valorTotal))}</span>
-        {p.dataEntrega && (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <CalendarDays className="w-3 h-3" />
-            {formatDate(p.dataEntrega)}
-          </span>
+      {p.condicaoPagamento && <p className="mt-0.5 text-xs text-muted-foreground truncate" title={p.condicaoPagamento}>{p.condicaoPagamento}</p>}
+      <div className="flex items-center gap-2 mt-2 text-[11px] text-muted-foreground">
+        <span className="font-mono">{p.numero}</span>
+        <EmpresaTag empresaId={p.empresaId} />
+        {concluido ? (
+          p.dataEntrega && <span title={tempo}>{formatDate(p.dataEntrega)}</span>
+        ) : atrasado ? (
+          <span className="flex items-center gap-0.5 font-semibold text-danger" title={tempo}><CalendarDays className="w-3 h-3" />{formatDate(p.dataEntrega!)}</span>
+        ) : p.dataEntrega ? (
+          <span className="flex items-center gap-0.5" title={tempo}><CalendarDays className="w-3 h-3" />{formatDate(p.dataEntrega)}</span>
+        ) : (
+          <span className={cn(dias >= DIAS_ALERTA_PEDIDO && "text-warning")} title={tempo}>{dias === 0 ? "hoje" : `${dias} d`}</span>
         )}
+        <span className="ml-auto font-semibold text-foreground">{formatBRL(decimalToNumber(p.valorTotal))}</span>
       </div>
     </div>
   );
@@ -479,6 +505,8 @@ export default function PedidosVendaPage() {
   const [draggingId, setDraggingId]     = useState<string | null>(null);
   const [dragOverCol, setDragOverCol]   = useState<string | null>(null);
   const [blockModal, setBlockModal]     = useState<{ msg: string; pendentes: ItemPendente[] } | null>(null);
+  const [menuColuna, setMenuColuna]     = useState<string | null>(null);
+  const [filtroSituacao, setFiltroSituacao] = usePersistedState<Record<string, string | undefined>>("comercial:pedidos-venda:kanban-situacao", {});
 
   // Column order + visibility
   const [colOrder, setColOrder]          = useColumnOrder("pedidos-venda", COLS.map((c) => c.id));
@@ -1110,55 +1138,93 @@ export default function PedidosVendaPage() {
           </div>
         </div>
       ) : (
-        // ── Kanban view ────────────────────────────────────────────────────
-        <div className="px-8 pb-8 flex-1 overflow-x-auto">
-          <div className="flex gap-4 min-w-max">
+        // ── Kanban view (padrão do Fluxo de Compras: listas de 272px, 12px entre elas) ──
+        <div className="px-8 pb-4">
+          <div className="flex items-start gap-3 overflow-x-auto pb-1 h-[calc(100vh-190px)] min-h-[420px]">
             {kanbanGroups.map((col) => {
               const isOver = dragOverCol === col.key;
               const draggingPedido = draggingId ? pedidos.find((p) => p.id === draggingId) : null;
-              const canDrop = draggingPedido && draggingPedido.status !== col.key;
+              const canDrop = !!draggingPedido && draggingPedido.status !== col.key;
+              const porSit = new Map<string, number>();
+              for (const p of col.items) { const k = situacaoPedido(p); porSit.set(k, (porSit.get(k) ?? 0) + 1); }
+              const sitAtiva = filtroSituacao[col.key] && porSit.has(filtroSituacao[col.key]!) ? filtroSituacao[col.key]! : null;
+              const cartoes = sitAtiva ? col.items.filter((p) => situacaoPedido(p) === sitAtiva) : col.items;
+              const ehConcluido = col.key === "CONCLUIDO";
+              const atrasados = cartoes.filter(pedidoAtrasado).length;
+              const valor = cartoes.reduce((s2, p) => s2 + decimalToNumber(p.valorTotal), 0);
+              const idades = cartoes.map((p) => diasDesdePedido(p.dataEmissao));
+              const cor = KANBAN_COR[col.key] ?? "#9ca3af";
               return (
-                <div key={col.key} className="w-72 flex-shrink-0">
-                  <div className={cn(
-                    "flex items-center justify-between px-3 py-2.5 rounded-t-xl border border-b-0",
-                    col.bg, col.border
-                  )}>
-                    <div className="flex items-center gap-2">
-                      <span className={cn("text-xs font-semibold uppercase tracking-wide", col.color)}>
-                        {col.label}
+                <div
+                  key={col.key}
+                  onDragOver={(e) => handleDragOver(e, col.key)}
+                  onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOverCol(null); }}
+                  onDrop={(e) => handleDrop(e, col.key)}
+                  className={cn(
+                    "flex-1 min-w-[272px] max-w-[380px] bg-muted/60 rounded-xl border flex flex-col max-h-full transition-colors",
+                    isOver && canDrop ? "border-primary ring-1 ring-primary" : "border-border",
+                  )}
+                >
+                  <div className="relative flex items-center gap-2 px-3 py-2.5 shrink-0">
+                    <span className="font-semibold text-sm truncate rounded-md px-1.5 py-0.5 -my-0.5" style={{ backgroundColor: `${cor}1f`, color: cor }}>{col.label}</span>
+                    {ehConcluido && <Check className="w-3.5 h-3.5 text-success" />}
+                    <span className="text-xs text-muted-foreground">{cartoes.length}</span>
+                    {atrasados > 0 && (
+                      <span className="flex items-center gap-1 text-[11px] text-danger whitespace-nowrap" title={`${atrasados} com entrega vencida`}>
+                        <span className="w-1.5 h-1.5 rounded-full bg-danger" />{atrasados}
                       </span>
-                      <span className={cn("text-xs font-medium px-1.5 py-0.5 rounded-full border", col.bg, col.color, col.border)}>
-                        {col.items.length}
-                      </span>
-                    </div>
-                    {col.items.length > 0 && (
-                      <span className="text-xs text-muted-foreground">
-                        {formatBRL(col.items.reduce((s, p) => s + decimalToNumber(p.valorTotal), 0))}
-                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMenuColuna(menuColuna === col.key ? null : col.key)}
+                      className={cn("ml-auto p-1 rounded-md hover:text-foreground hover:bg-muted", sitAtiva ? "text-primary" : "text-muted-foreground")}
+                      title="Resumo e filtro da coluna"
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
+                    {menuColuna === col.key && (
+                      <>
+                        <div className="fixed inset-0 z-40" onMouseDown={() => setMenuColuna(null)} />
+                        <div className="absolute right-2 top-full mt-1 z-50 w-64 bg-card border border-border rounded-xl shadow-xl text-sm overflow-hidden">
+                          <div className="px-3 pt-2.5 pb-2 space-y-0.5 text-xs text-muted-foreground border-b border-border/60">
+                            {KANBAN_DONO[col.key] && <p>Próxima ação: <span className="text-foreground">{KANBAN_DONO[col.key]}</span></p>}
+                            {valor > 0 && <p>Valor: <span className="text-foreground font-medium">{formatBRL(valor)}</span></p>}
+                            {!ehConcluido && cartoes.length > 0 && <p>Mediana desde a emissão: <span className="text-foreground">{medianaPedido(idades)} d</span></p>}
+                            {!ehConcluido && idades.filter((d) => d > 30).length > 0 && <p className="text-warning font-semibold">{idades.filter((d) => d > 30).length} há mais de 30 dias</p>}
+                          </div>
+                          {porSit.size > 0 && (
+                            <>
+                              <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-muted-foreground">Filtrar por situação</div>
+                              <div className="pb-1.5">
+                                <button type="button" onClick={() => { setFiltroSituacao((f) => ({ ...f, [col.key]: undefined })); setMenuColuna(null); }}
+                                  className={cn("w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-muted", !sitAtiva && "font-semibold")}>
+                                  <span className="w-2 h-2 shrink-0" /><span className="flex-1 truncate">Todos</span>
+                                  <span className="text-xs text-muted-foreground">{col.items.length}</span>{!sitAtiva && <Check className="w-3.5 h-3.5 text-primary" />}
+                                </button>
+                                {Array.from(porSit.entries()).map(([sit, qtd]) => {
+                                  const ativo = sitAtiva === sit;
+                                  return (
+                                    <button key={sit} type="button" onClick={() => { setFiltroSituacao((f) => ({ ...f, [col.key]: ativo ? undefined : sit })); setMenuColuna(null); }}
+                                      className={cn("w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-muted", ativo && "font-semibold")}>
+                                      <span className={cn("w-2 h-2 rounded-full shrink-0", SITUACAO_PEDIDO[sit]?.cor ?? "bg-gray-400")} />
+                                      <span className="flex-1 truncate">{SITUACAO_PEDIDO[sit]?.label ?? sit}</span>
+                                      <span className="text-xs text-muted-foreground">{qtd}</span>{ativo && <Check className="w-3.5 h-3.5 text-primary" />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </>
                     )}
                   </div>
-                  <div
-                    onDragOver={(e) => handleDragOver(e, col.key)}
-                    onDragLeave={() => setDragOverCol(null)}
-                    onDrop={(e) => handleDrop(e, col.key)}
-                    className={cn(
-                      "rounded-b-xl border min-h-[120px] p-2 space-y-2 transition-colors",
-                      col.border,
-                      isOver && canDrop
-                        ? "bg-info/10 border-blue-300 border-dashed"
-                        : "bg-muted/60"
-                    )}
-                  >
-                    {col.items.length === 0 && !isOver ? (
-                      <div className="flex items-center justify-center py-8 text-xs text-muted-foreground/60">
-                        {draggingId ? "Soltar aqui" : "Vazio"}
-                      </div>
-                    ) : isOver && canDrop && col.items.length === 0 ? (
-                      <div className="flex items-center justify-center py-8 text-xs text-blue-400 font-medium">
-                        Soltar aqui
-                      </div>
+
+                  <div className="px-2 pb-2 space-y-2 overflow-y-auto flex-1 min-h-[6px]">
+                    {cartoes.length === 0 && (filters.search || sitAtiva) ? (
+                      <p className="text-xs text-muted-foreground/70 text-center py-4 px-3">Nada encontrado com os filtros atuais</p>
                     ) : (
-                      col.items.map((p) => (
+                      cartoes.map((p) => (
                         <KanbanCard
                           key={p.id}
                           p={p}
@@ -1169,12 +1235,16 @@ export default function PedidosVendaPage() {
                         />
                       ))
                     )}
-                    {isOver && canDrop && col.items.length > 0 && (
-                      <div className="flex items-center justify-center py-3 text-xs text-blue-400 font-medium border-2 border-dashed border-blue-300 rounded-lg">
-                        Soltar aqui
-                      </div>
-                    )}
                   </div>
+
+                  {col.key === "ORCAMENTO" && (
+                    <div className="px-2 pb-2 shrink-0">
+                      <button type="button" onClick={() => router.push("/pedidos-venda/novo")}
+                        className="w-full flex items-center gap-1.5 px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
+                        <Plus className="w-4 h-4" /> Adicionar um cartão
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
