@@ -49,6 +49,8 @@ function InfoCache({ meta, onAtualizar, atualizando }: { meta: MetaCache | null;
   );
 }
 const fmt = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Saldo com D (devedor) / C (credor) no lugar do sinal: 1.234,56 C. */
+const fmtDC = (v: number | null | undefined) => v == null ? "—" : Math.abs(v) < 0.005 ? "0,00" : `${fmt(Math.abs(v))} ${v < 0 ? "C" : "D"}`;
 
 export default function IntegracaoDexionPage() {
   const { user } = useSession();
@@ -373,16 +375,16 @@ function AbaBalancete({ empresaId, exercicio, ate, onErro }: { empresaId: string
                 <tr key={c.conta} onClick={() => setRazao(c)} title="Abrir o razão da conta" className={cn("cursor-pointer hover:bg-info/5", c.sintetica && c.nivel <= 2 && "bg-muted/40 font-semibold")}>
                   <td className="px-3 py-1.5 font-mono text-xs text-info whitespace-nowrap">{c.conta}</td>
                   <td className="px-3 py-1.5 text-foreground" style={{ paddingLeft: 12 + (c.nivel - 1) * 12 }}>{c.descricao}</td>
-                  <td className="px-3 py-1.5 text-right">{fmt(c.saldoInicial)}</td>
+                  <td className={cn("px-3 py-1.5 text-right", c.saldoInicial < 0 && "text-info")}>{fmtDC(c.saldoInicial)}</td>
                   <td className="px-3 py-1.5 text-right">{fmt(c.debitos)}</td>
                   <td className="px-3 py-1.5 text-right">{fmt(c.creditos)}</td>
-                  <td className={cn("px-3 py-1.5 text-right", c.saldoFinal < 0 && "text-info")}>{fmt(c.saldoFinal)}</td>
+                  <td className={cn("px-3 py-1.5 text-right", c.saldoFinal < 0 && "text-info")}>{fmtDC(c.saldoFinal)}</td>
                 </tr>
               ))}
               {visiveis.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">Nada encontrado.</td></tr>}
             </tbody>
           </table>
-          <p className="px-3 py-2 text-[11px] text-muted-foreground border-t border-border">Convenção do Dexion: saldo devedor positivo, credor negativo (em azul). {visiveis.length} contas. Clique na conta para abrir o razão.</p>
+          <p className="px-3 py-2 text-[11px] text-muted-foreground border-t border-border">Saldos com D (devedor) e C (credor, em azul). {visiveis.length} contas. Clique na conta para abrir o razão.</p>
         </div>
       )}
       <RazaoDexionDialog empresaId={empresaId} exercicio={exercicio} ate={ate} conta={razao} onFechar={() => setRazao(null)} />
@@ -471,7 +473,7 @@ function AbaComparativo({ empresaId, exercicio, ate, onErro }: { empresaId: stri
                 <tr key={l.conta} className={cn(l.sintetica && l.nivel <= 2 && "bg-muted/40 font-semibold")}>
                   <td className="px-3 py-1.5 font-mono text-xs whitespace-nowrap"><button type="button" onClick={() => setRazao({ conta: l.conta, descricao: l.descricao })} className="text-info hover:underline" title="Abrir o razão da conta no Dexion">{l.conta}</button></td>
                   <td className="px-3 py-1.5 text-foreground" style={{ paddingLeft: 12 + (l.nivel - 1) * 12 }}>{l.descricao}</td>
-                  <td className={cn("px-3 py-1.5 text-right", l.saldoFinal < 0 && "text-info")}>{fmt(l.saldoFinal)}</td>
+                  <td className={cn("px-3 py-1.5 text-right", l.saldoFinal < 0 && "text-info")}>{fmtDC(l.saldoFinal)}</td>
                   <td className="px-3 py-1.5 font-normal">
                     <ComboboxWithCreate
                       options={opcoesErp}
@@ -484,7 +486,7 @@ function AbaComparativo({ empresaId, exercicio, ate, onErro }: { empresaId: stri
                       menuMinWidth={420}
                     />
                   </td>
-                  <td className={cn("px-3 py-1.5 text-right", (l.saldoErp ?? 0) < 0 && "text-info")}>{fmt(l.saldoErp)}</td>
+                  <td className={cn("px-3 py-1.5 text-right", (l.saldoErp ?? 0) < 0 && "text-info")}>{fmtDC(l.saldoErp)}</td>
                   <td className={cn("px-3 py-1.5 text-right font-medium", l.diferenca == null ? "text-muted-foreground" : Math.abs(l.diferenca) < 0.01 ? "text-success" : "text-danger")}>{l.diferenca == null ? "—" : Math.abs(l.diferenca) < 0.01 ? "OK" : fmt(l.diferenca)}</td>
                 </tr>
               ))}
