@@ -59,7 +59,7 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
           const r = await fetch("/api/fiscal/importar-xml", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arquivos: lote }) });
           const j = await r.json().catch(() => ({}));
           if (r.ok) todos.push(...(j.data as Res[]));
-          else todos.push(...lote.map((a) => ({ nome: a.nome, tipo: "IGNORADA" as const, numero: null, novo: false, mensagem: j.error ?? `Falha (HTTP ${r.status}) — importe de novo, não duplica` })));
+          else todos.push(...lote.map((a) => ({ nome: a.nome, tipo: "IGNORADA" as const, numero: null, novo: false, mensagem: j.error ?? (r.status === 504 ? "O servidor demorou a responder — a nota pode já ter sido gravada; importe de novo para conferir (não duplica)" : `Falha (HTTP ${r.status}) — importe de novo, não duplica`) })));
         } catch {
           todos.push(...lote.map((a) => ({ nome: a.nome, tipo: "IGNORADA" as const, numero: null, novo: false, mensagem: "Falha de conexão — importe de novo, não duplica" })));
         }
