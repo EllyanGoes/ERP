@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { requireModulo } from "@/lib/permissions";
 import { prismaSemEscopo as db, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { dadosDaChave } from "@/lib/fiscal/entrada";
+import { provedoresConfigurados } from "@/lib/fiscal/provider";
 
 // GET /api/fiscal/entrada?vinculo=NOVA|VINCULADA|IGNORADA|todas&manifestacao=&situacao=&q=&de=&ate=
 // Inbox das NF-e recebidas (empresa ativa) + resumo de pendências + estado da configuração.
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
 
   const [notas, ef, contagem] = await Promise.all([
     db.documentoFiscalRecebido.findMany({ where, orderBy: [{ dataEmissao: "desc" }], take: 500 }),
-    db.empresaFiscal.findUnique({ where: { empresaId }, select: { ambiente: true, tokenProducao: true, tokenHomologacao: true, ultimoNsu: true, manifestacaoAutomatica: true, updatedAt: true } }),
+    db.empresaFiscal.findUnique({ where: { empresaId } }),
     db.documentoFiscalRecebido.groupBy({ by: ["statusVinculo", "manifestacao", "situacaoSefaz"], where: { empresaId }, _count: true, _sum: { valorTotal: true } }),
   ]);
   // Ligações: fornecedor, pedido e documento(s) de entrada com a mesma chave.
@@ -41,6 +42,7 @@ export async function GET(req: NextRequest) {
       id: n.id, chave: n.chave, numero: dc?.numero ?? null, serie: dc?.serie ?? null,
       emitenteCnpj: n.emitenteCnpj, emitenteNome: n.emitenteNome, fornecedorId: n.fornecedorId, fornecedorNome: n.fornecedorId ? fn.get(n.fornecedorId) ?? null : null,
       dataEmissao: n.dataEmissao, valorTotal: n.valorTotal != null ? Number(n.valorTotal) : null, situacaoSefaz: n.situacaoSefaz,
+      encontradoFocusEm: n.encontradoFocusEm, encontradoNuvemEm: n.encontradoNuvemEm, xmlProvedor: n.xmlProvedor,
       manifestacao: n.manifestacao, statusVinculo: n.statusVinculo, xmlCompleto: n.xmlCompleto, temXml: !!n.xmlUrl, origem: n.origem,
       pedido: n.pedidoCompraId ? { id: n.pedidoCompraId, numero: pn.get(n.pedidoCompraId) ?? "—" } : null,
       entradas: des.filter((d) => d.chaveNFe === n.chave).map((d) => ({ id: d.id, numero: d.numero })),
@@ -53,6 +55,20 @@ export async function GET(req: NextRequest) {
     semManifestacao: soma((c) => (c.manifestacao === "PENDENTE" || c.manifestacao === "CIENCIA") && c.situacaoSefaz !== "CANCELADA"),
     canceladas: soma((c) => c.situacaoSefaz === "CANCELADA"),
   };
-  const configurado = !!ef && !!(ef.ambiente === "PRODUCAO" ? ef.tokenProducao : ef.tokenHomologacao);
-  return NextResponse.json({ data, resumo, config: { configurado, ambiente: ef?.ambiente ?? null, manifestacaoAutomatica: ef?.manifestacaoAutomatica ?? true } });
+  const provedores = ef ? provedoresConfigurados(ef) : [];
+  // Comparação Focus × Nuvem (período de teste): quem trouxe, quem trouxe sozinho, quem chegou antes.
+  let comparacao = null;
+  if (provedores.length > 1) {
+    const achadas = await db.documentoFiscalRecebido.findMany({ where: { empresaId, origem: "DISTRIBUICAO" }, select: { encontradoFocusEm: true, encontradoNuvemEm: true } });
+    const ambos = achadas.filter((a) => a.encontradoFocusEm && a.encontradoNuvemEm);
+    comparacao = {
+      focus: achadas.filter((a) => a.encontradoFocusEm).length,
+      nuvem: achadas.filter((a) => a.encontradoNuvemEm).length,
+      soFocus: achadas.filter((a) => a.encontradoFocusEm && !a.encontradoNuvemEm).length,
+      soNuvem: achadas.filter((a) => a.encontradoNuvemEm && !a.encontradoFocusEm).length,
+      focusAntes: ambos.filter((a) => a.encontradoFocusEm! < a.encontradoNuvemEm!).length,
+      nuvemAntes: ambos.filter((a) => a.encontradoNuvemEm! < a.encontradoFocusEm!).length,
+    };
+  }
+  return NextResponse.json({ data, resumo, comparacao, config: { configurado: provedores.length > 0, provedores, principal: ef?.provedor ?? null, ambiente: ef?.ambiente ?? null, manifestacaoAutomatica: ef?.manifestacaoAutomatica ?? true } });
 }

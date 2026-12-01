@@ -23,9 +23,13 @@ type Nota = {
   fornecedorId: string | null; fornecedorNome: string | null; dataEmissao: string | null; valorTotal: number | null;
   situacaoSefaz: string | null; manifestacao: string; statusVinculo: string; xmlCompleto: boolean; temXml: boolean; origem: string;
   pedido: { id: string; numero: string } | null; entradas: { id: string; numero: string }[];
+  encontradoFocusEm: string | null; encontradoNuvemEm: string | null; xmlProvedor: string | null;
 };
+type Comparacao = { focus: number; nuvem: number; soFocus: number; soNuvem: number; focusAntes: number; nuvemAntes: number };
 type Resumo = { total: number; semVinculo: number; semManifestacao: number; canceladas: number };
-type Config = { configurado: boolean; ambiente: string | null; manifestacaoAutomatica: boolean };
+type Config = { configurado: boolean; provedores: string[]; principal: string | null; ambiente: string | null; manifestacaoAutomatica: boolean };
+const NOME_PROV: Record<string, string> = { FOCUS_NFE: "Focus", NUVEM_FISCAL: "Nuvem" };
+const dataHora = (iso: string | null) => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 
 const MANIF: Record<string, { label: string; cls: string }> = {
   PENDENTE: { label: "Pendente", cls: "bg-warning/15 text-warning" },
@@ -43,6 +47,7 @@ export default function NotasRecebidasPage() {
   const [notas, setNotas] = useState<Nota[] | null>(null);
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
+  const [comparacao, setComparacao] = useState<Comparacao | null>(null);
   const [vinculo, setVinculo] = usePersistedState("fiscal-entrada:vinculo", "todas");
   const [manif, setManif] = usePersistedState("fiscal-entrada:manifestacao", "");
   const [busca, setBusca] = useState("");
@@ -57,7 +62,7 @@ export default function NotasRecebidasPage() {
     const r = await fetch(`/api/fiscal/entrada?${qs}`);
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setMsg({ tipo: "erro", texto: j.error ?? "Falha ao carregar." }); setNotas([]); return; }
-    setNotas(j.data); setResumo(j.resumo); setConfig(j.config);
+    setNotas(j.data); setResumo(j.resumo); setConfig(j.config); setComparacao(j.comparacao ?? null);
   }, [vinculo, manif, busca]);
   useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [carregar]);
 
@@ -68,7 +73,8 @@ export default function NotasRecebidasPage() {
     setSincronizando(false);
     if (!r.ok) { setMsg({ tipo: "erro", texto: j.error ?? "Falha na consulta." }); return; }
     const d = j.data;
-    setMsg({ tipo: d.erros?.length ? "erro" : "ok", texto: `${d.novas} nota(s) nova(s), ${d.atualizadas} atualizada(s), ${d.ciencias} ciência(s), ${d.xmls} XML(s) baixado(s), ${d.vinculadas} vinculada(s) à compra.${d.erros?.length ? ` Avisos: ${d.erros.slice(0, 3).join(" · ")}` : ""}` });
+    const porProv = (d.porProvedor ?? []).map((p: { provedor: string; novas: number; atualizadas: number; erro: string | null }) => `${NOME_PROV[p.provedor] ?? p.provedor}: ${p.erro ? "erro" : `${p.novas} nova(s)`}`).join(" · ");
+    setMsg({ tipo: d.erros?.length ? "erro" : "ok", texto: `${porProv ? `[${porProv}] ` : ""}${d.novas} nota(s) nova(s), ${d.atualizadas} atualizada(s), ${d.ciencias} ciência(s), ${d.xmls} XML(s) baixado(s), ${d.vinculadas} vinculada(s) à compra.${d.erros?.length ? ` Avisos: ${d.erros.slice(0, 3).join(" · ")}` : ""}` });
     carregar();
   }
 
@@ -112,7 +118,7 @@ export default function NotasRecebidasPage() {
             <AlertTriangle className="w-4 h-4 text-warning mt-0.5 shrink-0" />
             <div className="flex-1">
               <p className="font-medium text-foreground">Consulta automática ainda não ligada</p>
-              <p className="text-muted-foreground">Falta o token da Focus NFe e o certificado digital A1 desta empresa. Enquanto isso, dá para importar os XMLs manualmente.</p>
+              <p className="text-muted-foreground">Falta a credencial da Focus NFe e/ou da Nuvem Fiscal (e o certificado digital A1 cadastrado lá). Enquanto isso, dá para importar os XMLs manualmente.</p>
             </div>
             <Link href="/fiscal/cadastros/configuracao" className="text-info hover:underline flex items-center gap-1 whitespace-nowrap"><Settings2 className="w-3.5 h-3.5" /> Configuração Fiscal</Link>
           </div>
@@ -135,6 +141,17 @@ export default function NotasRecebidasPage() {
           </div>
         )}
 
+        {comparacao && (
+          <div className="rounded-lg border border-info/30 bg-info/5 px-4 py-3 text-sm">
+            <p className="font-medium text-foreground mb-1">Teste Focus NFe × Nuvem Fiscal</p>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-1 text-muted-foreground">
+              <span>Notas trazidas — Focus: <b className="text-foreground">{comparacao.focus}</b> · Nuvem: <b className="text-foreground">{comparacao.nuvem}</b></span>
+              <span>Só um trouxe — Focus: <b className={comparacao.soFocus ? "text-warning" : "text-foreground"}>{comparacao.soFocus}</b> · Nuvem: <b className={comparacao.soNuvem ? "text-warning" : "text-foreground"}>{comparacao.soNuvem}</b></span>
+              <span>Chegou antes — Focus: <b className="text-foreground">{comparacao.focusAntes}</b> · Nuvem: <b className="text-foreground">{comparacao.nuvemAntes}</b></span>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-80">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
@@ -151,12 +168,12 @@ export default function NotasRecebidasPage() {
               <tr>
                 <th className="text-left px-3 py-2">NF</th><th className="text-left px-3 py-2">Emissão</th><th className="text-left px-3 py-2">Emitente</th>
                 <th className="text-right px-3 py-2">Valor</th><th className="text-left px-3 py-2">SEFAZ</th><th className="text-left px-3 py-2">Manifestação</th>
-                <th className="text-left px-3 py-2">Compra</th><th className="w-10" />
+                <th className="text-left px-3 py-2">Compra</th>{(config?.provedores.length ?? 0) > 1 && <th className="text-left px-3 py-2">Fonte</th>}<th className="w-10" />
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {notas === null && <tr><td colSpan={8} className="py-12 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
-              {notas !== null && lista.length === 0 && <tr><td colSpan={8} className="py-12 text-center text-muted-foreground">Nenhuma nota{config?.configurado ? "" : " — ligue a consulta ou importe XMLs"}.</td></tr>}
+              {notas === null && <tr><td colSpan={9} className="py-12 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
+              {notas !== null && lista.length === 0 && <tr><td colSpan={9} className="py-12 text-center text-muted-foreground">Nenhuma nota{config?.configurado ? "" : " — ligue a consulta ou importe XMLs"}.</td></tr>}
               {lista.map((n) => {
                 const cancelada = n.situacaoSefaz === "CANCELADA";
                 const m = MANIF[n.manifestacao] ?? MANIF.PENDENTE;
@@ -176,6 +193,17 @@ export default function NotasRecebidasPage() {
                         : <span className={n.statusVinculo === "NOVA" && !cancelada ? "text-warning" : "text-muted-foreground"}>{VINC[n.statusVinculo] ?? n.statusVinculo}</span>}
                       {n.entradas.length > 0 && <span className="text-muted-foreground"> · {n.entradas.map((e) => e.numero).join(", ")}</span>}
                     </td>
+                    {(config?.provedores.length ?? 0) > 1 && (
+                      <td className="px-3 py-1.5 text-xs whitespace-nowrap">
+                        {n.origem === "IMPORT_XML" ? <span className="text-muted-foreground">XML manual</span> : <div className="flex gap-1">
+                          {(["FOCUS_NFE", "NUVEM_FISCAL"] as const).map((p) => {
+                            const em = p === "FOCUS_NFE" ? n.encontradoFocusEm : n.encontradoNuvemEm;
+                            return <span key={p} title={em ? `${NOME_PROV[p]} trouxe em ${dataHora(em)}${n.xmlProvedor === p ? " · XML baixado daqui" : ""}` : `${NOME_PROV[p]} ainda não trouxe`}
+                              className={cn("rounded px-1.5 py-0.5", em ? "bg-success/15 text-success" : "bg-muted text-muted-foreground line-through")}>{NOME_PROV[p]}</span>;
+                          })}
+                        </div>}
+                      </td>
+                    )}
                     <td className="px-1">
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<button className="p-1 rounded hover:bg-muted text-muted-foreground" aria-label="Ações"><MoreHorizontal className="w-4 h-4" /></button>} />

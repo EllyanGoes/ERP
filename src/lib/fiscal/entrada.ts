@@ -5,14 +5,16 @@
 // Só leitura/prestação de contas: não cria entrada, estoque nem título.
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { uploadBlob } from "@/lib/blob";
-import { FiscalConfigError, getFiscalProvider, somenteDigitos, type TipoManifestacao } from "@/lib/fiscal/provider";
+import { carregarEmpresaFiscal, FiscalConfigError, getFiscalProvider, provedoresConfigurados, somenteDigitos, type NomeProvedor, type TipoManifestacao } from "@/lib/fiscal/provider";
 
 const MAX_PAGINAS = 20; // 100 notas por página no provedor
 const MAX_XML_POR_RODADA = 40;
 const MAX_CIENCIA_POR_RODADA = 40;
 
+export type ResultadoProvedor = { provedor: NomeProvedor; novas: number; atualizadas: number; erro: string | null };
 export type ResultadoSincronizacao = {
   empresaId: string; novas: number; atualizadas: number; ciencias: number; xmls: number; vinculadas: number; erros: string[];
+  porProvedor: ResultadoProvedor[];
 };
 
 /** Número da NF e CNPJ do emitente a partir da chave (44 dígitos). */
@@ -22,63 +24,103 @@ export function dadosDaChave(chave: string) {
   return { cnpj: c.slice(6, 20), serie: String(Number(c.slice(22, 25))), numero: String(Number(c.slice(25, 34))) };
 }
 
-export async function sincronizarNotasRecebidas(empresaId: string): Promise<ResultadoSincronizacao> {
-  const res: ResultadoSincronizacao = { empresaId, novas: 0, atualizadas: 0, ciencias: 0, xmls: 0, vinculadas: 0, erros: [] };
-  const { provider, credencial, empresaFiscal } = await getFiscalProvider(empresaId);
+const CAMPO_ACHADO: Record<NomeProvedor, "encontradoFocusEm" | "encontradoNuvemEm"> = { FOCUS_NFE: "encontradoFocusEm", NUVEM_FISCAL: "encontradoNuvemEm" };
+const CAMPO_CURSOR: Record<NomeProvedor, "ultimoNsu" | "ultimoNsuNuvem"> = { FOCUS_NFE: "ultimoNsu", NUVEM_FISCAL: "ultimoNsuNuvem" };
 
-  // Fornecedores por CNPJ (sugestão de vínculo da nota ao cadastro).
+/**
+ * Consulta as notas recebidas em TODOS os provedores configurados (período de
+ * teste Focus × Nuvem): cada um com o seu cursor; a nota é uma só por chave e
+ * guarda quando cada provedor a trouxe. Ciência e manifestação vão pelo
+ * provedor principal; o XML completo vem de quem o entregou primeiro.
+ */
+export async function sincronizarNotasRecebidas(empresaId: string): Promise<ResultadoSincronizacao> {
+  const res: ResultadoSincronizacao = { empresaId, novas: 0, atualizadas: 0, ciencias: 0, xmls: 0, vinculadas: 0, erros: [], porProvedor: [] };
+  const ef = await carregarEmpresaFiscal(empresaId);
+  if (!ef) throw new FiscalConfigError("Empresa sem configuração fiscal (cadastre em Fiscal → Configuração).");
+  const provedores = provedoresConfigurados(ef);
+  if (!provedores.length) throw new FiscalConfigError("Nenhum provedor com credencial (Focus NFe ou Nuvem Fiscal) nesta empresa.");
+
   const fornecedores = await db.fornecedor.findMany({ where: { cpfCnpj: { not: null } }, select: { id: true, cpfCnpj: true } });
   const fornPorCnpj = new Map(fornecedores.map((f) => [somenteDigitos(f.cpfCnpj), f.id]));
 
-  // 1) Novas notas / atualizações (cursor `versao` persistido a cada página).
-  let cursor = empresaFiscal.ultimoNsu || "0";
-  for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
-    let r;
-    try { r = await provider.distribuicaoDFe(credencial, cursor); } catch (e) { res.erros.push(e instanceof Error ? e.message : String(e)); break; }
-    for (const d of r.documentos) {
-      if (!d.chave) continue;
-      const dados = {
-        nsu: d.nsu, tipoDocumento: d.tipoDocumento, emitenteCnpj: d.emitenteCnpj, emitenteNome: d.emitenteNome || "—",
-        dataEmissao: d.dataEmissao ? new Date(d.dataEmissao) : null, valorTotal: d.valorTotal ?? null,
-        situacaoSefaz: d.situacaoSefaz ?? null, xmlCompleto: d.tipoDocumento === "NFE",
-        ...(d.manifestacao ? { manifestacao: d.manifestacao } : {}),
-      };
-      const existe = await db.documentoFiscalRecebido.findUnique({ where: { empresaId_chave: { empresaId, chave: d.chave } }, select: { id: true } });
-      if (existe) { await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: dados }); res.atualizadas++; }
-      else {
-        await db.documentoFiscalRecebido.create({ data: { empresaId, chave: d.chave, origem: "DISTRIBUICAO", fornecedorId: fornPorCnpj.get(d.emitenteCnpj) ?? null, ...dados } });
-        res.novas++;
+  // 1) Novas notas / atualizações, provedor a provedor (cursor persistido a cada página).
+  for (const nome of provedores) {
+    const rp: ResultadoProvedor = { provedor: nome, novas: 0, atualizadas: 0, erro: null };
+    res.porProvedor.push(rp);
+    let ctx;
+    try { ctx = await getFiscalProvider(empresaId, nome); } catch (e) { rp.erro = e instanceof Error ? e.message : String(e); res.erros.push(`${nome}: ${rp.erro}`); continue; }
+    let cursor = ef[CAMPO_CURSOR[nome]] || "0";
+    for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+      let r;
+      try { r = await ctx.provider.distribuicaoDFe(ctx.credencial, cursor); } catch (e) { rp.erro = e instanceof Error ? e.message : String(e); res.erros.push(`${nome}: ${rp.erro}`); break; }
+      for (const d of r.documentos) {
+        if (!d.chave) continue;
+        const existe = await db.documentoFiscalRecebido.findUnique({
+          where: { empresaId_chave: { empresaId, chave: d.chave } },
+          select: { id: true, xmlCompleto: true, xmlPath: true, encontradoFocusEm: true, encontradoNuvemEm: true },
+        });
+        const completo = d.tipoDocumento === "NFE";
+        const dados = {
+          emitenteCnpj: d.emitenteCnpj, emitenteNome: d.emitenteNome || "—",
+          ...(d.dataEmissao ? { dataEmissao: new Date(d.dataEmissao) } : {}),
+          ...(d.valorTotal != null ? { valorTotal: d.valorTotal } : {}),
+          ...(d.situacaoSefaz ? { situacaoSefaz: d.situacaoSefaz } : {}),
+          ...(d.emitenteUf ? { emitenteUf: d.emitenteUf } : {}),
+          ...(d.manifestacao ? { manifestacao: d.manifestacao } : {}),
+          // XML completo: registra de onde baixar só na 1ª vez (quem entregou primeiro).
+          ...(completo && !(existe?.xmlCompleto && existe.xmlPath) ? { xmlCompleto: true, tipoDocumento: "NFE", xmlProvedor: nome, xmlPath: d.xmlPath ?? null } : {}),
+        };
+        if (existe) {
+          await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: { ...dados, ...(existe[CAMPO_ACHADO[nome]] ? {} : { [CAMPO_ACHADO[nome]]: new Date() }) } });
+          rp.atualizadas++; res.atualizadas++;
+        } else {
+          await db.documentoFiscalRecebido.create({
+            data: {
+              empresaId, chave: d.chave, nsu: d.nsu, origem: "DISTRIBUICAO", tipoDocumento: d.tipoDocumento,
+              fornecedorId: fornPorCnpj.get(d.emitenteCnpj) ?? null, [CAMPO_ACHADO[nome]]: new Date(), ...dados,
+            },
+          });
+          rp.novas++; res.novas++;
+        }
       }
+      if (r.ultimoNsu && r.ultimoNsu !== cursor) {
+        cursor = r.ultimoNsu;
+        await db.empresaFiscal.update({ where: { id: ef.id }, data: { [CAMPO_CURSOR[nome]]: cursor } });
+      }
+      if (!r.temMais) break;
     }
-    if (r.ultimoNsu && r.ultimoNsu !== cursor) {
-      cursor = r.ultimoNsu;
-      await db.empresaFiscal.update({ where: { id: empresaFiscal.id }, data: { ultimoNsu: cursor } });
-    }
-    if (!r.temMais) break;
   }
 
-  // 2) Ciência automática nos resumos (libera o XML completo na próxima consulta).
-  if (empresaFiscal.manifestacaoAutomatica) {
+  // 2) Ciência automática nos resumos, pelo provedor principal (libera o XML completo).
+  if (ef.manifestacaoAutomatica) {
     const resumos = await db.documentoFiscalRecebido.findMany({
       where: { empresaId, manifestacao: "PENDENTE", xmlCompleto: false, NOT: { situacaoSefaz: "CANCELADA" } },
       select: { id: true, chave: true }, take: MAX_CIENCIA_POR_RODADA, orderBy: { dataEmissao: "desc" },
     });
-    for (const n of resumos) {
-      const ev = await provider.manifestar(credencial, n.chave, "CIENCIA").catch((e) => ({ status: "REJEITADO" as const, mensagem: String(e) }));
-      if (ev.status === "REGISTRADO" || /duplicidade/i.test(ev.mensagem ?? "")) {
-        await db.documentoFiscalRecebido.update({ where: { id: n.id }, data: { manifestacao: "CIENCIA" } });
-        res.ciencias++;
-      } else res.erros.push(`Ciência ${n.chave}: ${ev.mensagem ?? ev.status}`);
+    if (resumos.length) {
+      const ctx = await getFiscalProvider(empresaId).catch(() => null);
+      for (const n of ctx ? resumos : []) {
+        const ev = await ctx!.provider.manifestar(ctx!.credencial, n.chave, "CIENCIA").catch((e) => ({ status: "REJEITADO" as const, mensagem: String(e) }));
+        if (ev.status === "REGISTRADO" || /duplicidade/i.test(ev.mensagem ?? "")) {
+          await db.documentoFiscalRecebido.update({ where: { id: n.id }, data: { manifestacao: "CIENCIA" } });
+          res.ciencias++;
+        } else res.erros.push(`Ciência ${n.chave}: ${ev.mensagem ?? ev.status}`);
+      }
     }
   }
 
   // 3) XML completo → blob (guarda própria por 5 anos, não só no provedor).
   const semXml = await db.documentoFiscalRecebido.findMany({
-    where: { empresaId, xmlCompleto: true, xmlUrl: null }, select: { id: true, chave: true }, take: MAX_XML_POR_RODADA,
+    where: { empresaId, xmlCompleto: true, xmlUrl: null, xmlPath: { not: null } }, select: { id: true, chave: true, xmlProvedor: true, xmlPath: true }, take: MAX_XML_POR_RODADA,
   });
+  const ctxs = new Map<string, Awaited<ReturnType<typeof getFiscalProvider>> | null>();
   for (const n of semXml) {
+    const nome = (n.xmlProvedor ?? "FOCUS_NFE") as NomeProvedor;
+    if (!ctxs.has(nome)) ctxs.set(nome, await getFiscalProvider(empresaId, nome).catch(() => null));
+    const ctx = ctxs.get(nome);
+    if (!ctx) continue;
     try {
-      const buf = await provider.baixarArquivo(credencial, `/v2/nfes_recebidas/${n.chave}.xml`);
+      const buf = await ctx.provider.baixarArquivo(ctx.credencial, n.xmlPath!);
       const salvo = await uploadBlob(`fiscal/entrada/${empresaId}/${n.chave}.xml`, buf, "application/xml");
       await db.documentoFiscalRecebido.update({ where: { id: n.id }, data: { xmlUrl: salvo.url } });
       res.xmls++;

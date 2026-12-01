@@ -4493,6 +4493,9 @@ model EmpresaFiscal {
   certificadoValidade    DateTime? // A1 hospedado no provedor; aqui só metadados
   certificadoStatus      String? // OK | VENCENDO | VENCIDO | AUSENTE
   ultimoNsu              String    @default("0") // cursor da Distribuição DF-e
+  ultimoNsuNuvem         String    @default("0") // cursor da Distribuição na Nuvem Fiscal
+  nuvemClientId          String? // Nuvem Fiscal (OAuth client credentials)
+  nuvemClientSecret      String? // secret
   manifestacaoAutomatica Boolean   @default(true) // Ciência automática nos resumos
   emiteIbsCbs            Boolean   @default(false) // liga grupos IBS/CBS (NT 2025.002)
   createdAt              DateTime  @default(now())
@@ -4676,6 +4679,10 @@ model DocumentoFiscalRecebido {
   statusVinculo  String    @default("NOVA") // NOVA | VINCULADA | IGNORADA
   xmlCompleto    Boolean   @default(false) // false = só resumo (Ciência libera o XML)
   xmlUrl         String? // blob
+  xmlProvedor    String? // provedor de onde baixar o XML completo (FOCUS_NFE | NUVEM_FISCAL)
+  xmlPath        String? // caminho do XML no provedor
+  encontradoFocusEm DateTime? // 1ª vez que a Focus trouxe a nota (comparação de provedores)
+  encontradoNuvemEm DateTime? // 1ª vez que a Nuvem Fiscal trouxe a nota
   pedidoCompraId String? // vínculo MANUAL
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt

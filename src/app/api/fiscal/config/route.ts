@@ -27,6 +27,7 @@ export async function GET() {
           tokenHomologacao: mascararSecret(config.tokenHomologacao),
           tokenProducao: mascararSecret(config.tokenProducao),
           cscToken: mascararSecret(config.cscToken),
+          nuvemClientSecret: mascararSecret(config.nuvemClientSecret),
         }
       : null,
   });
@@ -50,7 +51,8 @@ export async function PUT(req: NextRequest) {
     regimeApuracao: body.regimeApuracao?.trim() || null,
     cnaePrincipal: body.cnaePrincipal?.trim() || null,
     codigoMunicipioIBGE: body.codigoMunicipioIBGE?.trim() || null,
-    provedor: body.provedor?.trim() || "FOCUS_NFE",
+    provedor: body.provedor === "NUVEM_FISCAL" ? "NUVEM_FISCAL" : "FOCUS_NFE",
+    nuvemClientId: body.nuvemClientId?.trim() || null,
     ambiente,
     cscId: body.cscId?.trim() || null,
     manifestacaoAutomatica: Boolean(body.manifestacaoAutomatica ?? true),
@@ -59,6 +61,7 @@ export async function PUT(req: NextRequest) {
     ...(!ehMascarado(body.tokenHomologacao) ? { tokenHomologacao: body.tokenHomologacao.trim() } : {}),
     ...(!ehMascarado(body.tokenProducao) ? { tokenProducao: body.tokenProducao.trim() } : {}),
     ...(!ehMascarado(body.cscToken) ? { cscToken: body.cscToken.trim() } : {}),
+    ...(!ehMascarado(body.nuvemClientSecret) ? { nuvemClientSecret: body.nuvemClientSecret.trim() } : {}),
   };
 
   const existente = await prisma.empresaFiscal.findFirst();
@@ -71,5 +74,6 @@ export async function PUT(req: NextRequest) {
     tokenHomologacao: mascararSecret(config.tokenHomologacao),
     tokenProducao: mascararSecret(config.tokenProducao),
     cscToken: mascararSecret(config.cscToken),
+    nuvemClientSecret: mascararSecret(config.nuvemClientSecret),
   });
 }

@@ -9,6 +9,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import SelectMenu from "@/components/shared/SelectMenu";
 import { Loader2, Save, PlugZap, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Empresa = { id: string; razaoSocial: string; cnpj: string; ie: string | null; cidade: string | null; estado: string | null };
@@ -29,6 +30,9 @@ type Config = {
   ultimoNsu: string;
   manifestacaoAutomatica: boolean;
   emiteIbsCbs: boolean;
+  nuvemClientId: string | null;
+  nuvemClientSecret: string | null;
+  ultimoNsuNuvem: string;
 };
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -46,7 +50,7 @@ export default function ConfiguracaoFiscalPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
-  const [testando, setTestando] = useState(false);
+  const [testando, setTestando] = useState<string | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
 
   const [f, setF] = useState<Config>({
@@ -54,6 +58,7 @@ export default function ConfiguracaoFiscalPage() {
     provedor: "FOCUS_NFE", ambiente: "HOMOLOGACAO", tokenHomologacao: null, tokenProducao: null,
     provedorEmpresaRef: null, cscId: null, cscToken: null, certificadoValidade: null,
     certificadoStatus: null, ultimoNsu: "0", manifestacaoAutomatica: true, emiteIbsCbs: false,
+    nuvemClientId: null, nuvemClientSecret: null, ultimoNsuNuvem: "0",
   });
   const set = (patch: Partial<Config>) => setF((prev) => ({ ...prev, ...patch }));
 
@@ -87,10 +92,10 @@ export default function ConfiguracaoFiscalPage() {
     }
   }
 
-  async function testar() {
-    setTestando(true); setMsg(null);
+  async function testar(provedor: string) {
+    setTestando(provedor); setMsg(null);
     try {
-      const res = await fetch("/api/fiscal/config/testar", { method: "POST" });
+      const res = await fetch("/api/fiscal/config/testar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provedor }) });
       const json = await res.json();
       setMsg(json.ok
         ? { tipo: "ok", texto: json.detalhe }
@@ -98,7 +103,7 @@ export default function ConfiguracaoFiscalPage() {
     } catch {
       setMsg({ tipo: "erro", texto: "Erro de conexão" });
     } finally {
-      setTestando(false);
+      setTestando(null);
     }
   }
 
@@ -116,8 +121,6 @@ export default function ConfiguracaoFiscalPage() {
       setSincronizando(false);
     }
   }
-
-  const selectCls = "w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm";
 
   return (
     <div>
@@ -157,20 +160,14 @@ export default function ConfiguracaoFiscalPage() {
               <h3 className="font-semibold text-sm">Regime tributário</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="CRT (Código de Regime Tributário)">
-                  <select className={selectCls} value={f.crt} onChange={(e) => set({ crt: Number(e.target.value) })}>
-                    <option value={1}>1 — Simples Nacional</option>
-                    <option value={2}>2 — Simples Nacional (excesso de sublimite)</option>
-                    <option value={3}>3 — Regime Normal</option>
-                    <option value={4}>4 — MEI</option>
-                  </select>
+                  <SelectMenu value={String(f.crt)} onChange={(v) => set({ crt: Number(v) })} options={[
+                    { value: "1", label: "1 — Simples Nacional" }, { value: "2", label: "2 — Simples Nacional (excesso de sublimite)" },
+                    { value: "3", label: "3 — Regime Normal" }, { value: "4", label: "4 — MEI" }]} />
                 </Field>
                 <Field label="Regime de apuração (informativo)">
-                  <select className={selectCls} value={f.regimeApuracao ?? ""} onChange={(e) => set({ regimeApuracao: e.target.value || null })}>
-                    <option value="">—</option>
-                    <option value="LUCRO_REAL">Lucro Real</option>
-                    <option value="LUCRO_PRESUMIDO">Lucro Presumido</option>
-                    <option value="SIMPLES">Simples Nacional</option>
-                  </select>
+                  <SelectMenu value={f.regimeApuracao ?? ""} onChange={(v) => set({ regimeApuracao: v || null })} options={[
+                    { value: "", label: "—" }, { value: "LUCRO_REAL", label: "Lucro Real" },
+                    { value: "LUCRO_PRESUMIDO", label: "Lucro Presumido" }, { value: "SIMPLES", label: "Simples Nacional" }]} />
                 </Field>
                 <Field label="CNAE principal">
                   <Input value={f.cnaePrincipal ?? ""} onChange={(e) => set({ cnaePrincipal: e.target.value || null })} placeholder="0000-0/00" />
@@ -182,19 +179,24 @@ export default function ConfiguracaoFiscalPage() {
             </div>
 
             <div className="border border-border rounded-xl p-5 bg-card space-y-4">
-              <h3 className="font-semibold text-sm">Provedor de emissão</h3>
+              <h3 className="font-semibold text-sm">Provedores</h3>
+              <p className="text-xs text-muted-foreground -mt-2">
+                Período de teste: preencha a Focus NFe e a Nuvem Fiscal — as duas consultam as notas recebidas em paralelo e a tela
+                Notas Recebidas mostra quem trouxe cada nota e quem chegou antes. Ciência/manifestação vão pelo provedor principal.
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="Provedor">
-                  <select className={selectCls} value={f.provedor} onChange={(e) => set({ provedor: e.target.value })}>
-                    <option value="FOCUS_NFE">Focus NFe</option>
-                  </select>
+                <Field label="Provedor principal" hint="Usado para manifestar e (depois) emitir">
+                  <SelectMenu value={f.provedor} onChange={(v) => set({ provedor: v })} options={[{ value: "FOCUS_NFE", label: "Focus NFe" }, { value: "NUVEM_FISCAL", label: "Nuvem Fiscal" }]} />
                 </Field>
-                <Field label="Ambiente" hint="Por empresa — homologação de uma não trava produção da outra">
-                  <select className={selectCls} value={f.ambiente} onChange={(e) => set({ ambiente: e.target.value })}>
-                    <option value="HOMOLOGACAO">Homologação (testes)</option>
-                    <option value="PRODUCAO">Produção</option>
-                  </select>
+                <Field label="Ambiente" hint="Por empresa — vale para os dois provedores">
+                  <SelectMenu value={f.ambiente} onChange={(v) => set({ ambiente: v })} options={[{ value: "HOMOLOGACAO", label: "Homologação (testes)" }, { value: "PRODUCAO", label: "Produção" }]} />
                 </Field>
+              </div>
+            </div>
+
+            <div className="border border-border rounded-xl p-5 bg-card space-y-4">
+              <h3 className="font-semibold text-sm">Focus NFe</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Token de homologação" hint="Secret — exibido mascarado; digite para substituir">
                   <Input value={f.tokenHomologacao ?? ""} onChange={(e) => set({ tokenHomologacao: e.target.value })} placeholder="não configurado" />
                 </Field>
@@ -203,23 +205,44 @@ export default function ConfiguracaoFiscalPage() {
                 </Field>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
-                <Button variant="outline" size="sm" onClick={testar} disabled={testando}>
-                  {testando ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <PlugZap className="w-4 h-4 mr-1" />}
+                <Button variant="outline" size="sm" onClick={() => testar("FOCUS_NFE")} disabled={!!testando}>
+                  {testando === "FOCUS_NFE" ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <PlugZap className="w-4 h-4 mr-1" />}
                   Testar conexão
                 </Button>
                 <Button variant="outline" size="sm" onClick={sincronizar} disabled={sincronizando}>
                   {sincronizando ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <RefreshCw className="w-4 h-4 mr-1" />}
-                  Sincronizar empresa no provedor
+                  Sincronizar empresa na Focus
                 </Button>
                 {f.provedorEmpresaRef && (
                   <span className="inline-flex items-center gap-1 text-xs text-muted-foreground self-center">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> registrada no provedor (ref {f.provedorEmpresaRef})
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> registrada na Focus (ref {f.provedorEmpresaRef})
                   </span>
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                O certificado digital A1 (.pfx) fica hospedado no provedor. A sincronização usa o master token
-                da conta (Configurações → Integrações → Focus NFe) e grava os tokens de emissão da empresa.
+                O certificado A1 fica hospedado na Focus. Os tokens aparecem no painel da Focus, na empresa cadastrada. Cursor das notas recebidas: {f.ultimoNsu}
+              </p>
+            </div>
+
+            <div className="border border-border rounded-xl p-5 bg-card space-y-4">
+              <h3 className="font-semibold text-sm">Nuvem Fiscal</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Client ID">
+                  <Input value={f.nuvemClientId ?? ""} onChange={(e) => set({ nuvemClientId: e.target.value || null })} placeholder="não configurado" />
+                </Field>
+                <Field label="Client Secret" hint="Secret — exibido mascarado; digite para substituir">
+                  <Input value={f.nuvemClientSecret ?? ""} onChange={(e) => set({ nuvemClientSecret: e.target.value })} placeholder="não configurado" />
+                </Field>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button variant="outline" size="sm" onClick={() => testar("NUVEM_FISCAL")} disabled={!!testando}>
+                  {testando === "NUVEM_FISCAL" ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <PlugZap className="w-4 h-4 mr-1" />}
+                  Testar conexão
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                As credenciais ficam no painel da Nuvem Fiscal (Conta → Credenciais da API). Cadastre a empresa e envie o certificado A1
+                pelo painel deles. Homologação usa o sandbox da Nuvem. Salve antes de testar. Cursor das notas recebidas: {f.ultimoNsuNuvem}
               </p>
             </div>
 
@@ -247,7 +270,6 @@ export default function ConfiguracaoFiscalPage() {
                   Destacar IBS/CBS (reforma tributária, NT 2025.002 — obrigatório p/ regime normal a partir de ago/2026)
                 </Label>
               </div>
-              <p className="text-xs text-muted-foreground">Cursor da Distribuição DF-e (último NSU): {f.ultimoNsu}</p>
             </div>
           </>
         )}

@@ -6,6 +6,7 @@
 
 import { prismaSemEscopo } from "@/lib/prisma";
 import { focusNfeProvider } from "@/lib/fiscal/providers/focus-nfe";
+import { nuvemFiscalProvider, tokenNuvemFiscal } from "@/lib/fiscal/providers/nuvem-fiscal";
 
 export type AmbienteFiscal = "HOMOLOGACAO" | "PRODUCAO";
 
@@ -170,6 +171,8 @@ export interface FiscalProvider {
     evento: TipoManifestacao,
     justificativa?: string,
   ): Promise<ResultadoEvento>;
+  /** Teste de credencial próprio (quando o provedor não usa consultar()). */
+  testarConexao?(cred: CredencialFiscal): Promise<{ ok: boolean; detalhe: string }>;
   /** Baixa um arquivo do provedor (caminho retornado por consultar/distribuicao). */
   baixarArquivo(cred: CredencialFiscal, path: string): Promise<Buffer>;
   /** Registra/atualiza a empresa emitente no provedor (certificado A1 fica lá). */
@@ -200,32 +203,53 @@ export async function carregarEmpresaFiscal(empresaId: string) {
  * Resolve provider + credencial da empresa. Usa prismaSemEscopo com empresaId
  * explícito (funciona em crons e webhooks, fora da sessão).
  */
-export async function getFiscalProvider(empresaId: string): Promise<ContextoFiscal> {
+export type NomeProvedor = "FOCUS_NFE" | "NUVEM_FISCAL";
+type EmpresaFiscalRow = NonNullable<Awaited<ReturnType<typeof carregarEmpresaFiscal>>>;
+
+/** Provedores com credencial preenchida no ambiente atual (período de teste: os dois em paralelo). */
+export function provedoresConfigurados(ef: EmpresaFiscalRow): NomeProvedor[] {
+  const out: NomeProvedor[] = [];
+  const tokenFocus = ef.ambiente === "PRODUCAO" ? ef.tokenProducao : ef.tokenHomologacao;
+  if (tokenFocus) out.push("FOCUS_NFE");
+  if (ef.nuvemClientId && ef.nuvemClientSecret) out.push("NUVEM_FISCAL");
+  return out;
+}
+
+/**
+ * Resolve provider + credencial da empresa. Usa prismaSemEscopo com empresaId
+ * explícito (funciona em crons e webhooks, fora da sessão). `nome` força um
+ * provedor; sem ele, usa o principal (EmpresaFiscal.provedor) e, se este não
+ * tiver credencial, o outro que tiver.
+ */
+export async function getFiscalProvider(empresaId: string, nome?: NomeProvedor): Promise<ContextoFiscal> {
   const ef = await carregarEmpresaFiscal(empresaId);
   if (!ef) throw new FiscalConfigError("Empresa sem configuração fiscal (cadastre em Fiscal → Cadastros).");
 
   const ambiente = (ef.ambiente === "PRODUCAO" ? "PRODUCAO" : "HOMOLOGACAO") as AmbienteFiscal;
-  const token = ambiente === "PRODUCAO" ? ef.tokenProducao : ef.tokenHomologacao;
-  if (!token) throw new FiscalConfigError(`Empresa sem token de ${ambiente.toLowerCase()} do provedor fiscal.`);
+  const configurados = provedoresConfigurados(ef);
+  const alvo: NomeProvedor = nome ?? (configurados.includes(ef.provedor as NomeProvedor) ? (ef.provedor as NomeProvedor) : configurados[0] ?? (ef.provedor as NomeProvedor));
 
-  const empresa = await prismaSemEscopo.empresa.findUnique({
-    where: { id: empresaId },
-    select: { cnpj: true },
-  });
+  const empresa = await prismaSemEscopo.empresa.findUnique({ where: { id: empresaId }, select: { cnpj: true } });
   if (!empresa) throw new FiscalConfigError("Empresa não encontrada.");
+  const cnpjEmitente = somenteDigitos(empresa.cnpj);
 
-  const provider = resolverProvider(ef.provedor);
-  return {
-    provider,
-    credencial: { token, ambiente, cnpjEmitente: somenteDigitos(empresa.cnpj) },
-    empresaFiscal: ef,
-  };
+  let token: string | null;
+  if (alvo === "NUVEM_FISCAL") {
+    if (!ef.nuvemClientId || !ef.nuvemClientSecret) throw new FiscalConfigError("Empresa sem Client ID/Secret da Nuvem Fiscal.");
+    token = await tokenNuvemFiscal(ef.nuvemClientId, ef.nuvemClientSecret, ambiente);
+  } else {
+    token = ambiente === "PRODUCAO" ? ef.tokenProducao : ef.tokenHomologacao;
+    if (!token) throw new FiscalConfigError(`Empresa sem token de ${ambiente.toLowerCase()} da Focus NFe.`);
+  }
+  return { provider: resolverProvider(alvo), credencial: { token, ambiente, cnpjEmitente }, empresaFiscal: ef };
 }
 
 function resolverProvider(nome: string): FiscalProvider {
   switch (nome) {
     case "FOCUS_NFE":
       return focusNfeProvider;
+    case "NUVEM_FISCAL":
+      return nuvemFiscalProvider;
     default:
       throw new FiscalConfigError(`Provedor fiscal desconhecido: ${nome}`);
   }
