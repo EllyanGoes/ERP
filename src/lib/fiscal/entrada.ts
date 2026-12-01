@@ -40,6 +40,7 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
   const provedores = provedoresConfigurados(ef);
   if (!provedores.length) throw new FiscalConfigError("Nenhum provedor com credencial (Focus NFe ou Nuvem Fiscal) nesta empresa.");
 
+  const cnpjEmpresa = somenteDigitos((await db.empresa.findUnique({ where: { id: empresaId }, select: { cnpj: true } }))?.cnpj);
   const fornecedores = await db.fornecedor.findMany({ where: { cpfCnpj: { not: null } }, select: { id: true, cpfCnpj: true } });
   const fornPorCnpj = new Map(fornecedores.map((f) => [somenteDigitos(f.cpfCnpj), f.id]));
 
@@ -111,7 +112,7 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
 
   // 3) XML completo → blob (guarda própria por 5 anos, não só no provedor).
   const semXml = await db.documentoFiscalRecebido.findMany({
-    where: { empresaId, xmlCompleto: true, xmlUrl: null, xmlPath: { not: null } }, select: { id: true, chave: true, xmlProvedor: true, xmlPath: true }, take: MAX_XML_POR_RODADA,
+    where: { empresaId, xmlCompleto: true, xmlUrl: null, xmlPath: { not: null } }, select: { id: true, chave: true, xmlProvedor: true, xmlPath: true, emitenteCnpj: true }, take: MAX_XML_POR_RODADA,
   });
   const ctxs = new Map<string, Awaited<ReturnType<typeof getFiscalProvider>> | null>();
   for (const n of semXml) {
@@ -121,6 +122,15 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
     if (!ctx) continue;
     try {
       const buf = await ctx.provider.baixarArquivo(ctx.credencial, n.xmlPath!);
+      // Nota da própria empresa (chega quando ela é a transportadora ou
+      // autorizada no XML): vai para o arquivo de EMITIDAS, não de recebidas.
+      if (n.emitenteCnpj === cnpjEmpresa) {
+        const { contextoImportacao, importarXmlFiscal } = await import("@/lib/fiscal/importacao");
+        await importarXmlFiscal(await contextoImportacao(empresaId), buf.toString("utf8"), "SEFAZ (distribuição)");
+        await db.documentoFiscalRecebido.delete({ where: { id: n.id } });
+        res.xmls++;
+        continue;
+      }
       const salvo = await uploadBlob(`fiscal/entrada/${empresaId}/${n.chave}.xml`, buf, "application/xml");
       await db.documentoFiscalRecebido.update({ where: { id: n.id }, data: { xmlUrl: salvo.url } });
       res.xmls++;

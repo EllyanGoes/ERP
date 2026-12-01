@@ -13,7 +13,9 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const sp = req.nextUrl.searchParams;
-  const where: Prisma.DocumentoFiscalRecebidoWhereInput = { empresaId };
+  const emp = await db.empresa.findUnique({ where: { id: empresaId }, select: { cnpj: true } });
+  // Notas da própria empresa (ainda sem XML) não são "recebidas".
+  const where: Prisma.DocumentoFiscalRecebidoWhereInput = { empresaId, NOT: { emitenteCnpj: (emp?.cnpj ?? "").replace(/\D/g, "") } };
   const vinculo = sp.get("vinculo");
   if (vinculo && vinculo !== "todas") where.statusVinculo = vinculo;
   if (sp.get("manifestacao")) where.manifestacao = sp.get("manifestacao")!;
