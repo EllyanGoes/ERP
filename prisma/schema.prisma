@@ -4572,6 +4572,7 @@ model NotaFiscal {
   danfeUrl          String? // @vercel/blob
   emailEnviadoEm    DateTime?
   observacoes       String? // infCpl
+  origem            String             @default("ERP") // ERP (emitida aqui) | IMPORTADA (XML de outro sistema)
   itens             NotaFiscalItem[]
   eventos           NotaFiscalEvento[]
   createdAt         DateTime           @default(now())

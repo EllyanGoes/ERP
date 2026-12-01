@@ -59,6 +59,19 @@ export type NfeXml = {
   };
   duplicatas: NfeDuplicataXml[];
   pagamentos: NfePagamentoXml[];
+  // Campos para o arquivo fiscal (histórico de notas emitidas/recebidas).
+  modelo: string; // "55" NF-e | "65" NFC-e
+  tpNF: number; // 0 entrada | 1 saída
+  finNFe: number;
+  tpAmb: number; // 1 produção | 2 homologação
+  natOp: string;
+  destinatario: {
+    cpfCnpj: string | null; nome: string; ie: string | null; indIEDest: number;
+    email: string | null;
+    endereco: { logradouro: string; numero: string; complemento: string | null; bairro: string; municipio: string; codigoMunicipioIBGE: string; uf: string; cep: string } | null;
+  };
+  protocolo: { numero: string | null; dataRecebimento: string | null; cStat: string | null } | null;
+  infCpl: string | null;
 };
 
 function num(v: unknown): number {
@@ -144,6 +157,9 @@ export function parseNfeXml(xml: string): NfeXml {
   });
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
+  const dest = inf.dest ?? {};
+  const ender = dest.enderDest;
+  const prot = root?.nfeProc?.protNFe?.infProt;
   const cnpj = str(emit.CNPJ ?? emit.CPF).replace(/\D/g, "");
   if (!cnpj) throw new Error("NF-e sem CNPJ/CPF do emitente.");
 
@@ -172,7 +188,33 @@ export function parseNfeXml(xml: string): NfeXml {
     },
     duplicatas,
     pagamentos,
+    modelo: str(ide.mod) || "55",
+    tpNF: parseInt(str(ide.tpNF), 10) || 0,
+    finNFe: parseInt(str(ide.finNFe), 10) || 1,
+    tpAmb: parseInt(str(ide.tpAmb), 10) || 1,
+    natOp: str(ide.natOp),
+    destinatario: {
+      cpfCnpj: str(dest.CNPJ ?? dest.CPF).replace(/\D/g, "") || null,
+      nome: str(dest.xNome),
+      ie: str(dest.IE) || null,
+      indIEDest: parseInt(str(dest.indIEDest), 10) || 9,
+      email: str(dest.email) || null,
+      endereco: ender ? {
+        logradouro: str(ender.xLgr), numero: str(ender.nro), complemento: str(ender.xCpl) || null, bairro: str(ender.xBairro),
+        municipio: str(ender.xMun), codigoMunicipioIBGE: str(ender.cMun), uf: str(ender.UF), cep: str(ender.CEP),
+      } : null,
+    },
+    protocolo: prot ? { numero: str(prot.nProt) || null, dataRecebimento: str(prot.dhRecbto) || null, cStat: str(prot.cStat) || null } : null,
+    infCpl: str(inf.infAdic?.infCpl) || null,
   };
+}
+
+/** Evento de cancelamento (procEventoNFe 110111) → chave cancelada; null se não for. */
+export function lerCancelamentoXml(xml: string): { chave: string; data: string | null; protocolo: string | null } | null {
+  if (!/110111/.test(xml) || !/<(\w+:)?(procEventoNFe|evento)[\s>]/.test(xml)) return null;
+  const chave = xml.match(/<chNFe>(\d{44})<\/chNFe>/)?.[1];
+  if (!chave) return null;
+  return { chave, data: xml.match(/<dhRegEvento>([^<]+)<\/dhRegEvento>/)?.[1] ?? xml.match(/<dhEvento>([^<]+)<\/dhEvento>/)?.[1] ?? null, protocolo: xml.match(/<nProt>(\d+)<\/nProt>/)?.[1] ?? null };
 }
 
 /** Normaliza descrição p/ matching: maiúsculas, sem acento, espaços colapsados. */

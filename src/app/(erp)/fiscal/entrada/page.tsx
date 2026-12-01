@@ -4,7 +4,8 @@
 // emitida contra o CNPJ da empresa, vinda da SEFAZ pela Focus NFe (cron diário
 // + "Buscar agora") ou importada pelo XML. Manifestação, XML, vínculo com a
 // compra e pendências. Só leitura/prestação de contas: não lança entrada.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
@@ -16,7 +17,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, Download, FileUp, Loader2, MoreHorizontal, RefreshCw, Search, Settings2 } from "lucide-react";
+import { AlertTriangle, Download, Loader2, MoreHorizontal, RefreshCw, Search, Settings2 } from "lucide-react";
 
 type Nota = {
   id: string; chave: string; numero: string | null; serie: string | null; emitenteCnpj: string; emitenteNome: string;
@@ -55,7 +56,7 @@ export default function NotasRecebidasPage() {
   const [sincronizando, setSincronizando] = useState(false);
   const [manifAlvo, setManifAlvo] = useState<{ nota: Nota; evento: string } | null>(null);
   const [vincAlvo, setVincAlvo] = useState<Nota | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [detalhe, setDetalhe] = useState<Nota | null>(null);
 
   const carregar = useCallback(async () => {
     const qs = new URLSearchParams({ vinculo, ...(manif ? { manifestacao: manif } : {}), ...(busca.trim() ? { q: busca.trim() } : {}) });
@@ -78,20 +79,6 @@ export default function NotasRecebidasPage() {
     carregar();
   }
 
-  async function importarXml(files: FileList | null) {
-    if (!files?.length) return;
-    let ok = 0; const erros: string[] = [];
-    for (const f of Array.from(files)) {
-      const xml = await f.text();
-      const r = await fetch("/api/fiscal/entrada/importar-xml", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ xml }) });
-      const j = await r.json().catch(() => ({}));
-      if (r.ok) ok++; else erros.push(`${f.name}: ${j.error ?? "erro"}`);
-    }
-    if (fileRef.current) fileRef.current.value = "";
-    setMsg({ tipo: erros.length ? "erro" : "ok", texto: `${ok} XML(s) importado(s).${erros.length ? ` ${erros.join(" · ")}` : ""}` });
-    carregar();
-  }
-
   async function patch(n: Nota, body: Record<string, unknown>) {
     const r = await fetch(`/api/fiscal/entrada/${n.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -106,8 +93,7 @@ export default function NotasRecebidasPage() {
     <div>
       <PageHeader title="Notas recebidas" subtitle="NF-e emitidas contra o CNPJ da empresa, direto da SEFAZ — manifestação, XML e vínculo com a compra"
         actions={<div className="flex gap-2">
-          <input ref={fileRef} type="file" accept=".xml" multiple className="hidden" onChange={(e) => importarXml(e.target.files)} />
-          <Button variant="outline" onClick={() => fileRef.current?.click()}><FileUp className="w-4 h-4 mr-1.5" /> Importar XML</Button>
+          <ImportarXmlFiscal onConcluido={carregar} />
           <Button onClick={sincronizar} disabled={sincronizando || !config?.configurado}>
             {sincronizando ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-1.5" />} Buscar na SEFAZ
           </Button>
@@ -178,7 +164,7 @@ export default function NotasRecebidasPage() {
                 const cancelada = n.situacaoSefaz === "CANCELADA";
                 const m = MANIF[n.manifestacao] ?? MANIF.PENDENTE;
                 return (
-                  <tr key={n.id} className={cn(cancelada && "opacity-60")}>
+                  <tr key={n.id} className={cn("hover:bg-muted/30 cursor-pointer", cancelada && "opacity-60")} onClick={() => setDetalhe(n)}>
                     <td className="px-3 py-1.5 whitespace-nowrap"><span className="font-medium">{n.numero ?? "—"}</span>{n.serie && <span className="text-xs text-muted-foreground"> / {n.serie}</span>}</td>
                     <td className="px-3 py-1.5 whitespace-nowrap text-muted-foreground">{dataBr(n.dataEmissao)}</td>
                     <td className="px-3 py-1.5">
@@ -204,7 +190,7 @@ export default function NotasRecebidasPage() {
                         </div>}
                       </td>
                     )}
-                    <td className="px-1">
+                    <td className="px-1" onClick={(e) => e.stopPropagation()}>
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<button className="p-1 rounded hover:bg-muted text-muted-foreground" aria-label="Ações"><MoreHorizontal className="w-4 h-4" /></button>} />
                         <DropdownMenuContent align="end">
@@ -229,10 +215,11 @@ export default function NotasRecebidasPage() {
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted-foreground">A SEFAZ é consultada a cada hora (e quando você clica em “Buscar na SEFAZ”). Notas novas recebem “Ciência” automática para liberar o XML completo. Notas mais antigas que o alcance da SEFAZ entram por “Importar XML”.</p>
+        <p className="text-xs text-muted-foreground">A SEFAZ é consultada a cada hora (e quando você clica em “Buscar na SEFAZ”). Notas novas recebem “Ciência” automática para liberar o XML completo. A SEFAZ só entrega as notas dos últimos ~3 meses; as mais antigas entram por “Importar XMLs” (do contador, do portal ou dos fornecedores).</p>
       </div>
 
       <ManifestarDialog alvo={manifAlvo} onFechar={() => setManifAlvo(null)} onFeito={(t) => { setManifAlvo(null); setMsg({ tipo: "ok", texto: t }); carregar(); }} />
+      <DetalheRecebidaDialog nota={detalhe} onFechar={() => setDetalhe(null)} />
       <VincularDialog nota={vincAlvo} onFechar={() => setVincAlvo(null)} onFeito={() => { setVincAlvo(null); carregar(); }} />
     </div>
   );
@@ -317,6 +304,61 @@ function VincularDialog({ nota, onFechar, onFeito }: { nota: Nota | null; onFech
         </div>
         {erro && <p className="text-sm text-danger">{erro}</p>}
         <DialogFooter><Button variant="outline" onClick={onFechar}>Cancelar</Button><Button disabled={!sel} onClick={salvar}>Vincular</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type DetalheXml = {
+  natOp: string; numero: string; serie: string; emissao: string | null; infCpl: string | null;
+  itens: { nItem: number; cProd: string; xProd: string; ncm: string | null; cfop: string | null; uCom: string; qCom: number; vUnCom: number; vProd: number; vDesc: number; vICMS: number; vIPI: number }[];
+  totais: { vProd: number; vFrete: number; vDesc: number; vIPI: number; vICMS: number; vNF: number };
+  duplicatas: { numero: string | null; vencimento: string | null; valor: number }[];
+  pagamentos: { meio: string; valor: number }[];
+};
+
+function DetalheRecebidaDialog({ nota, onFechar }: { nota: Nota | null; onFechar: () => void }) {
+  const [d, setD] = useState<DetalheXml | null>(null);
+  const [aviso, setAviso] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  useEffect(() => {
+    if (!nota) return;
+    setD(null); setAviso(""); setCarregando(true);
+    fetch(`/api/fiscal/entrada/${nota.id}`).then((r) => r.json()).then((j) => { setD(j.data ?? null); setAviso(j.aviso ?? j.error ?? ""); }).finally(() => setCarregando(false));
+  }, [nota]);
+  return (
+    <Dialog open={!!nota} onOpenChange={(v) => !v && onFechar()}>
+      <DialogContent className="sm:max-w-[min(96vw,1000px)] max-h-[90vh] overflow-y-auto">
+        <DialogHeader><DialogTitle>NF {nota?.numero}{nota?.serie ? ` / ${nota.serie}` : ""} — {nota?.fornecedorNome ?? nota?.emitenteNome}</DialogTitle></DialogHeader>
+        <p className="text-xs text-muted-foreground">{nota && `${cnpjFmt(nota.emitenteCnpj)} · emitida em ${dataBr(nota.dataEmissao)} · ${fmt(nota.valorTotal)}`}{d?.natOp ? ` · ${d.natOp}` : ""}</p>
+        <p className="text-[11px] font-mono text-muted-foreground break-all">{nota?.chave}</p>
+        {carregando && <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>}
+        {aviso && <p className="text-sm text-muted-foreground">{aviso}</p>}
+        {d && (
+          <div className="space-y-3 text-sm">
+            <div className="border border-border rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted text-muted-foreground"><tr><th className="text-left px-2 py-1.5">#</th><th className="text-left px-2 py-1.5">Produto</th><th className="text-left px-2 py-1.5">NCM</th><th className="text-left px-2 py-1.5">CFOP</th><th className="text-right px-2 py-1.5">Qtd</th><th className="text-right px-2 py-1.5">Unit.</th><th className="text-right px-2 py-1.5">Total</th><th className="text-right px-2 py-1.5">ICMS</th><th className="text-right px-2 py-1.5">IPI</th></tr></thead>
+                <tbody className="divide-y divide-border">
+                  {d.itens.map((i) => (
+                    <tr key={i.nItem}><td className="px-2 py-1">{i.nItem}</td><td className="px-2 py-1"><span className="text-muted-foreground">{i.cProd}</span> {i.xProd}</td><td className="px-2 py-1 font-mono">{i.ncm ?? "—"}</td><td className="px-2 py-1 font-mono">{i.cfop ?? "—"}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{i.qCom.toLocaleString("pt-BR")} {i.uCom}</td><td className="px-2 py-1 text-right tabular-nums">{fmt(i.vUnCom)}</td><td className="px-2 py-1 text-right tabular-nums">{fmt(i.vProd)}</td><td className="px-2 py-1 text-right tabular-nums">{i.vICMS ? fmt(i.vICMS) : "—"}</td><td className="px-2 py-1 text-right tabular-nums">{i.vIPI ? fmt(i.vIPI) : "—"}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-x-5 text-xs text-muted-foreground">
+              <span>Produtos {fmt(d.totais.vProd)}</span>{d.totais.vFrete > 0 && <span>Frete {fmt(d.totais.vFrete)}</span>}{d.totais.vDesc > 0 && <span>Desconto {fmt(d.totais.vDesc)}</span>}<span>ICMS {fmt(d.totais.vICMS)}</span><span>IPI {fmt(d.totais.vIPI)}</span><span className="text-foreground font-semibold text-sm">Total {fmt(d.totais.vNF)}</span>
+            </div>
+            {(d.duplicatas.length > 0 || d.pagamentos.length > 0) && (
+              <p className="text-xs text-muted-foreground">
+                {d.pagamentos.length > 0 && <>Pagamento: {d.pagamentos.map((p) => `${p.meio} ${fmt(p.valor)}`).join(", ")}. </>}
+                {d.duplicatas.length > 0 && <>Duplicatas: {d.duplicatas.map((x) => `${x.numero ?? "—"} ${x.vencimento ? dataBr(`${x.vencimento}T12:00:00`) : ""} ${fmt(x.valor)}`).join(" · ")}</>}
+              </p>
+            )}
+            {d.infCpl && <p className="text-xs text-muted-foreground whitespace-pre-wrap">{d.infCpl}</p>}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

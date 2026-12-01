@@ -26,8 +26,10 @@ export async function GET(req: NextRequest) {
     const comNota = await db.notaFiscal.findMany({ where: { pedidoVendaId: { in: pedidos.map((p) => p.id) }, status: { notIn: ["CANCELADA"] } }, select: { pedidoVendaId: true, numero: true, status: true } });
     return NextResponse.json({ data: pedidos.map((p) => ({ ...p, valorTotal: Number(p.valorTotal), notas: comNota.filter((n) => n.pedidoVendaId === p.id).map((n) => ({ numero: n.numero > 0 ? n.numero : null, status: n.status })) })) });
   }
-  const where: Prisma.NotaFiscalWhereInput = { empresaId, modelo: "NFE" };
+  const where: Prisma.NotaFiscalWhereInput = { empresaId, modelo: { in: ["NFE", "NFCE"] } };
   if (sp.get("status")) where.status = sp.get("status") as Prisma.NotaFiscalWhereInput["status"];
+  const de = sp.get("de"), ate = sp.get("ate");
+  if (de || ate) where.dataEmissao = { ...(de ? { gte: new Date(`${de}T00:00:00`) } : {}), ...(ate ? { lte: new Date(`${ate}T23:59:59`) } : {}) };
   const q = (sp.get("q") ?? "").trim();
   if (q) {
     const n = Number(q.replace(/\D/g, ""));
@@ -39,7 +41,7 @@ export async function GET(req: NextRequest) {
     ];
   }
   const [notas, operacoes, ef] = await Promise.all([
-    db.notaFiscal.findMany({ where, orderBy: [{ dataEmissao: "desc" }], take: 300 }),
+    db.notaFiscal.findMany({ where, orderBy: [{ dataEmissao: "desc" }, { numero: "desc" }], take: 2000 }),
     db.operacaoFiscal.findMany({ where: { empresaId, ativo: true, tipoOperacao: 1 }, select: { id: true, codigo: true, descricao: true }, orderBy: { codigo: "asc" } }),
     db.empresaFiscal.findUnique({ where: { empresaId }, select: { ambiente: true, provedor: true } }),
   ]);
@@ -50,7 +52,7 @@ export async function GET(req: NextRequest) {
       id: n.id, serie: n.serie, numero: n.numero > 0 ? n.numero : null, status: n.status, ambiente: n.ambiente, dataEmissao: n.dataEmissao,
       dataAutorizacao: n.dataAutorizacao, chave: n.chave, naturezaOperacao: n.naturezaOperacao, destinatario: (n.destSnapshot as { nome?: string })?.nome ?? "—",
       vTotal: Number(n.vTotal), motivoRejeicao: n.motivoRejeicao, pedido: n.pedidoVendaId ? { id: n.pedidoVendaId, numero: pn.get(n.pedidoVendaId) ?? "—" } : null,
-      temDanfe: !!n.danfeUrl, temXml: !!n.xmlUrl,
+      temDanfe: !!n.danfeUrl, temXml: !!n.xmlUrl, origem: n.origem,
     })),
     operacoes, config: ef,
   });

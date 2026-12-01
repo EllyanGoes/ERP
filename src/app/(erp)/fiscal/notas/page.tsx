@@ -15,13 +15,15 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePersistedState } from "@/lib/use-persisted-state";
+import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
+import DatePicker from "@/components/shared/DatePicker";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, Download, FileText, Loader2, Plus, RefreshCw, Search, Send, Trash2 } from "lucide-react";
+import { Download, FileText, Loader2, Plus, RefreshCw, Search, Send, Trash2 } from "lucide-react";
 
 type Nota = {
   id: string; serie: number; numero: number | null; status: string; ambiente: string; dataEmissao: string; dataAutorizacao: string | null;
   chave: string | null; naturezaOperacao: string; destinatario: string; vTotal: number; motivoRejeicao: string | null;
-  pedido: { id: string; numero: string } | null; temDanfe: boolean; temXml: boolean;
+  pedido: { id: string; numero: string } | null; temDanfe: boolean; temXml: boolean; origem: string;
 };
 type Operacao = { id: string; codigo: string; descricao: string };
 
@@ -49,35 +51,38 @@ export default function NotasEmitidasPage() {
   const [config, setConfig] = useState<{ ambiente: string; provedor: string } | null>(null);
   const [status, setStatus] = usePersistedState("fiscal-notas:status", "");
   const [busca, setBusca] = useState("");
+  const [de, setDe] = usePersistedState("fiscal-notas:de", "");
+  const [ate, setAte] = usePersistedState("fiscal-notas:ate", "");
   const [nova, setNova] = useState(false);
   const [aberta, setAberta] = useState<string | null>(null);
   const [erro, setErro] = useState("");
 
   const carregar = useCallback(async () => {
-    const qs = new URLSearchParams({ ...(status ? { status } : {}), ...(busca.trim() ? { q: busca.trim() } : {}) });
+    const qs = new URLSearchParams({ ...(status ? { status } : {}), ...(busca.trim() ? { q: busca.trim() } : {}), ...(de ? { de } : {}), ...(ate ? { ate } : {}) });
     const r = await fetch(`/api/fiscal/notas?${qs}`);
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setErro(j.error ?? "Falha ao carregar."); setNotas([]); return; }
     setNotas(j.data); setOperacoes(j.operacoes ?? []); setConfig(j.config ?? null);
-  }, [status, busca]);
+  }, [status, busca, de, ate]);
   useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [carregar]);
 
   const lista = notas ?? [];
   return (
     <div>
-      <PageHeader title="Notas emitidas" subtitle="NF-e de saída — emissão a partir do pedido de venda, DANFE, XML, cancelamento e carta de correção"
-        actions={<Button onClick={() => setNova(true)}><Plus className="w-4 h-4 mr-1.5" /> Nova NF-e</Button>} />
+      <PageHeader title="Notas emitidas" subtitle="Arquivo das NF-e de saída da empresa — importadas do XML (emissor atual, contador) ou emitidas pelo ERP"
+        actions={<div className="flex gap-2">
+          {operacoes.length > 0 && <Button variant="outline" onClick={() => setNova(true)}><Plus className="w-4 h-4 mr-1.5" /> Nova NF-e</Button>}
+          <ImportarXmlFiscal onConcluido={carregar} variant="default" />
+        </div>} />
       <div className="px-8 pb-8 space-y-4">
         {config?.ambiente === "HOMOLOGACAO" && (
           <p className="text-sm rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-foreground">Ambiente de <b>homologação</b>: as notas são de teste, sem valor fiscal.</p>
         )}
-        {operacoes.length === 0 && notas !== null && (
-          <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
-            <AlertTriangle className="w-4 h-4 text-warning mt-0.5 shrink-0" />
-            <p className="text-muted-foreground">Para emitir falta cadastrar a parte fiscal (de preferência com o contador):{" "}
-              <Link href="/fiscal/cadastros/operacoes" className="text-info underline">Operações Fiscais</Link>,{" "}
-              <Link href="/fiscal/cadastros/regras" className="text-info underline">Regras de Tributação</Link> (CFOP/CST/alíquotas) e{" "}
-              <Link href="/fiscal/cadastros/series" className="text-info underline">Séries</Link>; e o NCM de cada produto vendido.</p>
+        {notas !== null && lista.length === 0 && !busca && !status && !de && !ate && (
+          <div className="rounded-lg border border-info/30 bg-info/5 px-4 py-3 text-sm text-muted-foreground">
+            A SEFAZ não fornece a lista das notas que a própria empresa emitiu — elas ficam no sistema que as emitiu.
+            Exporte os XMLs desse emissor (ou peça ao contador) e use <b className="text-foreground">Importar XMLs</b>: o ERP separa
+            sozinho as emitidas, as recebidas e os cancelamentos, e guarda tudo para consulta.
           </div>
         )}
         {erro && <p className="text-sm text-danger">{erro}</p>}
@@ -86,17 +91,19 @@ export default function NotasEmitidasPage() {
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Número, destinatário ou chave…" className="pl-8" />
           </div>
+          <DatePicker value={de} onChange={(v) => setDe(v ?? "")} placeholder="De" className="w-36" />
+          <DatePicker value={ate} onChange={(v) => setAte(v ?? "")} placeholder="Até" className="w-36" />
           <SelectMenu value={status} onChange={setStatus} className="w-48" options={[{ value: "", label: "Todas as situações" }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
           <span className="ml-auto text-xs text-muted-foreground">{lista.length} nota(s) · {fmt(lista.filter((n) => n.status === "AUTORIZADA").reduce((t, n) => t + n.vTotal, 0))} autorizadas</span>
         </div>
         <div className="border border-border rounded-lg overflow-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted text-xs text-muted-foreground">
-              <tr><th className="text-left px-3 py-2">NF-e</th><th className="text-left px-3 py-2">Emissão</th><th className="text-left px-3 py-2">Destinatário</th><th className="text-left px-3 py-2">Operação</th><th className="text-right px-3 py-2">Valor</th><th className="text-left px-3 py-2">Situação</th><th className="text-left px-3 py-2">Pedido</th><th className="w-20" /></tr>
+              <tr><th className="text-left px-3 py-2">NF-e</th><th className="text-left px-3 py-2">Emissão</th><th className="text-left px-3 py-2">Destinatário</th><th className="text-left px-3 py-2">Operação</th><th className="text-right px-3 py-2">Valor</th><th className="text-left px-3 py-2">Situação</th><th className="text-left px-3 py-2">Pedido / origem</th><th className="w-20" /></tr>
             </thead>
             <tbody className="divide-y divide-border">
               {notas === null && <tr><td colSpan={8} className="py-12 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
-              {notas !== null && lista.length === 0 && <tr><td colSpan={8} className="py-12 text-center text-muted-foreground">Nenhuma nota emitida pelo ERP ainda.</td></tr>}
+              {notas !== null && lista.length === 0 && <tr><td colSpan={8} className="py-12 text-center text-muted-foreground">Nenhuma nota no período/filtro.</td></tr>}
               {lista.map((n) => {
                 const s = STATUS[n.status] ?? STATUS.EM_DIGITACAO;
                 return (
@@ -107,7 +114,7 @@ export default function NotasEmitidasPage() {
                     <td className="px-3 py-1.5 text-xs text-muted-foreground">{n.naturezaOperacao}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{fmt(n.vTotal)}</td>
                     <td className="px-3 py-1.5"><span className={cn("text-xs rounded px-1.5 py-0.5", s.cls)} title={n.motivoRejeicao ?? undefined}>{s.label}</span></td>
-                    <td className="px-3 py-1.5 text-xs">{n.pedido?.numero ?? "—"}</td>
+                    <td className="px-3 py-1.5 text-xs">{n.pedido?.numero ?? (n.origem === "IMPORTADA" ? <span className="text-muted-foreground">XML importado</span> : "—")}</td>
                     <td className="px-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       {n.temDanfe && <a href={`/api/fiscal/notas/${n.id}/arquivo?tipo=danfe`} target="_blank" rel="noreferrer" className="text-xs text-info hover:underline mr-2">DANFE</a>}
                       {n.temXml && <a href={`/api/fiscal/notas/${n.id}/arquivo?tipo=xml`} className="text-xs text-info hover:underline">XML</a>}
@@ -181,7 +188,7 @@ type Detalhe = {
   itens: { id: string; ordem: number; codigo: string; descricao: string; ncm: string; cfop: string; cstIcms: string | null; unidade: string; quantidade: number; vUnitario: number; vDesconto: number; vTotal: number; aliqIcms: number | null; vIcms: number | null; vIpi: number | null; vPis: number | null; vCofins: number | null }[];
   eventos: { id: string; tipo: string; status: string; justificativa: string | null; correcao: string | null; dataEvento: string; sequencia: number }[];
   totais: { vProdutos: number; vDesconto: number; vFrete: number; vIcms: number; vIpi: number; vPis: number; vCofins: number; vTotal: number };
-  pendencias: string[]; pedido: { id: string; numero: string } | null; xmlUrl: string | null; danfeUrl: string | null;
+  pendencias: string[]; pedido: { id: string; numero: string } | null; xmlUrl: string | null; danfeUrl: string | null; origem: string;
 };
 
 function NotaDialog({ id, onFechar }: { id: string | null; onFechar: () => void }) {
@@ -323,8 +330,8 @@ function NotaDialog({ id, onFechar }: { id: string | null; onFechar: () => void 
             <div className="flex gap-2">
               {n.danfeUrl && <a href={`/api/fiscal/notas/${n.id}/arquivo?tipo=danfe`} target="_blank" rel="noreferrer"><Button variant="outline" size="sm"><Download className="w-3.5 h-3.5 mr-1" /> DANFE</Button></a>}
               {n.xmlUrl && <a href={`/api/fiscal/notas/${n.id}/arquivo?tipo=xml`}><Button variant="outline" size="sm"><Download className="w-3.5 h-3.5 mr-1" /> XML</Button></a>}
-              {["ENVIANDO", "AUTORIZADA"].includes(n.status) && <Button variant="outline" size="sm" disabled={!!busy} onClick={() => acao("atualizar")}>{busy === "atualizar" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <RefreshCw className="w-3.5 h-3.5 mr-1" />} Consultar SEFAZ</Button>}
-              {n.status === "AUTORIZADA" && <>
+              {["ENVIANDO", "AUTORIZADA"].includes(n.status) && n.origem !== "IMPORTADA" && <Button variant="outline" size="sm" disabled={!!busy} onClick={() => acao("atualizar")}>{busy === "atualizar" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <RefreshCw className="w-3.5 h-3.5 mr-1" />} Consultar SEFAZ</Button>}
+              {n.status === "AUTORIZADA" && n.origem !== "IMPORTADA" && <>
                 <Button variant="outline" size="sm" onClick={() => { setEvento("cce"); setTexto(""); }}>Carta de correção</Button>
                 <Button variant="outline" size="sm" className="text-danger" onClick={() => { setEvento("cancelar"); setTexto(""); }}>Cancelar nota</Button>
               </>}
