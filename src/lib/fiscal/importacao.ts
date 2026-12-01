@@ -21,6 +21,19 @@ export type ResultadoImportacao = {
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
+/** Violação de unique (P2002): outra gravação da MESMA nota chegou antes (importação × consulta automática). */
+export const ehDuplicata = (e: unknown) => (e as { code?: string })?.code === "P2002";
+
+/** Cria; se a mesma chave entrou no meio do caminho (corrida), atualiza a existente — nunca duplica. */
+async function criarOuAtualizarRecebido(empresaId: string, chave: string, criar: Prisma.DocumentoFiscalRecebidoUncheckedCreateInput, atualizar: Prisma.DocumentoFiscalRecebidoUncheckedUpdateInput) {
+  try { await db.documentoFiscalRecebido.create({ data: criar }); return true; }
+  catch (e) {
+    if (!ehDuplicata(e)) throw e;
+    await db.documentoFiscalRecebido.update({ where: { empresaId_chave: { empresaId, chave } }, data: atualizar });
+    return false;
+  }
+}
+
 async function mapaPorDocumento<T extends { id: string; cpfCnpj: string | null }>(lista: T[]) {
   return new Map(lista.filter((x) => x.cpfCnpj).map((x) => [somenteDigitos(x.cpfCnpj), x.id]));
 }
@@ -65,7 +78,9 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
 
   // ── Emitida pela empresa ────────────────────────────────────────────────
   if (nfe.emitente.cnpj === ctx.cnpj) {
-    const existe = await db.notaFiscal.findFirst({ where: { empresaId, chave: nfe.chave }, select: { id: true, xmlUrl: true, status: true } });
+    const existe = await db.notaFiscal.findFirst({ where: { empresaId, chave: nfe.chave }, select: { id: true, xmlUrl: true, status: true, origem: true } });
+    // Mesma nota que estava como "recebida" (resumo da SEFAZ antes do XML): sai de lá.
+    await db.documentoFiscalRecebido.deleteMany({ where: { empresaId, chave: nfe.chave } });
     const salvo = existe?.xmlUrl ? null : await uploadBlob(`fiscal/saida/${empresaId}/${nfe.chave}.xml`, Buffer.from(xml, "utf8"), "application/xml");
     const d = nfe.destinatario;
     const dest = {
@@ -89,11 +104,19 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
       ...(salvo ? { xmlUrl: salvo.url } : {}),
     };
     if (existe) {
-      // Não rebaixa uma nota cancelada nem uma emitida pelo próprio ERP.
-      await db.notaFiscal.update({ where: { id: existe.id }, data: { ...dados, status: existe.status === "CANCELADA" ? "CANCELADA" : autorizada ? "AUTORIZADA" : "REJEITADA", atualizadoPor: usuario } });
-      return { tipo: "EMITIDA", chave: nfe.chave, numero: nfe.numero, novo: false };
+      // Já existe: só completa. Nota emitida pelo próprio ERP mantém origem,
+      // situação e vínculos (o XML só acrescenta o que faltar); cancelada continua cancelada.
+      if (existe.origem === "ERP") {
+        if (salvo) await db.notaFiscal.update({ where: { id: existe.id }, data: { xmlUrl: salvo.url } });
+      } else {
+        await db.notaFiscal.update({ where: { id: existe.id }, data: { ...dados, status: existe.status === "CANCELADA" ? "CANCELADA" : autorizada ? "AUTORIZADA" : "REJEITADA", atualizadoPor: usuario } });
+      }
+      return { tipo: "EMITIDA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: "Já estava no arquivo — atualizada, sem duplicar." };
     }
-    await db.notaFiscal.create({
+    // Mesmo número/série já ocupado por OUTRA chave (ex.: nota denegada, XML de outra empresa com CNPJ trocado).
+    const mesmoNumero = await db.notaFiscal.findFirst({ where: { empresaId, modelo: dados.modelo, serie: dados.serie, numero: dados.numero, ambiente: "PRODUCAO" }, select: { chave: true } });
+    if (mesmoNumero) return { tipo: "IGNORADA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: `Já existe a nota nº ${nfe.numero} série ${nfe.serie} com outra chave (${mesmoNumero.chave ?? "sem chave"}) — confira qual XML é o correto.` };
+    try { await db.notaFiscal.create({
       data: {
         empresaId, ...dados, status: autorizada ? "AUTORIZADA" : "REJEITADA", criadoPor: usuario,
         itens: {
@@ -104,7 +127,10 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
           })),
         },
       },
-    });
+    }); } catch (e) {
+      if (!ehDuplicata(e)) throw e;
+      return { tipo: "EMITIDA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: "Já estava no arquivo (gravada ao mesmo tempo pela consulta automática) — sem duplicar." };
+    }
     return { tipo: "EMITIDA", chave: nfe.chave, numero: nfe.numero, novo: true };
   }
 
@@ -118,9 +144,13 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
       xmlCompleto: true, fornecedorId: ctx.fornecedores.get(nfe.emitente.cnpj) ?? null, ...(salvo ? { xmlUrl: salvo.url } : {}),
       conteudoBusca: conteudoBuscaNfe(nfe),
     };
-    if (existe) await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: dados });
-    else await db.documentoFiscalRecebido.create({ data: { empresaId, chave: nfe.chave, origem: "IMPORT_XML", criadoPor: usuario, ...dados } });
-    return { tipo: "RECEBIDA", chave: nfe.chave, numero: nfe.numero, novo: !existe };
+    // Já veio da SEFAZ? Só completa (mantém manifestação, vínculo, etiquetas e a origem).
+    if (existe) {
+      await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: dados });
+      return { tipo: "RECEBIDA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: "Já estava no arquivo — atualizada, sem duplicar." };
+    }
+    const novo = await criarOuAtualizarRecebido(empresaId, nfe.chave, { empresaId, chave: nfe.chave, origem: "IMPORT_XML", criadoPor: usuario, ...dados }, dados);
+    return { tipo: "RECEBIDA", chave: nfe.chave, numero: nfe.numero, novo };
   }
 
   return { tipo: "IGNORADA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: `Nota de ${nfe.emitente.nome} para ${nfe.destinatario.nome || "outro destinatário"} — não envolve o CNPJ desta empresa (troque a empresa ativa se for de outra do grupo).` };
@@ -144,9 +174,12 @@ export async function importarCte(ctx: CtxImportacao, xml: string, usuario: stri
     conteudoBusca: [c.natOp, c.emitente.nome, c.remetente?.nome, c.destinatario?.nome, c.produtoPredominante, c.municipioInicio, c.municipioFim, ...c.chavesNfe].filter(Boolean).join(" ").toUpperCase(),
     ...(salvo ? { xmlUrl: salvo.url } : {}),
   };
-  if (existe) await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: dados });
-  else await db.documentoFiscalRecebido.create({ data: { empresaId, chave: c.chave, origem, statusVinculo: "IGNORADA", criadoPor: usuario, ...dados } });
-  return { tipo: "CTE", chave: c.chave, numero: c.numero, novo: !existe };
+  if (existe) {
+    await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: dados });
+    return { tipo: "CTE", chave: c.chave, numero: c.numero, novo: false, mensagem: "Já estava no arquivo — atualizado, sem duplicar." };
+  }
+  const novo = await criarOuAtualizarRecebido(empresaId, c.chave, { empresaId, chave: c.chave, origem, statusVinculo: "IGNORADA", criadoPor: usuario, ...dados }, dados);
+  return { tipo: "CTE", chave: c.chave, numero: c.numero, novo };
 }
 
 /** Pós-lote: vincula as recebidas às compras. */

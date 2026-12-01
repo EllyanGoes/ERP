@@ -57,9 +57,9 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
           <DialogHeader><DialogTitle>Importação de XMLs — {res?.length ?? 0} arquivo(s)</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
             {[
-              { l: "Emitidas", v: cont("EMITIDA"), d: `${cont("EMITIDA", true)} novas` },
-              { l: "Recebidas", v: cont("RECEBIDA"), d: `${cont("RECEBIDA", true)} novas` },
-              { l: "CT-e", v: cont("CTE"), d: `${cont("CTE", true)} novos` },
+              { l: "Emitidas", v: cont("EMITIDA"), d: `${cont("EMITIDA", true)} novas · ${cont("EMITIDA", false)} já existiam` },
+              { l: "Recebidas", v: cont("RECEBIDA"), d: `${cont("RECEBIDA", true)} novas · ${cont("RECEBIDA", false)} já existiam` },
+              { l: "CT-e", v: cont("CTE"), d: `${cont("CTE", true)} novos · ${cont("CTE", false)} já existiam` },
               { l: "Cancelamentos", v: cont("CANCELAMENTO"), d: "aplicados" },
               { l: "Ignorados", v: ignoradas.length, d: "ver abaixo" },
             ].map((c) => (
@@ -75,7 +75,7 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
               {ignoradas.map((r, i) => <p key={i} className="px-3 py-1.5"><span className="font-medium">{r.nome}</span> — <span className="text-muted-foreground">{r.mensagem}</span></p>)}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Arquivo .zip: descompacte e selecione os XMLs (dá para selecionar todos de uma vez). Reimportar o mesmo XML não duplica.</p>
+          <p className="text-xs text-muted-foreground">Nada é duplicado: cada nota é identificada pela chave de acesso — a que já estava no arquivo (importada antes ou trazida pela consulta automática da SEFAZ) só é completada. Arquivo .zip: descompacte e selecione os XMLs.</p>
           <DialogFooter><Button onClick={() => setRes(null)}>Fechar</Button></DialogFooter>
         </DialogContent>
       </Dialog>

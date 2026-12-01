@@ -76,13 +76,22 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
           await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: { ...dados, ...(existe[CAMPO_ACHADO[nome]] ? {} : { [CAMPO_ACHADO[nome]]: new Date() }) } });
           rp.atualizadas++; res.atualizadas++;
         } else {
-          await db.documentoFiscalRecebido.create({
-            data: {
-              empresaId, chave: d.chave, nsu: d.nsu, origem: "DISTRIBUICAO", tipoDocumento: d.tipoDocumento,
-              fornecedorId: fornPorCnpj.get(d.emitenteCnpj) ?? null, [CAMPO_ACHADO[nome]]: new Date(), ...dados,
-            },
-          });
-          rp.novas++; res.novas++;
+          // Nota da própria empresa já guardada nas emitidas (XML importado antes): não duplica como recebida.
+          if (d.emitenteCnpj === cnpjEmpresa && await db.notaFiscal.findFirst({ where: { empresaId, chave: d.chave }, select: { id: true } })) continue;
+          try {
+            await db.documentoFiscalRecebido.create({
+              data: {
+                empresaId, chave: d.chave, nsu: d.nsu, origem: "DISTRIBUICAO", tipoDocumento: d.tipoDocumento,
+                fornecedorId: fornPorCnpj.get(d.emitenteCnpj) ?? null, [CAMPO_ACHADO[nome]]: new Date(), ...dados,
+              },
+            });
+            rp.novas++; res.novas++;
+          } catch (e) {
+            // A mesma nota entrou ao mesmo tempo (importação de XML / outro provedor): só atualiza.
+            if ((e as { code?: string })?.code !== "P2002") throw e;
+            await db.documentoFiscalRecebido.update({ where: { empresaId_chave: { empresaId, chave: d.chave } }, data: { ...dados, [CAMPO_ACHADO[nome]]: new Date() } });
+            rp.atualizadas++; res.atualizadas++;
+          }
         }
       }
       if (r.ultimoNsu && r.ultimoNsu !== cursor) {
