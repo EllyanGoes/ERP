@@ -9,7 +9,7 @@
 import type { Prisma } from "@prisma/client";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { uploadBlob } from "@/lib/blob";
-import { conteudoBuscaNfe, lerCancelamentoXml, parseNfeXml } from "@/lib/nfe-xml";
+import { conteudoBuscaNfe, lerEventoFiscalXml, parseNfeXml } from "@/lib/nfe-xml";
 import { ehXmlCte, papelNoCte, parseCteXml } from "@/lib/cte-xml";
 import { somenteDigitos } from "@/lib/fiscal/provider";
 import { vincularAutomatico } from "@/lib/fiscal/entrada";
@@ -52,22 +52,36 @@ export type CtxImportacao = Awaited<ReturnType<typeof contextoImportacao>>;
 export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario: string): Promise<ResultadoImportacao> {
   const { empresaId } = ctx;
 
-  // Cancelamento (evento): marca a nota já guardada.
-  const canc = lerCancelamentoXml(xml);
-  if (canc) {
-    const emitida = await db.notaFiscal.findFirst({ where: { empresaId, chave: canc.chave } });
-    if (emitida) {
-      await db.notaFiscal.update({ where: { id: emitida.id }, data: { status: "CANCELADA", atualizadoPor: usuario } });
-      const ja = await db.notaFiscalEvento.findFirst({ where: { notaFiscalId: emitida.id, tipo: "CANCELAMENTO" } });
-      if (!ja) await db.notaFiscalEvento.create({ data: { notaFiscalId: emitida.id, tipo: "CANCELAMENTO", status: "REGISTRADO", protocolo: canc.protocolo, justificativa: "Importado do XML do evento", dataEvento: canc.data ? new Date(canc.data) : new Date(), criadoPor: usuario } });
-      return { tipo: "CANCELAMENTO", chave: canc.chave, numero: String(emitida.numero), novo: !ja };
+  // Eventos (cancelamento, carta de correção…) de NF-e ou CT-e: aplicados à nota já guardada.
+  const ev = lerEventoFiscalXml(xml);
+  if (ev) {
+    const emitida = await db.notaFiscal.findFirst({ where: { empresaId, chave: ev.chave }, select: { id: true } });
+    const recebida = emitida ? null : await db.documentoFiscalRecebido.findUnique({ where: { empresaId_chave: { empresaId, chave: ev.chave } }, select: { id: true } });
+    if (!emitida && !recebida) return { tipo: "IGNORADA", chave: ev.chave, numero: null, novo: false, mensagem: `Evento (${ev.descricao ?? ev.tipo}) de um documento que não está no arquivo — importe a nota/CT-e antes.` };
+    const dataEv = ev.data ? new Date(ev.data) : new Date();
+    if (ev.tipo === "110111") { // cancelamento
+      if (emitida) {
+        await db.notaFiscal.update({ where: { id: emitida.id }, data: { status: "CANCELADA", atualizadoPor: usuario } });
+        const ja = await db.notaFiscalEvento.findFirst({ where: { notaFiscalId: emitida.id, tipo: "CANCELAMENTO" } });
+        if (!ja) await db.notaFiscalEvento.create({ data: { notaFiscalId: emitida.id, tipo: "CANCELAMENTO", status: "REGISTRADO", protocolo: ev.protocolo, justificativa: ev.texto ?? "Importado do XML do evento", dataEvento: dataEv, criadoPor: usuario } });
+        return { tipo: "CANCELAMENTO", chave: ev.chave, numero: null, novo: !ja };
+      }
+      await db.documentoFiscalRecebido.update({ where: { id: recebida!.id }, data: { situacaoSefaz: "CANCELADA" } });
+      return { tipo: "CANCELAMENTO", chave: ev.chave, numero: null, novo: true };
     }
-    const recebida = await db.documentoFiscalRecebido.findUnique({ where: { empresaId_chave: { empresaId, chave: canc.chave } } });
-    if (recebida) {
-      await db.documentoFiscalRecebido.update({ where: { id: recebida.id }, data: { situacaoSefaz: "CANCELADA" } });
-      return { tipo: "CANCELAMENTO", chave: canc.chave, numero: null, novo: true };
+    if (ev.tipo === "110110") { // carta de correção
+      if (emitida) {
+        const ja = await db.notaFiscalEvento.findFirst({ where: { notaFiscalId: emitida.id, tipo: "CARTA_CORRECAO", sequencia: ev.sequencia } });
+        if (!ja) await db.notaFiscalEvento.create({ data: { notaFiscalId: emitida.id, tipo: "CARTA_CORRECAO", sequencia: ev.sequencia, status: "REGISTRADO", protocolo: ev.protocolo, correcao: ev.texto, dataEvento: dataEv, criadoPor: usuario } });
+        return { tipo: "CANCELAMENTO", chave: ev.chave, numero: null, novo: !ja, mensagem: "Carta de correção" };
+      }
+      // Recebida: a CC-e fica nos comentários da nota (histórico visível no visualizador).
+      const texto = `Carta de correção nº ${ev.sequencia} do emitente (${dataEv.toLocaleDateString("pt-BR")}): ${ev.texto ?? ""}`.trim();
+      const ja = await db.fiscalComentario.findFirst({ where: { empresaId, chave: ev.chave, texto } });
+      if (!ja) await db.fiscalComentario.create({ data: { empresaId, chave: ev.chave, texto, autorNome: "SEFAZ (evento importado)" } });
+      return { tipo: "CANCELAMENTO", chave: ev.chave, numero: null, novo: !ja, mensagem: "Carta de correção" };
     }
-    return { tipo: "IGNORADA", chave: canc.chave, numero: null, novo: false, mensagem: "Cancelamento de uma nota que ainda não está no sistema — importe a nota antes." };
+    return { tipo: "IGNORADA", chave: ev.chave, numero: null, novo: false, mensagem: `Evento ${ev.descricao ?? ev.tipo} — sem efeito no arquivo.` };
   }
 
   if (ehXmlCte(xml)) return importarCte(ctx, xml, usuario);
@@ -151,6 +165,20 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
     }
     const novo = await criarOuAtualizarRecebido(empresaId, nfe.chave, { empresaId, chave: nfe.chave, origem: "IMPORT_XML", criadoPor: usuario, ...dados }, dados);
     return { tipo: "RECEBIDA", chave: nfe.chave, numero: nfe.numero, novo };
+  }
+
+  // A empresa só como transportadora: guarda nas recebidas, fora do fluxo de compras.
+  if (somenteDigitos(nfe.transporte?.cpfCnpj) === ctx.cnpj) {
+    const existe = await db.documentoFiscalRecebido.findUnique({ where: { empresaId_chave: { empresaId, chave: nfe.chave } }, select: { id: true, xmlUrl: true } });
+    const salvo = existe?.xmlUrl ? null : await uploadBlob(`fiscal/entrada/${empresaId}/${nfe.chave}.xml`, Buffer.from(xml, "utf8"), "application/xml");
+    const dados = {
+      tipoDocumento: "NFE", emitenteCnpj: nfe.emitente.cnpj, emitenteNome: nfe.emitente.fantasia || nfe.emitente.nome, emitenteUf: nfe.emitente.uf,
+      dataEmissao: nfe.emissao ? new Date(`${nfe.emissao}T12:00:00`) : null, valorTotal: nfe.totais.vNF, xmlCompleto: true,
+      conteudoBusca: conteudoBuscaNfe(nfe), ...(salvo ? { xmlUrl: salvo.url } : {}),
+    };
+    if (existe) { await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: dados }); return { tipo: "RECEBIDA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: "Já estava no arquivo — sem duplicar." }; }
+    const novo = await criarOuAtualizarRecebido(empresaId, nfe.chave, { empresaId, chave: nfe.chave, origem: "IMPORT_XML", statusVinculo: "IGNORADA", etiquetas: ["transporte"], criadoPor: usuario, ...dados }, dados);
+    return { tipo: "RECEBIDA", chave: nfe.chave, numero: nfe.numero, novo, mensagem: "Empresa é a transportadora" };
   }
 
   return { tipo: "IGNORADA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: `Nota de ${nfe.emitente.nome} para ${nfe.destinatario.nome || "outro destinatário"} — não envolve o CNPJ desta empresa (troque a empresa ativa se for de outra do grupo).` };

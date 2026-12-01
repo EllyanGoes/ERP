@@ -42,15 +42,24 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
     const inicio = Date.now();
     setProg({ feitos: 0, total: lista.length, inicio });
     // Monta os lotes (lendo os arquivos) e despacha com até PARALELO envios ao mesmo tempo.
-    const lotes: { nome: string; xml: string }[][] = [];
-    let atual: { nome: string; xml: string }[] = [];
-    let bytes = 0;
+    // Eventos (cancelamento, carta de correção) vão numa 2ª fase, depois de TODAS
+    // as notas — assim cada evento já encontra a sua nota no arquivo.
+    const notas: { nome: string; xml: string }[] = [], eventos: { nome: string; xml: string }[] = [];
     for (const f of lista) {
       const xml = await f.text();
-      if (atual.length && (bytes + xml.length > LOTE_BYTES || atual.length >= LOTE_ARQUIVOS)) { lotes.push(atual); atual = []; bytes = 0; }
-      atual.push({ nome: f.name, xml }); bytes += xml.length;
+      (/<(\w+:)?procEvento(NFe|CTe)[\s>]/.test(xml) ? eventos : notas).push({ nome: f.name, xml });
     }
-    if (atual.length) lotes.push(atual);
+    const montar = (arqs: { nome: string; xml: string }[]) => {
+      const out: { nome: string; xml: string }[][] = [];
+      let atual: { nome: string; xml: string }[] = [], bytes = 0;
+      for (const a of arqs) {
+        if (atual.length && (bytes + a.xml.length > LOTE_BYTES || atual.length >= LOTE_ARQUIVOS)) { out.push(atual); atual = []; bytes = 0; }
+        atual.push(a); bytes += a.xml.length;
+      }
+      if (atual.length) out.push(atual);
+      return out;
+    };
+    let lotes = montar(notas);
     let proximo = 0;
     const trabalhador = async () => {
       while (proximo < lotes.length) {
@@ -66,6 +75,8 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
         setProg((p) => p && { ...p, feitos: p.feitos + lote.length });
       }
     };
+    await Promise.all(Array.from({ length: Math.min(PARALELO, lotes.length) }, trabalhador));
+    lotes = montar(eventos); proximo = 0;
     await Promise.all(Array.from({ length: Math.min(PARALELO, lotes.length) }, trabalhador));
     if (ref.current) ref.current.value = "";
     setProg(null); setRes(todos);
@@ -101,7 +112,7 @@ export default function ImportarXmlFiscal({ onConcluido, variant = "outline" }: 
               { l: "Emitidas", v: cont("EMITIDA"), d: `${cont("EMITIDA", true)} novas · ${cont("EMITIDA", false)} já existiam` },
               { l: "Recebidas", v: cont("RECEBIDA"), d: `${cont("RECEBIDA", true)} novas · ${cont("RECEBIDA", false)} já existiam` },
               { l: "CT-e", v: cont("CTE"), d: `${cont("CTE", true)} novos · ${cont("CTE", false)} já existiam` },
-              { l: "Cancelamentos", v: cont("CANCELAMENTO"), d: "aplicados" },
+              { l: "Eventos", v: cont("CANCELAMENTO"), d: "cancelamentos e CC-e" },
               { l: "Ignorados", v: ignoradas.length, d: "ver abaixo" },
             ].map((c) => (
               <div key={c.l} className="rounded-lg border border-border px-3 py-2">

@@ -280,3 +280,19 @@ export function xmlFiscalBruto(xml: string): { inf: Record<string, unknown>; pro
   return { inf, prot };
   /* eslint-enable @typescript-eslint/no-explicit-any */
 }
+
+/**
+ * Evento de NF-e/CT-e (procEventoNFe / procEventoCTe): cancelamento (110111),
+ * carta de correção (110110) e outros. null se o XML não for um evento.
+ */
+export function lerEventoFiscalXml(xml: string): { chave: string; tipo: string; descricao: string | null; texto: string | null; data: string | null; protocolo: string | null; sequencia: number } | null {
+  if (!/<(\w+:)?(procEventoNFe|procEventoCTe|eventoCTe|evento)[\s>]/.test(xml) || /<infNFe[\s>]|<infCte[\s>]/.test(xml)) return null;
+  const chave = xml.match(/<ch(?:NFe|CTe)>(\d{44})<\/ch(?:NFe|CTe)>/)?.[1];
+  const tipo = xml.match(/<tpEvento>(\d+)<\/tpEvento>/)?.[1];
+  if (!chave || !tipo) return null;
+  const pega = (t: string) => xml.match(new RegExp(`<${t}>([^<]*)</${t}>`))?.[1] ?? null;
+  return {
+    chave, tipo, descricao: pega("descEvento"), texto: pega("xCorrecao") ?? pega("xJust") ?? pega("xCondUso"),
+    data: pega("dhRegEvento") ?? pega("dhEvento"), protocolo: pega("nProt"), sequencia: Number(pega("nSeqEvento") ?? 1) || 1,
+  };
+}
