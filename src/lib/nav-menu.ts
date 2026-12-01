@@ -341,6 +341,12 @@ export const mainModules: Module[] = [
     icon: Receipt,
     sections: [
       {
+        kind: "Processos",
+        items: [
+          { href: "/fiscal/entrada", label: "Notas Recebidas", icon: Inbox },
+        ],
+      },
+      {
         kind: "Cadastros",
         items: [
           { href: "/fiscal/cadastros/configuracao",      label: "Configuração Fiscal",  icon: Settings2 },

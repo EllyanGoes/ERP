@@ -67,6 +67,10 @@
     {
       "path": "/api/cron/processos-datajud",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/cron/fiscal-dfe",
+      "schedule": "20 10 * * *"
     }
   ],
   "functions": {

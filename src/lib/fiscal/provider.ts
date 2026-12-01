@@ -126,6 +126,8 @@ export interface DocumentoDFe {
   valorTotal?: number | null;
   situacaoSefaz?: string | null;
   xmlPath?: string | null; // presente quando o XML completo está disponível
+  /** Manifestação já registrada no provedor (CIENCIA | CONFIRMADA | DESCONHECIMENTO | NAO_REALIZADA | null). */
+  manifestacao?: string | null;
 }
 
 export type TipoManifestacao = "CIENCIA" | "CONFIRMACAO" | "DESCONHECIMENTO" | "NAO_REALIZADA";
@@ -161,7 +163,7 @@ export interface FiscalProvider {
   distribuicaoDFe(
     cred: CredencialFiscal,
     ultimoNsu: string,
-  ): Promise<{ documentos: DocumentoDFe[]; ultimoNsu: string }>;
+  ): Promise<{ documentos: DocumentoDFe[]; ultimoNsu: string; temMais: boolean }>;
   manifestar(
     cred: CredencialFiscal,
     chave: string,

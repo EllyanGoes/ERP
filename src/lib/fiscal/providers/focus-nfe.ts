@@ -256,34 +256,44 @@ export const focusNfeProvider: FiscalProvider = {
     return mapEvento(status, json);
   },
 
-  // Consulta de notas recebidas/destinadas (Distribuição DF-e via Focus).
-  // Cursor: NSU do ambiente nacional. Consumido pelo cron fiscal-dfe (F2).
-  async distribuicaoDFe(cred, ultimoNsu) {
+  // Notas recebidas (NF-e emitidas contra o CNPJ) — doc v2 "NFe Recebidas":
+  // GET /v2/nfes_recebidas?cnpj=&versao= devolve até 100 por chamada; o cursor é
+  // a `versao` (cabeçalho X-Max-Version = maior versão devolvida); X-Total-Count
+  // = total pendente (inclui o que passou do limite). `nfe_completa` indica XML
+  // completo disponível (resumo vira completo depois da manifestação), baixado
+  // em /v2/nfes_recebidas/{chave}.xml. Consumido por lib/fiscal/entrada.ts.
+  async distribuicaoDFe(cred, ultimaVersao) {
     const { status, json, raw } = await focusFetch(
       cred,
-      `/v2/nfes_recebidas?cnpj=${cred.cnpjEmitente}&nsu_maior_que=${encodeURIComponent(ultimoNsu)}`,
+      `/v2/nfes_recebidas?cnpj=${cred.cnpjEmitente}&versao=${encodeURIComponent(ultimaVersao || "0")}`,
     );
-    if (status >= 400) throw new Error(`Distribuição DF-e falhou (HTTP ${status}): ${json?.mensagem ?? raw.statusText}`);
+    if (status >= 400) throw new Error(`Consulta de NF-e recebidas falhou (HTTP ${status}): ${json?.mensagem ?? raw.statusText}`);
     const lista = (Array.isArray(json) ? (json as unknown as FocusJson[]) : (json?.data as FocusJson[]) ?? []) as FocusJson[];
-    let maiorNsu = ultimoNsu;
+    const MANIF: Record<string, string> = { ciencia: "CIENCIA", confirmacao: "CONFIRMADA", desconhecimento: "DESCONHECIMENTO", nao_realizada: "NAO_REALIZADA" };
+    let maior = Number(ultimaVersao || 0);
     const documentos: DocumentoDFe[] = lista.map((doc) => {
-      const nsu = String(doc.nsu ?? "");
-      if (nsu && BigInt(nsu || "0") > BigInt(maiorNsu || "0")) maiorNsu = nsu;
-      const temXmlCompleto = Boolean(doc.caminho_xml ?? doc.caminho_xml_nota_fiscal);
+      const versao = Number(doc.versao ?? 0);
+      if (versao > maior) maior = versao;
+      const chave = String(doc.chave_nfe ?? "").replace(/^NFe/, "");
+      // nfe_completa: boolean na NfeRecebidaCompleta, string no resumo (doc inconsistente).
+      const completa = doc.nfe_completa === true || doc.nfe_completa === "true" || doc.nfe_completa === "1" || doc.nfe_completa === 1;
       return {
-        chave: String(doc.chave_nfe ?? doc.chave ?? "").replace(/^NFe/, ""),
-        nsu,
-        tipoDocumento: temXmlCompleto ? "NFE" : "RESUMO_NFE",
-        emitenteCnpj: String(doc.cnpj_emitente ?? "").replace(/\D/g, ""),
-        emitenteNome: String(doc.nome_emitente ?? doc.razao_social_emitente ?? ""),
-        emitenteUf: (doc.uf_emitente as string) ?? null,
+        chave,
+        nsu: String(versao),
+        tipoDocumento: completa ? "NFE" : "RESUMO_NFE",
+        emitenteCnpj: String(doc.documento_emitente ?? doc.cnpj_emitente ?? "").replace(/\D/g, ""),
+        emitenteNome: String(doc.nome_emitente ?? ""),
+        emitenteUf: null,
         dataEmissao: (doc.data_emissao as string) ?? null,
         valorTotal: doc.valor_total != null ? Number(doc.valor_total) : null,
-        situacaoSefaz: (doc.situacao as string) ?? null,
-        xmlPath: (doc.caminho_xml as string) ?? (doc.caminho_xml_nota_fiscal as string) ?? null,
+        situacaoSefaz: doc.situacao ? String(doc.situacao).toUpperCase() : null,
+        xmlPath: completa ? `/v2/nfes_recebidas/${chave}.xml` : null,
+        manifestacao: doc.manifestacao_destinatario ? MANIF[String(doc.manifestacao_destinatario)] ?? null : null,
       };
     });
-    return { documentos, ultimoNsu: maiorNsu };
+    const header = Number(raw.headers.get("X-Max-Version") ?? 0);
+    const total = Number(raw.headers.get("X-Total-Count") ?? lista.length);
+    return { documentos, ultimoNsu: String(Math.max(maior, header || 0)), temMais: total > lista.length && lista.length > 0 };
   },
 
   async manifestar(cred, chave, evento, justificativa) {
