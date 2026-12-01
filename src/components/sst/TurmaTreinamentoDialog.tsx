@@ -39,7 +39,17 @@ export function CertificadoBadge({ s, solicitadoEm }: { s: StatusCertificado; so
   return <span className="text-[11px] text-muted-foreground">—</span>;
 }
 
-export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou }: { turmaId: string | null; onFechar: () => void; onMudou: () => void }) {
+export type AbaTurma = "certificados" | "lista" | "dados";
+
+/** Pop-up único da turma: abas Participantes e certificados · Lista de presença · Dados da turma (edição). */
+export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou, aba = "certificados", onAba, dados, versao = 0 }: {
+  turmaId: string | null; onFechar: () => void; onMudou: () => void;
+  aba?: AbaTurma; onAba?: (a: AbaTurma) => void;
+  /** Formulário de edição (aba Dados da turma) — vem da tela, que já tem tipos/colaboradores. */
+  dados?: React.ReactNode;
+  /** Muda depois de salvar os dados — recarrega o cabeçalho/participantes. */
+  versao?: number;
+}) {
   const [t, setT] = useState<Turma | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [salvando, setSalvando] = useState(false);
@@ -53,6 +63,7 @@ export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou }: {
     setT(j.data);
   }, [turmaId]);
   useEffect(() => { setT(null); setSel(new Set()); setErro(""); carregar(); }, [carregar]);
+  useEffect(() => { if (versao) carregar(); }, [versao]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function acao(corpo: Record<string, unknown>) {
     if (!turmaId) return;
@@ -86,7 +97,7 @@ export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou }: {
 
   return (
     <Dialog open={!!turmaId} onOpenChange={(v) => !v && onFechar()}>
-      <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-5xl h-[88vh] max-h-[88vh] overflow-y-auto content-start">
         <DialogHeader><DialogTitle>{t ? `${t.tipo.nome} — ${fmtData(t.data)}` : "Turma"}</DialogTitle></DialogHeader>
         {!t ? <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div> : (
           <div className="space-y-5">
@@ -96,8 +107,19 @@ export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou }: {
               {" · "}{t.participantes.length} participante(s)
             </p>
 
+            <nav className="flex gap-1 border-b border-border -mt-1">
+              {([
+                ["certificados", `Participantes e certificados${emite ? ` (${cont.emitidos}/${linhas.filter((l) => l.s !== "NAO_SE_APLICA").length})` : ""}`],
+                ["lista", `Lista de presença${t.listaPresencaDocumentoId ? " ✓" : ""}`],
+                ...(dados ? [["dados", "Dados da turma"]] : []),
+              ] as [AbaTurma, string][]).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => onAba?.(k)}
+                  className={cn("text-sm px-3 py-2 -mb-px border-b-2", aba === k ? "border-info text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}>{l}</button>
+              ))}
+            </nav>
+
             {/* Lista de presença */}
-            <section className="rounded-xl border border-border p-4">
+            {aba === "lista" && <section className="rounded-xl border border-border p-4">
               <div className="flex flex-wrap items-center gap-3">
                 <h3 className="text-sm font-semibold text-foreground flex-1">Lista de presença</h3>
                 <Button size="sm" variant="outline" className="gap-1.5" asChild>
@@ -118,10 +140,12 @@ export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou }: {
                   </div>
                 )}
               </div>
-            </section>
+            </section>}
+
+            {aba === "dados" && dados}
 
             {/* Certificados */}
-            <section className="rounded-xl border border-border p-4 space-y-3">
+            {aba === "certificados" && <section className="rounded-xl border border-border p-4 space-y-3">
               <div className="flex flex-wrap items-center gap-3">
                 <h3 className="text-sm font-semibold text-foreground flex-1">
                   Certificados
@@ -184,7 +208,7 @@ export default function TurmaTreinamentoDialog({ turmaId, onFechar, onMudou }: {
                 ))}</tbody>
               </table>
               {emite && <p className="text-[11px] text-muted-foreground flex items-center gap-1"><FileText className="w-3 h-3" /> Os certificados ficam no GED (SST › Certificados de treinamento), ligados ao colaborador.</p>}
-            </section>
+            </section>}
           </div>
         )}
       </DialogContent>

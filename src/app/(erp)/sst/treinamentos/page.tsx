@@ -45,8 +45,11 @@ function Treinamentos() {
   const [aba, setAba] = useState<"turmas" | "pendencias" | "certificados" | "tipos">(() => (searchParams.get("aba") === "certificados" ? "certificados" : "turmas"));
   // Detalhe da turma (comprovação): ?turma=<id> abre direto (links do painel/pendências).
   const [turmaAberta, setTurmaAberta] = useState<string | null>(() => searchParams.get("turma"));
-  function abrirComprovacao(id: string | null) {
+  // Um pop-up por turma, com abas: certificados · lista de presença · dados (edição).
+  const [abaTurma, setAbaTurma] = useState<"certificados" | "lista" | "dados">("certificados");
+  function abrirComprovacao(id: string | null, abaInicial: "certificados" | "lista" | "dados" = "certificados") {
     setTurmaAberta(id);
+    if (id) { setAbaTurma(abaInicial); const u = turmas.find((x) => x.id === id); if (u) popularForm(u); }
     const p = new URLSearchParams(searchParams.toString());
     if (id) p.set("turma", id); else p.delete("turma");
     router.replace(`/sst/treinamentos${p.size ? `?${p}` : ""}`, { scroll: false });
@@ -98,11 +101,20 @@ function Treinamentos() {
   const [uEditId, setUEditId] = useState<string | null>(null); const [uInstrutorId, setUInstrutorId] = useState("");
   const [uTipo, setUTipo] = useState(""); const [uData, setUData] = useState(hojeISO()); const [uInstrutor, setUInstrutor] = useState(""); const [uEntidade, setUEntidade] = useState(""); const [uCarga, setUCarga] = useState(""); const [uLista, setULista] = useState<string | null>(null); const [uObs, setUObs] = useState(""); const [uSel, setUSel] = useState<Record<string, boolean>>({}); const [uBusca, setUBusca] = useState("");
   function abrirTurma(tipoId = "") { setUEditId(null); setUInstrutorId(""); setUTipo(tipoId); setUData(hojeISO()); setUInstrutor(""); setUEntidade(""); setUCarga(""); setULista(null); setUObs(""); setUSel({}); setUBusca(""); setErro(""); setDlgTurma(true); }
-  function editarTurma(u: Turma) {
+  // Formulário de dados da turma: o mesmo da "Nova turma", aqui dentro do pop-up (aba Dados).
+  function popularForm(u: Turma) {
     setUEditId(u.id); setUTipo(u.tipo.id); setUData(u.data.slice(0, 10)); setUInstrutorId(u.instrutorId ?? ""); setUInstrutor(u.instrutor ?? ""); setUEntidade(u.entidade ?? "");
-    setUCarga(u.cargaHoraria ? String(u.cargaHoraria) : ""); setULista(u.listaPresencaDocumentoId); setUObs(u.observacoes ?? ""); setUBusca(""); setErro("");
-    setUSel(Object.fromEntries(u.participantes.map((p) => [p.colaboradorId, true]))); setDlgTurma(true);
+    setUCarga(u.cargaHoraria ? String(u.cargaHoraria) : ""); setULista(u.listaPresencaDocumentoId); setUObs(u.observacoes ?? ""); setUBusca(""); setErro(""); setOkTurma("");
+    setUSel(Object.fromEntries(u.participantes.map((p) => [p.colaboradorId, true])));
   }
+  const editarTurma = (u: Turma) => abrirComprovacao(u.id, "dados");
+  // Link direto (?turma=) chega antes da lista: popula o formulário quando ela carrega.
+  useEffect(() => {
+    if (!turmaAberta || uEditId === turmaAberta) return;
+    const u = turmas.find((x) => x.id === turmaAberta);
+    if (u) popularForm(u);
+  }, [turmaAberta, turmas]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [okTurma, setOkTurma] = useState("");
   const tipoSel = tipos.find((t) => t.id === uTipo);
   // pré-seleciona quem tem pendência desse tipo
   useEffect(() => { if (!dlgTurma || !uTipo || uEditId) return; const ids = pendencias.filter((p) => p.referenciaId === uTipo).map((p) => p.colaboradorId!); setUSel(Object.fromEntries(ids.map((i) => [i, true]))); }, [uTipo, dlgTurma]); // eslint-disable-line
@@ -110,16 +122,47 @@ function Treinamentos() {
     const ids = Object.entries(uSel).filter(([, v]) => v).map(([k]) => k);
     if (!uTipo || ids.length === 0) { setErro("Escolha o tipo e ao menos um participante."); return; }
     setSaving(true); setErro("");
-    const base = { tipoId: uTipo, data: uData, instrutorId: uInstrutorId || null, instrutor: uInstrutor || null, entidade: uEntidade || null, cargaHoraria: uCarga || null, listaPresencaDocumentoId: uLista, observacoes: uObs || null };
+    // Na edição a lista assinada é gravada pela aba Lista de presença — não sobrescreve aqui.
+    const base = { tipoId: uTipo, data: uData, instrutorId: uInstrutorId || null, instrutor: uInstrutor || null, entidade: uEntidade || null, cargaHoraria: uCarga || null, ...(uEditId ? {} : { listaPresencaDocumentoId: uLista }), observacoes: uObs || null };
     const res = uEditId
       ? await fetch(`/api/sst/treinamentos?id=${uEditId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...base, participantes: ids }) })
       : await fetch("/api/sst/treinamentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...base, participantes: ids.map((colaboradorId) => ({ colaboradorId })) }) });
     const j = await res.json().catch(() => ({})); setSaving(false);
     if (!res.ok) { setErro(j.error || "Erro"); return; }
-    setDlgTurma(false); load();
+    if (uEditId) { setOkTurma("Turma salva."); setTurmaVersao((v) => v + 1); } else setDlgTurma(false);
+    load();
   }
+  const [turmaVersao, setTurmaVersao] = useState(0);
   const [delTurma, setDelTurma] = useState<Turma | null>(null);
   async function excluirTurma() { if (!delTurma) return; setSaving(true); await fetch(`/api/sst/treinamentos?id=${delTurma.id}`, { method: "DELETE" }); setSaving(false); setDelTurma(null); load(); }
+
+  const formTurma = (
+    <>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2"><Label>Treinamento</Label><SelectMenu value={uTipo} onChange={setUTipo} placeholder="Selecionar…" options={tipos.filter((t) => t.ativo).map((t) => ({ value: t.id, label: t.norma ? `${t.nome} (${t.norma})` : t.nome }))} /></div>
+              <div><Label>Data</Label><DatePicker value={uData} onChange={setUData} /></div>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div><Label>Instrutor</Label><InstrutorSelect value={uInstrutorId} colaboradores={colabs.filter(participaSst)}
+                onChange={(i) => { setUInstrutorId(i?.id ?? ""); setUInstrutor(i?.nome ?? ""); setUEntidade(i?.entidade ?? ""); }} /></div>
+              <div><Label>Entidade</Label><Input value={uEntidade} onChange={(e) => setUEntidade(e.target.value)} placeholder="preenchida pelo instrutor" autoComplete="off" /></div>
+              <div><Label>Carga (h)</Label><Input type="number" autoComplete="off" value={uCarga} onChange={(e) => setUCarga(e.target.value)} placeholder={tipoSel?.cargaHoraria ? String(tipoSel.cargaHoraria) : ""} /></div>
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1"><Label>Participantes ({Object.values(uSel).filter(Boolean).length})</Label><input value={uBusca} onChange={(e) => setUBusca(e.target.value)} placeholder="filtrar…" className="text-xs border border-border rounded px-2 py-1 bg-card" /></div>
+              <div className="max-h-80 overflow-y-auto border border-border rounded-lg divide-y divide-border/60">
+                {colabs.filter((c) => participaSst(c) && (!uBusca || c.nome.toLowerCase().includes(uBusca.toLowerCase()))).map((c) => (
+                  <label key={c.id} className="flex items-center gap-2 px-3 py-1.5 text-sm cursor-pointer hover:bg-muted/40">
+                    <input type="checkbox" className="rounded" checked={!!uSel[c.id]} onChange={(e) => setUSel({ ...uSel, [c.id]: e.target.checked })} />
+                    <span className="flex-1 text-foreground">{c.nome}</span><span className="text-xs text-muted-foreground">{c.funcao?.nome ?? "sem função"}</span>
+                  </label>
+                ))}
+              </div>
+              {tipoSel?.validadeMeses && <p className="text-[11px] text-muted-foreground mt-1">Validade de cada participante: data + {tipoSel.validadeMeses} meses.</p>}
+            </div>
+            <div><Label>Conteúdo programático <span className="text-muted-foreground font-normal text-xs">(sai na lista de presença)</span></Label><Input value={uObs} onChange={(e) => setUObs(e.target.value)} placeholder="Ex.: riscos em altura, uso do cinto, ancoragem, resgate" autoComplete="off" /></div>
+    </>
+  );
 
   return (
     <div>
@@ -161,7 +204,7 @@ function Treinamentos() {
                       return <span className="whitespace-nowrap"><span className={em === st.length && st.length ? "text-success font-medium" : "text-foreground"}>{em}/{st.length}</span>{sol > 0 && <span className="text-info"> · {sol} aguardando</span>}{aSol > 0 && <span className="text-warning"> · {aSol} a solicitar</span>}</span>;
                     })()}</td>
                     <td className="px-3 py-2 text-right"><AcoesLinha acoes={[
-                      { label: "Comprovação (lista e certificados)", icon: <FileCheck2 className="w-4 h-4 mr-2" />, onClick: () => abrirComprovacao(u.id) },
+                      { label: "Certificados e lista", icon: <FileCheck2 className="w-4 h-4 mr-2" />, onClick: () => abrirComprovacao(u.id) },
                       { label: "Imprimir lista de presença", icon: <Printer className="w-4 h-4 mr-2" />, href: `/sst/treinamentos/${u.id}/lista` },
                       { label: "Editar", icon: <Pencil className="w-4 h-4 mr-2" />, onClick: () => editarTurma(u), separadorAntes: true },
                       { label: "Excluir", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setDelTurma(u), danger: true, separadorAntes: true },
@@ -282,31 +325,9 @@ function Treinamentos() {
 
       <Dialog open={dlgTurma} onOpenChange={setDlgTurma}>
         <DialogContent className="sm:max-w-3xl">
-          <DialogHeader><DialogTitle>{uEditId ? "Editar turma" : "Nova turma"}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Nova turma</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2"><Label>Treinamento</Label><SelectMenu value={uTipo} onChange={setUTipo} placeholder="Selecionar…" options={tipos.filter((t) => t.ativo).map((t) => ({ value: t.id, label: t.norma ? `${t.nome} (${t.norma})` : t.nome }))} /></div>
-              <div><Label>Data</Label><DatePicker value={uData} onChange={setUData} /></div>
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div><Label>Instrutor</Label><InstrutorSelect value={uInstrutorId} colaboradores={colabs.filter(participaSst)}
-                onChange={(i) => { setUInstrutorId(i?.id ?? ""); setUInstrutor(i?.nome ?? ""); setUEntidade(i?.entidade ?? ""); }} /></div>
-              <div><Label>Entidade</Label><Input value={uEntidade} onChange={(e) => setUEntidade(e.target.value)} placeholder="preenchida pelo instrutor" autoComplete="off" /></div>
-              <div><Label>Carga (h)</Label><Input type="number" autoComplete="off" value={uCarga} onChange={(e) => setUCarga(e.target.value)} placeholder={tipoSel?.cargaHoraria ? String(tipoSel.cargaHoraria) : ""} /></div>
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1"><Label>Participantes ({Object.values(uSel).filter(Boolean).length})</Label><input value={uBusca} onChange={(e) => setUBusca(e.target.value)} placeholder="filtrar…" className="text-xs border border-border rounded px-2 py-1 bg-card" /></div>
-              <div className="max-h-80 overflow-y-auto border border-border rounded-lg divide-y divide-border/60">
-                {colabs.filter((c) => participaSst(c) && (!uBusca || c.nome.toLowerCase().includes(uBusca.toLowerCase()))).map((c) => (
-                  <label key={c.id} className="flex items-center gap-2 px-3 py-1.5 text-sm cursor-pointer hover:bg-muted/40">
-                    <input type="checkbox" className="rounded" checked={!!uSel[c.id]} onChange={(e) => setUSel({ ...uSel, [c.id]: e.target.checked })} />
-                    <span className="flex-1 text-foreground">{c.nome}</span><span className="text-xs text-muted-foreground">{c.funcao?.nome ?? "sem função"}</span>
-                  </label>
-                ))}
-              </div>
-              {tipoSel?.validadeMeses && <p className="text-[11px] text-muted-foreground mt-1">Validade de cada participante: data + {tipoSel.validadeMeses} meses.</p>}
-            </div>
-            <div><Label>Conteúdo programático <span className="text-muted-foreground font-normal text-xs">(sai na lista de presença)</span></Label><Input value={uObs} onChange={(e) => setUObs(e.target.value)} placeholder="Ex.: riscos em altura, uso do cinto, ancoragem, resgate" autoComplete="off" /></div>
+            {formTurma}
             <div><Label>Lista de presença assinada</Label><UploadAnexo tipo="lista-presenca" titulo={`Lista de presença — ${tipoSel?.nome ?? "treinamento"} — ${uData}`} value={uLista} onChange={setULista} />
               <p className="text-[11px] text-muted-foreground mt-1">Imprima a lista pela turma (⋯ › Imprimir lista de presença) e anexe a assinada. Os certificados são anexados por participante, na comprovação da turma.</p></div>
             {erro && <p className="text-sm text-danger">{erro}</p>}
@@ -314,7 +335,15 @@ function Treinamentos() {
           <DialogFooter><Button variant="outline" onClick={() => setDlgTurma(false)}>Cancelar</Button><Button onClick={salvarTurma} disabled={saving}>{saving ? "Salvando…" : uEditId ? "Salvar" : "Registrar turma"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <TurmaTreinamentoDialog turmaId={turmaAberta} onFechar={() => abrirComprovacao(null)} onMudou={load} />
+      <TurmaTreinamentoDialog turmaId={turmaAberta} versao={turmaVersao} aba={abaTurma} onAba={setAbaTurma} onFechar={() => abrirComprovacao(null)} onMudou={load}
+        dados={
+          <div className="space-y-3">
+            {formTurma}
+            {erro && <p className="text-sm text-danger">{erro}</p>}
+            {okTurma && <p className="text-sm text-success">{okTurma}</p>}
+            <div className="flex justify-end"><Button onClick={salvarTurma} disabled={saving}>{saving ? "Salvando…" : "Salvar alterações"}</Button></div>
+          </div>
+        } />
       <ConfirmDialog open={!!delTipo} onOpenChange={(o) => !o && setDelTipo(null)} title="Excluir tipo?" description={delTipo?.nome ?? ""} onConfirm={excluirTipo} loading={saving} confirmLabel="Excluir" />
       <ConfirmDialog open={!!delTurma} onOpenChange={(o) => !o && setDelTurma(null)} title="Excluir turma?" description="Os participantes perdem o registro deste treinamento. Vai para a lixeira." onConfirm={excluirTurma} loading={saving} confirmLabel="Excluir" />
     </div>
