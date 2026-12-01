@@ -13,6 +13,14 @@ import { useSession } from "@/lib/session-context";
 import { useShortcuts } from "@/lib/shortcuts-context";
 import { cn } from "@/lib/utils";
 
+// Versão = data do build (AAAA.MM.DD) + 7 primeiros caracteres do commit.
+const VERSAO = (() => {
+  const commit = (process.env.NEXT_PUBLIC_BUILD_ID || "dev").slice(0, 7);
+  const t = process.env.NEXT_PUBLIC_BUILD_TIME ? new Date(process.env.NEXT_PUBLIC_BUILD_TIME) : null;
+  const data = t ? `${t.getFullYear()}.${String(t.getMonth() + 1).padStart(2, "0")}.${String(t.getDate()).padStart(2, "0")}` : "local";
+  return { commit, rotulo: `${data} · ${commit}`, quando: t ? t.toLocaleString("pt-BR") : "local" };
+})();
+
 export default function UserMenu() {
   const { user } = useSession();
   const { openShortcuts } = useShortcuts();
@@ -167,6 +175,11 @@ export default function UserMenu() {
               <LogOut className="w-4 h-4" />
               Sair
             </button>
+          </div>
+
+          {/* Versão do sistema: data do build + commit (discreto, no rodapé do menu). */}
+          <div className="border-t border-border px-4 py-1.5 text-[10px] text-muted-foreground/70 tabular-nums select-text" title={`Commit ${VERSAO.commit} · build ${VERSAO.quando}`}>
+            Versão {VERSAO.rotulo}
           </div>
         </div>,
         document.body

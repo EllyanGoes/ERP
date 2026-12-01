@@ -4,6 +4,8 @@ const nextConfig = {
   // /api/versao para avisar "Nova versão disponível".
   env: {
     NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || "dev",
+    // Data/hora do build (versão exibida no rodapé do menu do usuário).
+    NEXT_PUBLIC_BUILD_TIME: new Date().toISOString(),
   },
   typescript: {
     // Type errors will be shown as warnings in dev but won't fail the build.
