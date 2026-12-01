@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prismaSemEscopo } from "@/lib/prisma";
 import { sincronizarNotasRecebidas } from "@/lib/fiscal/entrada";
 import { provedoresConfigurados } from "@/lib/fiscal/provider";
+import { atualizarPendentes } from "@/lib/fiscal/emissao";
 
 // GET /api/cron/fiscal-dfe — NF-e recebidas (Focus NFe → SEFAZ) de cada empresa
 // com credencial da Focus NFe e/ou da Nuvem Fiscal (as duas em paralelo no teste): novas notas, Ciência automática,
@@ -20,5 +21,7 @@ export async function GET(req: NextRequest) {
     try { resultados.push(await sincronizarNotasRecebidas(e.empresaId)); }
     catch (err) { resultados.push({ empresaId: e.empresaId, erro: err instanceof Error ? err.message : String(err) }); }
   }
-  return NextResponse.json({ ok: true, resultados });
+  // Notas emitidas que ficaram sem retorno (processando / sem XML-DANFE).
+  const notasAtualizadas = await atualizarPendentes().catch(() => 0);
+  return NextResponse.json({ ok: true, resultados, notasAtualizadas });
 }

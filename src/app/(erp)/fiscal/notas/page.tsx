@@ -1,0 +1,338 @@
+"use client";
+
+// Notas emitidas (NF-e de saída): lista, "Nova NF-e" a partir do pedido de
+// venda, rascunho com tributos sugeridos pelas Regras de Tributação e
+// pendências, emissão pelo provedor (Focus), acompanhamento, DANFE/XML,
+// cancelamento (24 h) e carta de correção. Camada oficial: não mexe em
+// estoque, financeiro nem contábil.
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import PageHeader from "@/components/shared/PageHeader";
+import SelectMenu from "@/components/shared/SelectMenu";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { usePersistedState } from "@/lib/use-persisted-state";
+import { cn } from "@/lib/utils";
+import { AlertTriangle, Download, FileText, Loader2, Plus, RefreshCw, Search, Send, Trash2 } from "lucide-react";
+
+type Nota = {
+  id: string; serie: number; numero: number | null; status: string; ambiente: string; dataEmissao: string; dataAutorizacao: string | null;
+  chave: string | null; naturezaOperacao: string; destinatario: string; vTotal: number; motivoRejeicao: string | null;
+  pedido: { id: string; numero: string } | null; temDanfe: boolean; temXml: boolean;
+};
+type Operacao = { id: string; codigo: string; descricao: string };
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  EM_DIGITACAO: { label: "Rascunho", cls: "bg-muted text-muted-foreground" },
+  ENVIANDO: { label: "Enviando…", cls: "bg-info/15 text-info" },
+  AUTORIZADA: { label: "Autorizada", cls: "bg-success/15 text-success" },
+  REJEITADA: { label: "Rejeitada", cls: "bg-danger/15 text-danger" },
+  DENEGADA: { label: "Denegada", cls: "bg-danger/15 text-danger" },
+  CANCELADA: { label: "Cancelada", cls: "bg-muted text-muted-foreground line-through" },
+  ERRO: { label: "Erro de envio", cls: "bg-warning/15 text-warning" },
+};
+const fmt = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dataBr = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("pt-BR") : "—";
+
+async function api(url: string, method = "GET", body?: unknown) {
+  const r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, data: j.data, error: j.error as string | undefined };
+}
+
+export default function NotasEmitidasPage() {
+  const [notas, setNotas] = useState<Nota[] | null>(null);
+  const [operacoes, setOperacoes] = useState<Operacao[]>([]);
+  const [config, setConfig] = useState<{ ambiente: string; provedor: string } | null>(null);
+  const [status, setStatus] = usePersistedState("fiscal-notas:status", "");
+  const [busca, setBusca] = useState("");
+  const [nova, setNova] = useState(false);
+  const [aberta, setAberta] = useState<string | null>(null);
+  const [erro, setErro] = useState("");
+
+  const carregar = useCallback(async () => {
+    const qs = new URLSearchParams({ ...(status ? { status } : {}), ...(busca.trim() ? { q: busca.trim() } : {}) });
+    const r = await fetch(`/api/fiscal/notas?${qs}`);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setErro(j.error ?? "Falha ao carregar."); setNotas([]); return; }
+    setNotas(j.data); setOperacoes(j.operacoes ?? []); setConfig(j.config ?? null);
+  }, [status, busca]);
+  useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [carregar]);
+
+  const lista = notas ?? [];
+  return (
+    <div>
+      <PageHeader title="Notas emitidas" subtitle="NF-e de saída — emissão a partir do pedido de venda, DANFE, XML, cancelamento e carta de correção"
+        actions={<Button onClick={() => setNova(true)}><Plus className="w-4 h-4 mr-1.5" /> Nova NF-e</Button>} />
+      <div className="px-8 pb-8 space-y-4">
+        {config?.ambiente === "HOMOLOGACAO" && (
+          <p className="text-sm rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-foreground">Ambiente de <b>homologação</b>: as notas são de teste, sem valor fiscal.</p>
+        )}
+        {operacoes.length === 0 && notas !== null && (
+          <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+            <AlertTriangle className="w-4 h-4 text-warning mt-0.5 shrink-0" />
+            <p className="text-muted-foreground">Para emitir falta cadastrar a parte fiscal (de preferência com o contador):{" "}
+              <Link href="/fiscal/cadastros/operacoes" className="text-info underline">Operações Fiscais</Link>,{" "}
+              <Link href="/fiscal/cadastros/regras" className="text-info underline">Regras de Tributação</Link> (CFOP/CST/alíquotas) e{" "}
+              <Link href="/fiscal/cadastros/series" className="text-info underline">Séries</Link>; e o NCM de cada produto vendido.</p>
+          </div>
+        )}
+        {erro && <p className="text-sm text-danger">{erro}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-80">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+            <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Número, destinatário ou chave…" className="pl-8" />
+          </div>
+          <SelectMenu value={status} onChange={setStatus} className="w-48" options={[{ value: "", label: "Todas as situações" }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
+          <span className="ml-auto text-xs text-muted-foreground">{lista.length} nota(s) · {fmt(lista.filter((n) => n.status === "AUTORIZADA").reduce((t, n) => t + n.vTotal, 0))} autorizadas</span>
+        </div>
+        <div className="border border-border rounded-lg overflow-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted text-xs text-muted-foreground">
+              <tr><th className="text-left px-3 py-2">NF-e</th><th className="text-left px-3 py-2">Emissão</th><th className="text-left px-3 py-2">Destinatário</th><th className="text-left px-3 py-2">Operação</th><th className="text-right px-3 py-2">Valor</th><th className="text-left px-3 py-2">Situação</th><th className="text-left px-3 py-2">Pedido</th><th className="w-20" /></tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {notas === null && <tr><td colSpan={8} className="py-12 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
+              {notas !== null && lista.length === 0 && <tr><td colSpan={8} className="py-12 text-center text-muted-foreground">Nenhuma nota emitida pelo ERP ainda.</td></tr>}
+              {lista.map((n) => {
+                const s = STATUS[n.status] ?? STATUS.EM_DIGITACAO;
+                return (
+                  <tr key={n.id} className="hover:bg-muted/30 cursor-pointer" onClick={() => setAberta(n.id)}>
+                    <td className="px-3 py-1.5 whitespace-nowrap font-medium">{n.numero ? `${n.numero}` : "—"}<span className="text-xs text-muted-foreground">{n.numero ? ` / ${n.serie}` : ""}</span>{n.ambiente === "HOMOLOGACAO" && <span className="ml-1 text-[10px] text-warning">teste</span>}</td>
+                    <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">{dataBr(n.dataAutorizacao ?? n.dataEmissao)}</td>
+                    <td className="px-3 py-1.5 truncate max-w-[22rem]">{n.destinatario}</td>
+                    <td className="px-3 py-1.5 text-xs text-muted-foreground">{n.naturezaOperacao}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{fmt(n.vTotal)}</td>
+                    <td className="px-3 py-1.5"><span className={cn("text-xs rounded px-1.5 py-0.5", s.cls)} title={n.motivoRejeicao ?? undefined}>{s.label}</span></td>
+                    <td className="px-3 py-1.5 text-xs">{n.pedido?.numero ?? "—"}</td>
+                    <td className="px-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      {n.temDanfe && <a href={`/api/fiscal/notas/${n.id}/arquivo?tipo=danfe`} target="_blank" rel="noreferrer" className="text-xs text-info hover:underline mr-2">DANFE</a>}
+                      {n.temXml && <a href={`/api/fiscal/notas/${n.id}/arquivo?tipo=xml`} className="text-xs text-info hover:underline">XML</a>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <NovaNotaDialog open={nova} operacoes={operacoes} onFechar={() => setNova(false)} onCriada={(id) => { setNova(false); carregar(); setAberta(id); }} />
+      <NotaDialog id={aberta} onFechar={() => { setAberta(null); carregar(); }} />
+    </div>
+  );
+}
+
+type PedidoOpcao = { id: string; numero: string; valorTotal: number; dataEmissao: string; cliente: { razaoSocial: string; nomeFantasia: string | null }; notas: { numero: number | null; status: string }[] };
+
+function NovaNotaDialog({ open, operacoes, onFechar, onCriada }: { open: boolean; operacoes: Operacao[]; onFechar: () => void; onCriada: (id: string) => void }) {
+  const [busca, setBusca] = useState("");
+  const [pedidos, setPedidos] = useState<PedidoOpcao[]>([]);
+  const [pedidoId, setPedidoId] = useState("");
+  const [operacaoId, setOperacaoId] = useState("");
+  const [erro, setErro] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (open) { setBusca(""); setPedidoId(""); setErro(""); setOperacaoId(operacoes.find((o) => o.codigo === "VENDA")?.id ?? operacoes[0]?.id ?? ""); } }, [open, operacoes]);
+  useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => { fetch(`/api/fiscal/notas?buscarPedidos=${encodeURIComponent(busca)}`).then((r) => r.json()).then((j) => setPedidos(j.data ?? [])).catch(() => {}); }, 250);
+    return () => clearTimeout(t);
+  }, [busca, open]);
+  async function criar() {
+    setSaving(true); setErro("");
+    const r = await api("/api/fiscal/notas", "POST", { pedidoVendaId: pedidoId, operacaoFiscalId: operacaoId });
+    setSaving(false);
+    if (!r.ok) { setErro(r.error ?? "Falha ao criar."); return; }
+    onCriada(r.data.id);
+  }
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onFechar()}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Nova NF-e a partir do pedido de venda</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1.5"><Label>Operação fiscal</Label>
+            <SelectMenu value={operacaoId} onChange={setOperacaoId} placeholder={operacoes.length ? "Escolha…" : "Nenhuma operação cadastrada"} options={operacoes.map((o) => ({ value: o.id, label: `${o.codigo} — ${o.descricao}` }))} />
+          </div>
+          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido (número ou cliente)…" />
+          <div className="max-h-80 overflow-auto border border-border rounded-lg divide-y divide-border">
+            {pedidos.length === 0 && <p className="px-3 py-4 text-sm text-center text-muted-foreground">Nenhum pedido confirmado encontrado.</p>}
+            {pedidos.map((p) => (
+              <button key={p.id} onClick={() => setPedidoId(p.id)} className={cn("w-full text-left px-3 py-2 text-sm hover:bg-muted/40", pedidoId === p.id && "bg-info/10")}>
+                <span className="font-medium">{p.numero}</span> <span className="text-muted-foreground">· {p.cliente.nomeFantasia || p.cliente.razaoSocial} · {dataBr(p.dataEmissao)}</span>
+                <span className="float-right tabular-nums">{fmt(p.valorTotal)}</span>
+                {p.notas.length > 0 && <span className="block text-xs text-warning">Já tem nota: {p.notas.map((n) => `${n.numero ?? "rascunho"} (${STATUS[n.status]?.label ?? n.status})`).join(", ")}</span>}
+              </button>
+            ))}
+          </div>
+          {erro && <p className="text-sm text-danger">{erro}</p>}
+        </div>
+        <DialogFooter><Button variant="outline" onClick={onFechar}>Cancelar</Button><Button onClick={criar} disabled={!pedidoId || !operacaoId || saving}>{saving ? "Criando…" : "Criar rascunho"}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type Detalhe = {
+  id: string; serie: number; numero: number | null; status: string; ambiente: string; naturezaOperacao: string; chave: string | null; protocolo: string | null;
+  motivoRejeicao: string | null; codigoRejeicao: string | null; observacoes: string | null; dataAutorizacao: string | null;
+  destSnapshot: { nome: string; cpfCnpj: string | null; ie: string | null; indIE: number; endereco: { logradouro: string; numero: string; bairro: string; municipio: string; uf: string; cep: string; codigoMunicipioIBGE: string } | null };
+  itens: { id: string; ordem: number; codigo: string; descricao: string; ncm: string; cfop: string; cstIcms: string | null; unidade: string; quantidade: number; vUnitario: number; vDesconto: number; vTotal: number; aliqIcms: number | null; vIcms: number | null; vIpi: number | null; vPis: number | null; vCofins: number | null }[];
+  eventos: { id: string; tipo: string; status: string; justificativa: string | null; correcao: string | null; dataEvento: string; sequencia: number }[];
+  totais: { vProdutos: number; vDesconto: number; vFrete: number; vIcms: number; vIpi: number; vPis: number; vCofins: number; vTotal: number };
+  pendencias: string[]; pedido: { id: string; numero: string } | null; xmlUrl: string | null; danfeUrl: string | null;
+};
+
+function NotaDialog({ id, onFechar }: { id: string | null; onFechar: () => void }) {
+  const [n, setN] = useState<Detalhe | null>(null);
+  const [erro, setErro] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [evento, setEvento] = useState<"cancelar" | "cce" | null>(null);
+  const [texto, setTexto] = useState("");
+  const [obs, setObs] = useState("");
+
+  const carregar = useCallback(async () => {
+    if (!id) return;
+    const r = await api(`/api/fiscal/notas/${id}`);
+    if (!r.ok) { setErro(r.error ?? "Falha ao carregar."); return; }
+    setN(r.data); setObs(r.data.observacoes ?? "");
+  }, [id]);
+  useEffect(() => { setN(null); setErro(""); setEvento(null); carregar(); }, [carregar]);
+  // Enquanto "Enviando…", consulta a cada 4 s.
+  useEffect(() => {
+    if (n?.status !== "ENVIANDO" || !id) return;
+    const t = setTimeout(async () => { await api(`/api/fiscal/notas/${id}`, "POST", { acao: "atualizar" }); carregar(); }, 4000);
+    return () => clearTimeout(t);
+  }, [n, id, carregar]);
+
+  async function acao(a: string, extra: Record<string, unknown> = {}) {
+    if (!id) return;
+    setBusy(a); setErro("");
+    const r = await api(`/api/fiscal/notas/${id}`, "POST", { acao: a, ...extra });
+    setBusy(null);
+    if (!r.ok) setErro(r.error ?? "Falha.");
+    else if (a === "cancelar" || a === "cce") { setEvento(null); setTexto(""); }
+    carregar();
+  }
+  async function excluir() {
+    if (!id) return;
+    const r = await api(`/api/fiscal/notas/${id}`, "DELETE");
+    if (!r.ok) { setErro(r.error ?? "Falha."); return; }
+    onFechar();
+  }
+
+  const editavel = n && ["EM_DIGITACAO", "REJEITADA", "ERRO"].includes(n.status);
+  const s = n ? STATUS[n.status] ?? STATUS.EM_DIGITACAO : null;
+  const d = n?.destSnapshot;
+  return (
+    <Dialog open={!!id} onOpenChange={(v) => !v && onFechar()}>
+      <DialogContent className="sm:max-w-[min(96vw,1100px)] max-h-[90vh] overflow-y-auto">
+        <DialogHeader><DialogTitle className="flex items-center gap-2">
+          <FileText className="w-4 h-4" /> NF-e {n?.numero ? `${n.numero} / ${n.serie}` : "(rascunho)"}
+          {s && <span className={cn("text-xs rounded px-1.5 py-0.5 font-normal", s.cls)}>{s.label}</span>}
+          {n?.ambiente === "HOMOLOGACAO" && <span className="text-xs text-warning font-normal">homologação</span>}
+        </DialogTitle></DialogHeader>
+        {!n && !erro && <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>}
+        {erro && <p className="text-sm text-danger bg-danger/10 rounded-lg px-3 py-2 whitespace-pre-wrap">{erro}</p>}
+        {n && d && (
+          <div className="space-y-4 text-sm">
+            {n.motivoRejeicao && ["REJEITADA", "DENEGADA", "ERRO"].includes(n.status) && (
+              <p className="rounded-lg bg-danger/10 text-danger px-3 py-2">{n.codigoRejeicao ? `[${n.codigoRejeicao}] ` : ""}{n.motivoRejeicao}</p>
+            )}
+            {n.pendencias.length > 0 && (
+              <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
+                <p className="font-medium text-foreground mb-1">Falta para emitir</p>
+                <ul className="list-disc pl-5 text-muted-foreground space-y-0.5">{n.pendencias.map((p) => <li key={p}>{p}</li>)}</ul>
+              </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="rounded-lg border border-border p-3 md:col-span-2">
+                <p className="text-xs text-muted-foreground">Destinatário</p>
+                <p className="font-medium">{d.nome}</p>
+                <p className="text-xs text-muted-foreground">{d.cpfCnpj ?? "sem CPF/CNPJ"}{d.ie ? ` · IE ${d.ie}` : d.indIE === 9 ? " · não contribuinte" : d.indIE === 2 ? " · isento" : ""}</p>
+                <p className="text-xs text-muted-foreground">{d.endereco ? `${d.endereco.logradouro}, ${d.endereco.numero} — ${d.endereco.bairro} — ${d.endereco.municipio}/${d.endereco.uf} — CEP ${d.endereco.cep}${d.endereco.codigoMunicipioIBGE ? ` (IBGE ${d.endereco.codigoMunicipioIBGE})` : ""}` : "sem endereço"}</p>
+              </div>
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Operação</p>
+                <p className="font-medium">{n.naturezaOperacao}</p>
+                {n.pedido && <p className="text-xs text-muted-foreground">Pedido {n.pedido.numero}</p>}
+                {n.chave && <p className="text-[11px] text-muted-foreground font-mono break-all mt-1">{n.chave}</p>}
+              </div>
+            </div>
+            <div className="border border-border rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted text-muted-foreground"><tr>
+                  <th className="text-left px-2 py-1.5">#</th><th className="text-left px-2 py-1.5">Produto</th><th className="text-left px-2 py-1.5">NCM</th><th className="text-left px-2 py-1.5">CFOP</th><th className="text-left px-2 py-1.5">CST</th>
+                  <th className="text-right px-2 py-1.5">Qtd</th><th className="text-right px-2 py-1.5">Unit.</th><th className="text-right px-2 py-1.5">Total</th><th className="text-right px-2 py-1.5">ICMS</th><th className="text-right px-2 py-1.5">IPI</th><th className="text-right px-2 py-1.5">PIS/COFINS</th>
+                </tr></thead>
+                <tbody className="divide-y divide-border">
+                  {n.itens.map((i) => (
+                    <tr key={i.id}>
+                      <td className="px-2 py-1">{i.ordem}</td>
+                      <td className="px-2 py-1"><span className="text-muted-foreground">{i.codigo}</span> {i.descricao}</td>
+                      <td className={cn("px-2 py-1 font-mono", i.ncm.length !== 8 && "text-danger")}>{i.ncm || "falta"}</td>
+                      <td className={cn("px-2 py-1 font-mono", !i.cfop && "text-danger")}>{i.cfop || "falta"}</td>
+                      <td className="px-2 py-1 font-mono">{i.cstIcms ?? "—"}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{i.quantidade.toLocaleString("pt-BR")} {i.unidade}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{fmt(i.vUnitario)}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{fmt(i.vTotal)}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{i.vIcms != null ? `${fmt(i.vIcms)}${i.aliqIcms != null ? ` (${i.aliqIcms}%)` : ""}` : "—"}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{i.vIpi != null ? fmt(i.vIpi) : "—"}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{i.vPis != null || i.vCofins != null ? `${fmt(i.vPis ?? 0)} / ${fmt(i.vCofins ?? 0)}` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 text-xs text-muted-foreground">
+              <span>Produtos {fmt(n.totais.vProdutos)}</span>{n.totais.vDesconto > 0 && <span>Desconto {fmt(n.totais.vDesconto)}</span>}{n.totais.vFrete > 0 && <span>Frete {fmt(n.totais.vFrete)}</span>}
+              <span>ICMS {fmt(n.totais.vIcms)}</span><span>IPI {fmt(n.totais.vIpi)}</span><span>PIS {fmt(n.totais.vPis)}</span><span>COFINS {fmt(n.totais.vCofins)}</span>
+              <span className="text-foreground font-semibold text-sm">Total {fmt(n.totais.vTotal)}</span>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Informações complementares</Label>
+              <Textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} disabled={!editavel} onBlur={() => editavel && obs !== (n.observacoes ?? "") && acao("observacoes", { observacoes: obs })} />
+            </div>
+            {n.eventos.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">Eventos</p>
+                {n.eventos.map((e) => <p key={e.id} className="text-xs">{new Date(e.dataEvento).toLocaleString("pt-BR")} · {e.tipo === "CANCELAMENTO" ? "Cancelamento" : `Carta de correção ${e.sequencia}`} · {e.status === "REGISTRADO" ? "registrado" : "rejeitado"} — {e.justificativa ?? e.correcao}</p>)}
+              </div>
+            )}
+            {evento && (
+              <div className="rounded-lg border border-border p-3 space-y-2">
+                <Label>{evento === "cancelar" ? "Justificativa do cancelamento (mín. 15 caracteres; até 24 h da autorização)" : "Texto da carta de correção (não corrige valores, impostos, destinatário nem datas)"}</Label>
+                <Textarea rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} />
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setEvento(null)}>Voltar</Button>
+                  <Button size="sm" variant={evento === "cancelar" ? "destructive" : "default"} disabled={texto.trim().length < 15 || !!busy} onClick={() => acao(evento, evento === "cancelar" ? { justificativa: texto } : { correcao: texto })}>
+                    {busy === evento ? "Enviando…" : evento === "cancelar" ? "Cancelar na SEFAZ" : "Registrar CC-e"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {n && (
+          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+            <div className="flex gap-2">
+              {n.status === "EM_DIGITACAO" && !n.numero && <Button variant="ghost" size="sm" className="text-danger" onClick={excluir}><Trash2 className="w-3.5 h-3.5 mr-1" /> Excluir rascunho</Button>}
+              {editavel && <Button variant="outline" size="sm" disabled={!!busy} onClick={() => acao("recarregar")} title="Puxa de novo os dados do cliente e dos produtos e refaz os tributos">{busy === "recarregar" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <RefreshCw className="w-3.5 h-3.5 mr-1" />} Atualizar cadastros e tributos</Button>}
+            </div>
+            <div className="flex gap-2">
+              {n.danfeUrl && <a href={`/api/fiscal/notas/${n.id}/arquivo?tipo=danfe`} target="_blank" rel="noreferrer"><Button variant="outline" size="sm"><Download className="w-3.5 h-3.5 mr-1" /> DANFE</Button></a>}
+              {n.xmlUrl && <a href={`/api/fiscal/notas/${n.id}/arquivo?tipo=xml`}><Button variant="outline" size="sm"><Download className="w-3.5 h-3.5 mr-1" /> XML</Button></a>}
+              {["ENVIANDO", "AUTORIZADA"].includes(n.status) && <Button variant="outline" size="sm" disabled={!!busy} onClick={() => acao("atualizar")}>{busy === "atualizar" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <RefreshCw className="w-3.5 h-3.5 mr-1" />} Consultar SEFAZ</Button>}
+              {n.status === "AUTORIZADA" && <>
+                <Button variant="outline" size="sm" onClick={() => { setEvento("cce"); setTexto(""); }}>Carta de correção</Button>
+                <Button variant="outline" size="sm" className="text-danger" onClick={() => { setEvento("cancelar"); setTexto(""); }}>Cancelar nota</Button>
+              </>}
+              {editavel && <Button size="sm" disabled={!!busy || n.pendencias.length > 0} onClick={() => acao("emitir")}>{busy === "emitir" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Send className="w-3.5 h-3.5 mr-1" />} {n.status === "EM_DIGITACAO" ? "Emitir NF-e" : "Reenviar"}</Button>}
+            </div>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

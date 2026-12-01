@@ -104,6 +104,8 @@ export type ResultadoEmissao =
       protocolo: string;
       xmlPath?: string | null; // caminho no provedor — o serviço copia p/ blob
       danfePath?: string | null;
+      numero?: number | null; // numeração devolvida pelo provedor (Focus pode numerar sozinha)
+      serie?: number | null;
     }
   | { situacao: "REJEITADA" | "DENEGADA" | "ERRO"; codigo?: string | null; mensagem: string }
   | { situacao: "CANCELADA"; protocolo?: string | null };

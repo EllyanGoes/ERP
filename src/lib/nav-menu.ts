@@ -77,6 +77,7 @@ import {
   FileArchive,
   LineChart,
   Inbox,
+  Send,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -343,6 +344,7 @@ export const mainModules: Module[] = [
       {
         kind: "Processos",
         items: [
+          { href: "/fiscal/notas", label: "Notas Emitidas", icon: Send },
           { href: "/fiscal/entrada", label: "Notas Recebidas", icon: Inbox },
         ],
       },

@@ -60,6 +60,8 @@ function mapStatus(json: FocusJson): ResultadoEmissao {
         protocolo: String(json.protocolo ?? json.numero_protocolo ?? ""),
         xmlPath: (json.caminho_xml_nota_fiscal as string) ?? null,
         danfePath: (json.caminho_danfe as string) ?? null,
+        numero: json.numero != null ? Number(json.numero) : null,
+        serie: json.serie != null ? Number(json.serie) : null,
       };
     case "cancelado":
       return { situacao: "CANCELADA", protocolo: (json.protocolo as string) ?? null };
