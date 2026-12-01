@@ -263,3 +263,20 @@ export function conteudoBuscaNfe(n: NfeXml): string {
     ...n.itens.map((i) => `${i.cProd} ${i.xProd} ${i.ncm ?? ""} ${i.cfop ?? ""} ${i.cEAN ?? ""}`),
   ].join(" ")).slice(0, 20000);
 }
+
+/**
+ * XML inteiro estruturado (para a aba "Nota completa" e a DANFE do arquivo
+ * fiscal): infNFe/infCte com todos os grupos + protocolo. Valores como texto
+ * (sem perder zeros à esquerda).
+ */
+export function xmlFiscalBruto(xml: string): { inf: Record<string, unknown>; prot: Record<string, unknown> | null } | null {
+  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", parseTagValue: false, trimValues: true, removeNSPrefix: true });
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  let root: any;
+  try { root = parser.parse(xml); } catch { return null; }
+  const inf = root?.nfeProc?.NFe?.infNFe ?? root?.NFe?.infNFe ?? root?.cteProc?.CTe?.infCte ?? root?.CTe?.infCte;
+  if (!inf) return null;
+  const prot = root?.nfeProc?.protNFe?.infProt ?? root?.cteProc?.protCTe?.infProt ?? null;
+  return { inf, prot };
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+}

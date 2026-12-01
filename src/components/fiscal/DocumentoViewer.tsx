@@ -13,10 +13,12 @@ import type { CteXml } from "@/lib/cte-xml";
 import { cn } from "@/lib/utils";
 import { ChevronLeft, ChevronRight, Download, FileText, Loader2, MessageSquare, Printer, X } from "lucide-react";
 import { EtiquetasChips, EtiquetasMenu, cnpjFmt, dataBr, fmtBRL } from "@/components/fiscal/arquivo";
+import { DanfeBruta, NotaCompletaBruta, type Bruto } from "@/components/fiscal/NotaBruta";
+import { usePersistedState } from "@/lib/use-persisted-state";
 
 type Doc = {
   tipo: "emitida" | "recebida" | "cte"; id: string; chave: string | null; status: string | null; manifestacao?: string; etiquetas: string[]; origem: string;
-  nfe: NfeXml | null; cte: CteXml | null; eventos: { data: string; titulo: string; detalhe: string }[]; aviso: string | null; temXml: boolean; xmlHref: string;
+  nfe: NfeXml | null; cte: CteXml | null; bruto: Bruto | null; eventos: { data: string; titulo: string; detalhe: string }[]; aviso: string | null; temXml: boolean; xmlHref: string;
 };
 type Comentario = { id: string; texto: string; autorNome: string | null; createdAt: string };
 
@@ -239,6 +241,7 @@ export default function DocumentoViewer({ tipo, ids, indice, onIndice, onFechar,
   const [erro, setErro] = useState("");
   const [aba, setAba] = useState<"danfe" | "completa" | "eventos">("danfe");
   const [comentarios, setComentarios] = useState(false);
+  const [novosImpostos, setNovosImpostos] = usePersistedState<boolean>("fiscal:danfe-novos-impostos", true);
   const carregar = useCallback(async () => {
     if (!id) return;
     setDoc(null); setErro("");
@@ -273,6 +276,15 @@ export default function DocumentoViewer({ tipo, ids, indice, onIndice, onFechar,
           <FileText className="w-5 h-5 text-muted-foreground" />
           <span className="font-semibold text-base mr-2">{titulo}</span>
           {doc?.status === "CANCELADA" && <span className="text-xs rounded bg-danger/15 text-danger px-1.5 py-0.5">Cancelada</span>}
+          {doc?.nfe && (
+            <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer mr-1" title="Mostra a linha de IBS/CBS/IS (reforma tributária) na DANFE">
+              <button type="button" role="switch" aria-checked={novosImpostos} onClick={() => setNovosImpostos(!novosImpostos)}
+                className={cn("relative w-9 h-5 rounded-full transition-colors", novosImpostos ? "bg-primary" : "bg-muted-foreground/30")}>
+                <span className={cn("absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all", novosImpostos ? "left-[18px]" : "left-0.5")} />
+              </button>
+              Novos impostos
+            </label>
+          )}
           <Button variant="ghost" size="sm" onClick={imprimir} disabled={!doc || (!doc.nfe && !doc.cte)}><Printer className="w-4 h-4 mr-1" /> Imprimir</Button>
           {doc && acoesExtras?.({ id: doc.id, chave: doc.chave })}
           {doc && <EtiquetasMenu tipo={tipo} ids={[doc.id]} onFeito={() => { carregar(); onAlterado(); }} />}
@@ -296,8 +308,8 @@ export default function DocumentoViewer({ tipo, ids, indice, onIndice, onFechar,
             {!doc && !erro && <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>}
             {erro && <p className="text-sm text-danger">{erro}</p>}
             {doc?.aviso && <p className="text-sm text-muted-foreground rounded-lg bg-muted/60 px-3 py-2 mb-3">{doc.aviso}</p>}
-            {doc && aba === "danfe" && (doc.nfe ? <DanfeView n={doc.nfe} chave={doc.chave} /> : doc.cte ? <DacteView c={doc.cte} /> : null)}
-            {doc && aba === "completa" && <NotaCompleta doc={doc} />}
+            {doc && aba === "danfe" && (doc.nfe ? (doc.bruto ? <DanfeBruta b={doc.bruto} chave={doc.chave} novosImpostos={novosImpostos} /> : <DanfeView n={doc.nfe} chave={doc.chave} />) : doc.cte ? <DacteView c={doc.cte} /> : null)}
+            {doc && aba === "completa" && (doc.bruto ? <NotaCompletaBruta key={doc.id} b={doc.bruto} chave={doc.chave} /> : <NotaCompleta doc={doc} />)}
             {doc && aba === "eventos" && (
               <ol className="relative border-l border-border ml-2 space-y-4">
                 {doc.eventos.map((e, i) => (

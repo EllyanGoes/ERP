@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prismaSemEscopo as db, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { streamBlob } from "@/lib/blob";
-import { parseNfeXml } from "@/lib/nfe-xml";
+import { parseNfeXml, xmlFiscalBruto } from "@/lib/nfe-xml";
 import { parseCteXml } from "@/lib/cte-xml";
 
 async function lerXml(url: string | null) {
@@ -33,7 +33,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tip
       ...(n.dataAutorizacao ? [{ data: n.dataAutorizacao, titulo: "Autorizada pela SEFAZ", detalhe: n.protocolo ? `Protocolo ${n.protocolo}` : "" }] : []),
       ...n.eventos.map((e) => ({ data: e.dataEvento, titulo: e.tipo === "CANCELAMENTO" ? "Cancelamento" : `Carta de correção ${e.sequencia}`, detalhe: `${e.status === "REGISTRADO" ? "Registrado" : e.status} — ${e.justificativa ?? e.correcao ?? ""}` })),
     ];
-    return NextResponse.json({ data: { tipo, id: n.id, chave: n.chave, status: n.status, etiquetas: n.etiquetas, origem: n.origem, nfe, cte: null, eventos, aviso, temXml: !!n.xmlUrl, xmlHref: `/api/fiscal/notas/${n.id}/arquivo?tipo=xml` } });
+    return NextResponse.json({ data: { tipo, id: n.id, chave: n.chave, status: n.status, etiquetas: n.etiquetas, origem: n.origem, nfe, cte: null, bruto: xml ? xmlFiscalBruto(xml) : null, eventos, aviso, temXml: !!n.xmlUrl, xmlHref: `/api/fiscal/notas/${n.id}/arquivo?tipo=xml` } });
   }
 
   const d = await db.documentoFiscalRecebido.findFirst({ where: { id, empresaId } });
@@ -52,5 +52,5 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tip
     ...(d.manifestacao !== "PENDENTE" ? [{ data: d.updatedAt, titulo: "Manifestação", detalhe: MANIF[d.manifestacao] ?? d.manifestacao }] : []),
     ...(d.situacaoSefaz === "CANCELADA" ? [{ data: d.updatedAt, titulo: "Cancelada pelo emitente", detalhe: "" }] : []),
   ];
-  return NextResponse.json({ data: { tipo, id: d.id, chave: d.chave, status: d.situacaoSefaz, manifestacao: d.manifestacao, etiquetas: d.etiquetas, origem: d.origem, nfe, cte, dadosCte: d.dadosCte, eventos, aviso, temXml: !!d.xmlUrl, xmlHref: `/api/fiscal/entrada/${d.id}/xml` } });
+  return NextResponse.json({ data: { tipo, id: d.id, chave: d.chave, status: d.situacaoSefaz, manifestacao: d.manifestacao, etiquetas: d.etiquetas, origem: d.origem, nfe, cte, bruto: xml ? xmlFiscalBruto(xml) : null, dadosCte: d.dadosCte, eventos, aviso, temXml: !!d.xmlUrl, xmlHref: `/api/fiscal/entrada/${d.id}/xml` } });
 }
