@@ -15,7 +15,8 @@ import { formatDate, formatBRL, decimalToNumber, cn } from "@/lib/utils";
 import { useTabTitle } from "@/lib/tabs-context";
 import { useSession } from "@/lib/session-context";
 import { useRouter } from "next/navigation";
-import { ShieldAlert, Save, Loader2, Trash2, LinkIcon, Pencil } from "lucide-react";
+import { ShieldAlert, Save, Loader2, Trash2, LinkIcon, Pencil, FileCode2 } from "lucide-react";
+import CorrigirPorXmlDialog from "@/components/suprimentos/CorrigirPorXmlDialog";
 import InfoHint from "@/components/shared/InfoHint";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import DatePicker from "@/components/shared/DatePicker";
@@ -303,6 +304,7 @@ export default function DocumentoEntradaDetailPage() {
   const [addItemSearch, setAddItemSearch] = useState("");
   const [showAddRow, setShowAddRow] = useState(false);
 
+  const [corrigirXml, setCorrigirXml] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -1200,6 +1202,7 @@ export default function DocumentoEntradaDetailPage() {
         );
       })()}
 
+      <CorrigirPorXmlDialog conferenciaId={conferencia.id} open={corrigirXml} onOpenChange={setCorrigirXml} onAplicado={() => load()} />
       <PageHeader
         title={conferencia.numeroCompra ? `Compra ${conferencia.numeroCompra} · Documento de Entrada` : `Documento de Entrada ${conferencia.numero}`}
         breadcrumbs={[
@@ -1210,6 +1213,11 @@ export default function DocumentoEntradaDetailPage() {
         action={
           <div className="flex items-center gap-2">
             <StatusBadge status={conferencia.status} />
+            {!modoEdicao && (
+              <Button size="sm" variant="outline" onClick={() => setCorrigirXml(true)} title="Conferir e corrigir os dados da nota e o contas a pagar pelo XML da NF-e">
+                <FileCode2 className="w-4 h-4 mr-1.5" />Corrigir pela NF (XML)
+              </Button>
+            )}
             {canEditStatus && !modoEdicao && (
               <Button size="sm" onClick={() => setModoEdicao(true)}>
                 <Pencil className="w-4 h-4 mr-1.5" />Editar

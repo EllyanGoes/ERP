@@ -616,6 +616,9 @@ model ConferenciaCompra {
   tipoNota              String?                 @default("NORMAL")
   numeroNF              String?
   serie                 String?
+  // Chave de acesso da NF-e (44 dígitos), gravada ao importar/corrigir pelo XML.
+  // Não é única: uma NF pode estar dividida entre entradas de pedidos diferentes.
+  chaveNFe              String?
   dtEmissao             DateTime?
   ufOrigem              String?
   espDocumento          String?                 @default("SPED")
@@ -662,6 +665,7 @@ model ConferenciaCompra {
   @@index([fornecedorId])
   @@index([empresaId])
   @@index([empresaId, numeroCompra])
+  @@index([chaveNFe])
 }
 
 model ConferenciaCompraItem {

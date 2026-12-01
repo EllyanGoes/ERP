@@ -26,6 +26,14 @@ export type NfeDuplicataXml = {
   valor: number;
 };
 
+/** Meio de pagamento da NF (tag pag/detPag): tPag 01 dinheiro, 03 crédito, 15 boleto, 17 PIX… */
+export type NfePagamentoXml = { tPag: string; meio: string; valor: number };
+export const MEIO_PAGAMENTO_NFE: Record<string, string> = {
+  "01": "Dinheiro", "02": "Cheque", "03": "Cartão de crédito", "04": "Cartão de débito", "05": "Crédito loja",
+  "10": "Vale alimentação", "11": "Vale refeição", "12": "Vale presente", "13": "Vale combustível",
+  "15": "Boleto", "16": "Depósito", "17": "PIX", "18": "Transferência", "19": "Fidelidade", "90": "Sem pagamento", "99": "Outros",
+};
+
 export type NfeXml = {
   chave: string | null;
   numero: string;
@@ -50,6 +58,7 @@ export type NfeXml = {
     vNF: number;
   };
   duplicatas: NfeDuplicataXml[];
+  pagamentos: NfePagamentoXml[];
 };
 
 function num(v: unknown): number {
@@ -129,6 +138,10 @@ export function parseNfeXml(xml: string): NfeXml {
     vencimento: str(d?.dVenc) || null,
     valor: num(d?.vDup),
   }));
+  const pagamentos: NfePagamentoXml[] = arr<any>(inf.pag?.detPag).map((d) => {
+    const tPag = str(d?.tPag).padStart(2, "0");
+    return { tPag, meio: MEIO_PAGAMENTO_NFE[tPag] ?? `Código ${tPag}`, valor: num(d?.vPag) };
+  });
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   const cnpj = str(emit.CNPJ ?? emit.CPF).replace(/\D/g, "");
@@ -158,6 +171,7 @@ export function parseNfeXml(xml: string): NfeXml {
       vNF: num(total.vNF),
     },
     duplicatas,
+    pagamentos,
   };
 }
 
