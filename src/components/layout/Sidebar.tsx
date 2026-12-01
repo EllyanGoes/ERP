@@ -59,12 +59,21 @@ function SeletorModulo({
   // Ordem exibida (recentes primeiro): os 9 primeiros ganham o atalho 1–9.
   const ordem = [...listaRecentes, ...filtrados.filter((m) => !listaRecentes.includes(m))];
   const atalho = (m: Module) => { const i = ordem.indexOf(m); return i >= 0 && i < 9 ? i + 1 : null; };
-  const Item = ({ m }: { m: Module }) => (
+  // Setas ↑/↓ percorrem a lista na ordem em que aparece (recentes + módulos); Enter abre o destacado.
+  const navegaveis = [...listaRecentes, ...filtrados];
+  const [sel, setSel] = useState(0);
+  useEffect(() => { setSel(0); }, [termo, aberto]);
+  const selRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => { selRef.current?.scrollIntoView({ block: "nearest" }); }, [sel]);
+  const Item = ({ m, idx }: { m: Module; idx: number }) => (
     <button
       type="button"
+      ref={idx === sel ? selRef : undefined}
       onClick={() => escolher(m.id)}
+      onMouseMove={() => { if (idx !== sel) setSel(idx); }}
       className={cn(
         "w-full flex items-center gap-2.5 px-3 py-1.5 text-[13px] text-left rounded-md hover:bg-muted",
+        idx === sel && "bg-muted",
         m.id === atual.id ? "font-medium text-foreground" : "text-foreground",
       )}
     >
@@ -104,7 +113,9 @@ function SeletorModulo({
                 onChange={(e) => setBusca(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") setAberto(false);
-                  if (e.key === "Enter" && filtrados[0]) escolher(filtrados[0].id);
+                  if (e.key === "ArrowDown") { e.preventDefault(); setSel((i) => Math.min(i + 1, navegaveis.length - 1)); }
+                  if (e.key === "ArrowUp") { e.preventDefault(); setSel((i) => Math.max(i - 1, 0)); }
+                  if (e.key === "Enter" && navegaveis[sel]) escolher(navegaveis[sel].id);
                   // Números escolhem direto (com a busca vazia).
                   if (!busca && /^[1-9]$/.test(e.key) && ordem[Number(e.key) - 1]) {
                     e.preventDefault();
@@ -119,7 +130,7 @@ function SeletorModulo({
             {listaRecentes.length > 0 && (
               <>
                 <p className="px-3 pt-1.5 pb-1 text-[11px] font-medium text-muted-foreground/70">Recentes</p>
-                {listaRecentes.map((m) => <Item key={`r-${m.id}`} m={m} />)}
+                {listaRecentes.map((m, i) => <Item key={`r-${m.id}`} m={m} idx={i} />)}
                 <div className="my-1 border-t border-border" />
               </>
             )}
@@ -132,7 +143,7 @@ function SeletorModulo({
                 <LayoutDashboard className="w-4 h-4 shrink-0 text-muted-foreground" /> Dashboard
               </button>
             )}
-            {filtrados.map((m) => <Item key={m.id} m={m} />)}
+            {filtrados.map((m, i) => <Item key={m.id} m={m} idx={listaRecentes.length + i} />)}
             {filtrados.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">Nenhum módulo encontrado.</p>}
             </div>
             {config && !termo && (
