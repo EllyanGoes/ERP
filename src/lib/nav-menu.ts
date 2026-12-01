@@ -350,6 +350,12 @@ export const mainModules: Module[] = [
         ],
       },
       {
+        kind: "Relatórios",
+        items: [
+          { href: "/fiscal/relatorios/mensal", label: "Resumo Mensal", icon: BarChart3 },
+        ],
+      },
+      {
         kind: "Cadastros",
         items: [
           { href: "/fiscal/cadastros/configuracao",      label: "Configuração Fiscal",  icon: Settings2 },
