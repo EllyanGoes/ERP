@@ -4494,6 +4494,7 @@ model EmpresaFiscal {
   certificadoStatus      String? // OK | VENCENDO | VENCIDO | AUSENTE
   ultimoNsu              String    @default("0") // cursor da Distribuição DF-e
   ultimoNsuNuvem         String    @default("0") // cursor da Distribuição na Nuvem Fiscal
+  ultimoNsuCte           String    @default("0") // cursor dos CT-e recebidos (Focus)
   nuvemClientId          String? // Nuvem Fiscal (OAuth client credentials)
   nuvemClientSecret      String? // secret
   manifestacaoAutomatica Boolean   @default(true) // Ciência automática nos resumos
@@ -4573,6 +4574,7 @@ model NotaFiscal {
   emailEnviadoEm    DateTime?
   observacoes       String? // infCpl
   origem            String             @default("ERP") // ERP (emitida aqui) | IMPORTADA (XML de outro sistema)
+  etiquetas         String[]           @default([])
   itens             NotaFiscalItem[]
   eventos           NotaFiscalEvento[]
   createdAt         DateTime           @default(now())
@@ -4684,6 +4686,10 @@ model DocumentoFiscalRecebido {
   xmlPath        String? // caminho do XML no provedor
   encontradoFocusEm DateTime? // 1ª vez que a Focus trouxe a nota (comparação de provedores)
   encontradoNuvemEm DateTime? // 1ª vez que a Nuvem Fiscal trouxe a nota
+  etiquetas      String[]  @default([])
+  conteudoBusca  String? // texto dos itens/infCpl p/ "busca no conteúdo" (preenchido com o XML)
+  chavesReferenciadas String[] @default([]) // CT-e: NF-e transportadas
+  dadosCte       Json? // CT-e: papel, remetente, destinatário, tomador, rota, modal
   pedidoCompraId String? // vínculo MANUAL
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -7012,4 +7018,16 @@ model ProcessoAcessoExterno {
   processo       Processo  @relation(fields: [processoId], references: [id], onDelete: Cascade)
 
   @@index([processoId])
+}
+
+// Comentários em documentos fiscais (por chave: vale p/ NF-e emitida, recebida e CT-e).
+model FiscalComentario {
+  id        String   @id @default(cuid())
+  empresaId String
+  chave     String
+  texto     String
+  autorNome String?
+  createdAt DateTime @default(now())
+
+  @@index([empresaId, chave])
 }

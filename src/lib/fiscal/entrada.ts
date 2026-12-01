@@ -5,6 +5,7 @@
 // Só leitura/prestação de contas: não cria entrada, estoque nem título.
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { uploadBlob } from "@/lib/blob";
+import { conteudoBuscaNfe, parseNfeXml } from "@/lib/nfe-xml";
 import { carregarEmpresaFiscal, FiscalConfigError, getFiscalProvider, provedoresConfigurados, somenteDigitos, type NomeProvedor, type TipoManifestacao } from "@/lib/fiscal/provider";
 
 const MAX_PAGINAS = 20; // 100 notas por página no provedor
@@ -13,7 +14,7 @@ const MAX_CIENCIA_POR_RODADA = 40;
 
 export type ResultadoProvedor = { provedor: NomeProvedor; novas: number; atualizadas: number; erro: string | null };
 export type ResultadoSincronizacao = {
-  empresaId: string; novas: number; atualizadas: number; ciencias: number; xmls: number; vinculadas: number; erros: string[];
+  empresaId: string; novas: number; atualizadas: number; ciencias: number; xmls: number; vinculadas: number; ctes?: number; erros: string[];
   porProvedor: ResultadoProvedor[];
 };
 
@@ -95,7 +96,7 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
   // 2) Ciência automática nos resumos, pelo provedor principal (libera o XML completo).
   if (ef.manifestacaoAutomatica) {
     const resumos = await db.documentoFiscalRecebido.findMany({
-      where: { empresaId, manifestacao: "PENDENTE", xmlCompleto: false, NOT: { situacaoSefaz: "CANCELADA" } },
+      where: { empresaId, tipoDocumento: { not: "CTE" }, manifestacao: "PENDENTE", xmlCompleto: false, NOT: { situacaoSefaz: "CANCELADA" } },
       select: { id: true, chave: true }, take: MAX_CIENCIA_POR_RODADA, orderBy: { dataEmissao: "desc" },
     });
     if (resumos.length) {
@@ -112,7 +113,7 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
 
   // 3) XML completo → blob (guarda própria por 5 anos, não só no provedor).
   const semXml = await db.documentoFiscalRecebido.findMany({
-    where: { empresaId, xmlCompleto: true, xmlUrl: null, xmlPath: { not: null } }, select: { id: true, chave: true, xmlProvedor: true, xmlPath: true, emitenteCnpj: true }, take: MAX_XML_POR_RODADA,
+    where: { empresaId, tipoDocumento: { not: "CTE" }, xmlCompleto: true, xmlUrl: null, xmlPath: { not: null } }, select: { id: true, chave: true, xmlProvedor: true, xmlPath: true, emitenteCnpj: true }, take: MAX_XML_POR_RODADA,
   });
   const ctxs = new Map<string, Awaited<ReturnType<typeof getFiscalProvider>> | null>();
   for (const n of semXml) {
@@ -132,13 +133,42 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
         continue;
       }
       const salvo = await uploadBlob(`fiscal/entrada/${empresaId}/${n.chave}.xml`, buf, "application/xml");
-      await db.documentoFiscalRecebido.update({ where: { id: n.id }, data: { xmlUrl: salvo.url } });
+      let conteudoBusca: string | null = null;
+      try { conteudoBusca = conteudoBuscaNfe(parseNfeXml(buf.toString("utf8"))); } catch { /* resumo/ilegível */ }
+      await db.documentoFiscalRecebido.update({ where: { id: n.id }, data: { xmlUrl: salvo.url, ...(conteudoBusca ? { conteudoBusca } : {}) } });
       res.xmls++;
     } catch (e) { res.erros.push(`XML ${n.chave}: ${e instanceof Error ? e.message : String(e)}`); }
   }
 
   res.vinculadas = await vincularAutomatico(empresaId);
+  res.ctes = await sincronizarCtes(empresaId, ef).catch((e) => { res.erros.push(`CT-e: ${e instanceof Error ? e.message : String(e)}`); return 0; });
   return res;
+}
+
+/** CT-e recebidos (Focus): lista nova a partir do cursor, baixa o XML e importa. */
+async function sincronizarCtes(empresaId: string, ef: NonNullable<Awaited<ReturnType<typeof carregarEmpresaFiscal>>>): Promise<number> {
+  const ctx = await getFiscalProvider(empresaId, "FOCUS_NFE").catch(() => null);
+  if (!ctx?.provider.distribuicaoCte) return 0;
+  const { contextoImportacao, importarCte } = await import("@/lib/fiscal/importacao");
+  const ictx = await contextoImportacao(empresaId);
+  let cursor = ef.ultimoNsuCte || "0";
+  let n = 0;
+  for (let pagina = 0; pagina < 10; pagina++) {
+    const r = await ctx.provider.distribuicaoCte(ctx.credencial, cursor);
+    for (const d of r.documentos) {
+      if (!d.chave || !d.xmlPath) continue;
+      const ja = await db.documentoFiscalRecebido.findUnique({ where: { empresaId_chave: { empresaId, chave: d.chave } }, select: { xmlUrl: true } });
+      if (ja?.xmlUrl) continue;
+      try {
+        const buf = await ctx.provider.baixarArquivo(ctx.credencial, d.xmlPath);
+        const r2 = await importarCte(ictx, buf.toString("utf8"), "SEFAZ (distribuição)", "DISTRIBUICAO");
+        if (r2.tipo === "CTE") n++;
+      } catch { /* tenta de novo na próxima rodada */ }
+    }
+    if (r.ultimoNsu && r.ultimoNsu !== cursor) { cursor = r.ultimoNsu; await db.empresaFiscal.update({ where: { id: ef.id }, data: { ultimoNsuCte: cursor } }); }
+    if (!r.temMais) break;
+  }
+  return n;
 }
 
 /**
@@ -147,7 +177,7 @@ export async function sincronizarNotasRecebidas(empresaId: string): Promise<Resu
  * com o CNPJ do emitente. O resto fica NOVA para vínculo manual no inbox.
  */
 export async function vincularAutomatico(empresaId: string): Promise<number> {
-  const novas = await db.documentoFiscalRecebido.findMany({ where: { empresaId, statusVinculo: "NOVA" }, select: { id: true, chave: true, emitenteCnpj: true } });
+  const novas = await db.documentoFiscalRecebido.findMany({ where: { empresaId, statusVinculo: "NOVA", tipoDocumento: { not: "CTE" } }, select: { id: true, chave: true, emitenteCnpj: true } });
   let n = 0;
   for (const nota of novas) {
     let de = await db.conferenciaCompra.findFirst({ where: { empresaId, chaveNFe: nota.chave }, select: { id: true, pedidoId: true } });

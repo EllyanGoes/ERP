@@ -173,6 +173,8 @@ export interface FiscalProvider {
     evento: TipoManifestacao,
     justificativa?: string,
   ): Promise<ResultadoEvento>;
+  /** CT-e emitidos contra o CNPJ (opcional por provedor). */
+  distribuicaoCte?(cred: CredencialFiscal, cursor: string): Promise<{ documentos: DocumentoDFe[]; ultimoNsu: string; temMais: boolean }>;
   /** Teste de credencial próprio (quando o provedor não usa consultar()). */
   testarConexao?(cred: CredencialFiscal): Promise<{ ok: boolean; detalhe: string }>;
   /** Baixa um arquivo do provedor (caminho retornado por consultar/distribuicao). */

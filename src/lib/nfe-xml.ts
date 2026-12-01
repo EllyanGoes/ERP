@@ -72,6 +72,9 @@ export type NfeXml = {
   };
   protocolo: { numero: string | null; dataRecebimento: string | null; cStat: string | null } | null;
   infCpl: string | null;
+  emitenteEndereco: { logradouro: string; numero: string; bairro: string; municipio: string; uf: string; cep: string; fone: string | null } | null;
+  transporte: { modFrete: string | null; nome: string | null; cpfCnpj: string | null; placa: string | null; volumes: number; pesoBruto: number; pesoLiquido: number } | null;
+  dhSaiEnt: string | null;
 };
 
 function num(v: unknown): number {
@@ -206,6 +209,20 @@ export function parseNfeXml(xml: string): NfeXml {
     },
     protocolo: prot ? { numero: str(prot.nProt) || null, dataRecebimento: str(prot.dhRecbto) || null, cStat: str(prot.cStat) || null } : null,
     infCpl: str(inf.infAdic?.infCpl) || null,
+    emitenteEndereco: emit.enderEmit ? {
+      logradouro: str(emit.enderEmit.xLgr), numero: str(emit.enderEmit.nro), bairro: str(emit.enderEmit.xBairro),
+      municipio: str(emit.enderEmit.xMun), uf: str(emit.enderEmit.UF), cep: str(emit.enderEmit.CEP), fone: str(emit.enderEmit.fone) || null,
+    } : null,
+    transporte: inf.transp ? {
+      modFrete: str(inf.transp.modFrete) || null,
+      nome: str(inf.transp.transporta?.xNome) || null,
+      cpfCnpj: str(inf.transp.transporta?.CNPJ ?? inf.transp.transporta?.CPF) || null,
+      placa: str(inf.transp.veicTransp?.placa) || null,
+      volumes: arr<any>(inf.transp.vol).reduce((t, v) => t + num(v?.qVol), 0), // eslint-disable-line @typescript-eslint/no-explicit-any
+      pesoBruto: arr<any>(inf.transp.vol).reduce((t, v) => t + num(v?.pesoB), 0), // eslint-disable-line @typescript-eslint/no-explicit-any
+      pesoLiquido: arr<any>(inf.transp.vol).reduce((t, v) => t + num(v?.pesoL), 0), // eslint-disable-line @typescript-eslint/no-explicit-any
+    } : null,
+    dhSaiEnt: str(ide.dhSaiEnt) || str(ide.dSaiEnt) || null,
   };
 }
 
@@ -237,4 +254,12 @@ export function scoreDescricao(nfDesc: string, itemDesc: string): number {
   if (a.length === 0 || b.size === 0) return 0;
   const hits = a.filter((t) => b.has(t)).length;
   return hits / a.length;
+}
+
+/** Texto pesquisável da nota ("busca no conteúdo"): itens, códigos, NCM, CFOP e informações complementares. */
+export function conteudoBuscaNfe(n: NfeXml): string {
+  return normalizarDescricao([
+    n.natOp, n.emitente.nome, n.emitente.fantasia ?? "", n.destinatario.nome, n.infCpl ?? "",
+    ...n.itens.map((i) => `${i.cProd} ${i.xProd} ${i.ncm ?? ""} ${i.cfop ?? ""} ${i.cEAN ?? ""}`),
+  ].join(" ")).slice(0, 20000);
 }

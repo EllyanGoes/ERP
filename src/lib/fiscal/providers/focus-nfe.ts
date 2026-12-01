@@ -298,6 +298,29 @@ export const focusNfeProvider: FiscalProvider = {
     return { documentos, ultimoNsu: String(Math.max(maior, header || 0)), temMais: total > lista.length && lista.length > 0 };
   },
 
+  // CT-e recebidos: GET /v2/ctes_recebidas?cnpj=&versao= (mesmo esquema das NF-e: 100 por
+  // página, X-Max-Version). A receita já entrega o XML completo do CT-e.
+  async distribuicaoCte(cred, ultimaVersao) {
+    const { status, json, raw } = await focusFetch(cred, `/v2/ctes_recebidas?cnpj=${cred.cnpjEmitente}&versao=${encodeURIComponent(ultimaVersao || "0")}`);
+    if (status >= 400) throw new Error(`Consulta de CT-e recebidos falhou (HTTP ${status}): ${json?.mensagem ?? raw.statusText}`);
+    const lista = (Array.isArray(json) ? (json as unknown as FocusJson[]) : []) as FocusJson[];
+    let maior = Number(ultimaVersao || 0);
+    const documentos: DocumentoDFe[] = lista.map((doc) => {
+      const versao = Number(doc.versao ?? 0);
+      if (versao > maior) maior = versao;
+      const chave = String(doc.chave_cte ?? doc.chave ?? "").replace(/\D/g, "");
+      return {
+        chave, nsu: String(versao), tipoDocumento: "CTE", emitenteCnpj: String(doc.documento_emitente ?? "").replace(/\D/g, ""),
+        emitenteNome: String(doc.nome_emitente ?? ""), dataEmissao: (doc.data_emissao as string) ?? null,
+        valorTotal: doc.valor_total != null ? Number(doc.valor_total) : null, situacaoSefaz: doc.situacao ? String(doc.situacao).toUpperCase() : null,
+        xmlPath: `/v2/ctes_recebidas/${chave}.xml`,
+      };
+    });
+    const header = Number(raw.headers.get("X-Max-Version") ?? 0);
+    const total = Number(raw.headers.get("X-Total-Count") ?? lista.length);
+    return { documentos, ultimoNsu: String(Math.max(maior, header || 0)), temMais: total > lista.length && lista.length > 0 };
+  },
+
   async manifestar(cred, chave, evento, justificativa) {
     const { status, json } = await focusFetch(cred, `/v2/nfes_recebidas/${chave}/manifesto`, {
       method: "POST",

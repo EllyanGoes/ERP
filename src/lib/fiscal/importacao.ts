@@ -9,12 +9,13 @@
 import type { Prisma } from "@prisma/client";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { uploadBlob } from "@/lib/blob";
-import { lerCancelamentoXml, parseNfeXml } from "@/lib/nfe-xml";
+import { conteudoBuscaNfe, lerCancelamentoXml, parseNfeXml } from "@/lib/nfe-xml";
+import { ehXmlCte, papelNoCte, parseCteXml } from "@/lib/cte-xml";
 import { somenteDigitos } from "@/lib/fiscal/provider";
 import { vincularAutomatico } from "@/lib/fiscal/entrada";
 
 export type ResultadoImportacao = {
-  tipo: "EMITIDA" | "RECEBIDA" | "CANCELAMENTO" | "IGNORADA";
+  tipo: "EMITIDA" | "RECEBIDA" | "CTE" | "CANCELAMENTO" | "IGNORADA";
   chave: string | null; numero: string | null; novo: boolean; mensagem?: string;
 };
 
@@ -55,6 +56,8 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
     }
     return { tipo: "IGNORADA", chave: canc.chave, numero: null, novo: false, mensagem: "Cancelamento de uma nota que ainda não está no sistema — importe a nota antes." };
   }
+
+  if (ehXmlCte(xml)) return importarCte(ctx, xml, usuario);
 
   const nfe = parseNfeXml(xml);
   if (!nfe.chave) return { tipo: "IGNORADA", chave: null, numero: nfe.numero, novo: false, mensagem: "XML sem chave de acesso." };
@@ -113,6 +116,7 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
       tipoDocumento: "NFE", emitenteCnpj: nfe.emitente.cnpj, emitenteNome: nfe.emitente.fantasia || nfe.emitente.nome,
       emitenteUf: nfe.emitente.uf, dataEmissao: nfe.emissao ? new Date(`${nfe.emissao}T12:00:00`) : null, valorTotal: nfe.totais.vNF,
       xmlCompleto: true, fornecedorId: ctx.fornecedores.get(nfe.emitente.cnpj) ?? null, ...(salvo ? { xmlUrl: salvo.url } : {}),
+      conteudoBusca: conteudoBuscaNfe(nfe),
     };
     if (existe) await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: dados });
     else await db.documentoFiscalRecebido.create({ data: { empresaId, chave: nfe.chave, origem: "IMPORT_XML", criadoPor: usuario, ...dados } });
@@ -120,6 +124,29 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
   }
 
   return { tipo: "IGNORADA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: `Nota de ${nfe.emitente.nome} para ${nfe.destinatario.nome || "outro destinatário"} — não envolve o CNPJ desta empresa (troque a empresa ativa se for de outra do grupo).` };
+}
+
+/** CT-e em que a empresa é parte (emitente, tomador, remetente, destinatário…). */
+export async function importarCte(ctx: CtxImportacao, xml: string, usuario: string, origem = "IMPORT_XML"): Promise<ResultadoImportacao> {
+  const c = parseCteXml(xml);
+  if (c.chave.length !== 44) return { tipo: "IGNORADA", chave: null, numero: c.numero, novo: false, mensagem: "CT-e sem chave de acesso." };
+  const papel = papelNoCte(c, ctx.cnpj);
+  if (!papel) return { tipo: "IGNORADA", chave: c.chave, numero: c.numero, novo: false, mensagem: `CT-e de ${c.emitente.nome} não envolve o CNPJ desta empresa.` };
+  const { empresaId } = ctx;
+  const existe = await db.documentoFiscalRecebido.findUnique({ where: { empresaId_chave: { empresaId, chave: c.chave } }, select: { id: true, xmlUrl: true } });
+  const salvo = existe?.xmlUrl ? null : await uploadBlob(`fiscal/cte/${empresaId}/${c.chave}.xml`, Buffer.from(xml, "utf8"), "application/xml");
+  const dados = {
+    tipoDocumento: "CTE", emitenteCnpj: c.emitente.cnpj, emitenteNome: c.emitente.nome, emitenteUf: c.emitente.uf,
+    dataEmissao: c.emissao ? new Date(`${c.emissao}T12:00:00`) : null, valorTotal: c.vPrestacao, xmlCompleto: true,
+    situacaoSefaz: c.protocolo?.cStat && !["100", "150"].includes(c.protocolo.cStat) ? "REJEITADA" : "AUTORIZADA",
+    fornecedorId: ctx.fornecedores.get(c.emitente.cnpj) ?? null, chavesReferenciadas: c.chavesNfe,
+    dadosCte: { papel, numero: c.numero, serie: c.serie, cfop: c.cfop, natOp: c.natOp, modal: c.modal, remetente: c.remetente, destinatario: c.destinatario, tomador: c.tomador, rota: `${c.municipioInicio}/${c.ufInicio} → ${c.municipioFim}/${c.ufFim}`, vCarga: c.vCarga, produto: c.produtoPredominante, componentes: c.componentes },
+    conteudoBusca: [c.natOp, c.emitente.nome, c.remetente?.nome, c.destinatario?.nome, c.produtoPredominante, c.municipioInicio, c.municipioFim, ...c.chavesNfe].filter(Boolean).join(" ").toUpperCase(),
+    ...(salvo ? { xmlUrl: salvo.url } : {}),
+  };
+  if (existe) await db.documentoFiscalRecebido.update({ where: { id: existe.id }, data: dados });
+  else await db.documentoFiscalRecebido.create({ data: { empresaId, chave: c.chave, origem, statusVinculo: "IGNORADA", criadoPor: usuario, ...dados } });
+  return { tipo: "CTE", chave: c.chave, numero: c.numero, novo: !existe };
 }
 
 /** Pós-lote: vincula as recebidas às compras. */
