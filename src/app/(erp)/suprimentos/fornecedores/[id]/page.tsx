@@ -106,6 +106,9 @@ type Fornecedor = {
     pedido: { id: string; numero: string } | null;
     itens: Array<{ id: string; vlrTotal: unknown }>;
   }>;
+  compras?: Array<{ id: string; compra: string; data: string; status: string; financeiro: string | null; valor: number; entrada: { id: string; numero: string; nf: string | null; status: string } | null; href: string }>;
+  notas?: Array<{ id: string; chave: string; numero: string; tipoDocumento: string; dataEmissao: string | null; valorTotal: number | null; situacaoSefaz: string | null; manifestacao: string; statusVinculo: string }>;
+  resumo?: { compras12m: number; valor12m: number; ultimaCompra: string | null; notas12m: number; cpAberto: number; temNotasDoCnpj: boolean };
   contasPagar: Array<{
     id: string;
     numero: string;
@@ -174,7 +177,21 @@ const CONTA_STATUS_COLOR: Record<string, string> = {
   PARCIAL:   "bg-warning/15 text-warning",
 };
 
-type PageTab = "dados" | "produtos" | "pedidos" | "contatos" | "documentos" | "contas" | "arquivos" | "contratos";
+type PageTab = "dados" | "produtos" | "compras" | "notas" | "contatos" | "contas" | "arquivos" | "contratos";
+
+// Situação da compra (pedido do processo SC→CT→PC→DE).
+const COMPRA_STATUS: Record<string, { label: string; cls: string }> = {
+  AGUARDANDO_APROVACAO: { label: "Aguardando aprovação", cls: "bg-warning/15 text-warning" },
+  AGUARDANDO_PAGAMENTO: { label: "Aguardando pagamento", cls: "bg-warning/15 text-warning" },
+  EM_TRANSITO: { label: "Em trânsito", cls: "bg-info/15 text-info" },
+  CONFIRMADO: { label: "Confirmado", cls: "bg-info/15 text-info" },
+  RECEBIDO: { label: "Recebido", cls: "bg-success/15 text-success" },
+  CANCELADO: { label: "Cancelada", cls: "bg-danger/15 text-danger" },
+  RASCUNHO: { label: "Rascunho", cls: "bg-muted text-muted-foreground" },
+  ENVIADO: { label: "Enviado", cls: "bg-info/15 text-info" },
+  AVULSA: { label: "Entrada sem pedido", cls: "bg-muted text-muted-foreground" },
+};
+const FIN_STATUS: Record<string, string> = { NAO_FATURADO: "Não faturado", A_PAGAR: "A pagar", PARCIAL: "Pago parcial", PAGO: "Pago" };
 
 type ProdutoItem = { id: string; codigo: string; descricao: string };
 
@@ -428,8 +445,8 @@ export default function FornecedorDetailPage() {
     { key: "dados",     label: "Dados Cadastrais" },
     { key: "contatos",  label: "Contatos",         count: fornecedor.contatos?.length ?? 0 },
     { key: "produtos",  label: "Produtos",          count: fornecedor.produtos?.length ?? 0 },
-    { key: "pedidos",   label: "Pedidos de Compra", count: fornecedor.pedidosCompra?.length ?? 0 },
-    { key: "documentos", label: "Documentos de Entrada", count: fornecedor.documentosEntrada?.length ?? 0 },
+    { key: "compras",   label: "Compras", count: fornecedor.compras?.length ?? 0 },
+    { key: "notas",     label: "Notas fiscais", count: fornecedor.notas?.length ?? 0 },
     { key: "contas",    label: "Contas a Pagar", count: fornecedor.contasPagar?.length ?? 0 },
     { key: "arquivos",  label: "Documentos (GED)" },
     { key: "contratos", label: "Contratos" },
@@ -531,7 +548,8 @@ export default function FornecedorDetailPage() {
 
         {/* ── Dados Cadastrais ─────────────────────────────────────────── */}
         {activeTab === "dados" && (
-          <div className="space-y-6 max-w-4xl">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,56rem)_20rem] gap-6 items-start">
+          <div className="space-y-6">
             {/* Identificação */}
             <Card>
               <CardHeader>
@@ -714,6 +732,8 @@ export default function FornecedorDetailPage() {
             ) : null}
 
             <Autoria criadoPor={fornecedor.criadoPor} atualizadoPor={fornecedor.atualizadoPor} />
+          </div>
+          <ResumoFornecedor f={fornecedor} onCompletado={load} irPara={setActiveTab} />
           </div>
         )}
 
@@ -987,18 +1007,6 @@ export default function FornecedorDetailPage() {
                       <Input value={addProd.especificacao} onChange={(e) => setAddProd((p) => ({ ...p, especificacao: e.target.value }))} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Tempo Ressup. (dias)</Label>
-                      <Input type="number" value={addProd.tempoResuprimento} onChange={(e) => setAddProd((p) => ({ ...p, tempoResuprimento: e.target.value }))} />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Classificação</Label>
-                      <Input value={addProd.classificacao} onChange={(e) => setAddProd((p) => ({ ...p, classificacao: e.target.value }))} />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>% (Percentual)</Label>
-                      <Input type="number" step="0.01" value={addProd.percentual} onChange={(e) => setAddProd((p) => ({ ...p, percentual: e.target.value }))} />
-                    </div>
-                    <div className="space-y-1.5">
                       <Label>Data Última Compra</Label>
                       <DatePicker value={addProd.dataUltimaCompra} onChange={(v) => setAddProd((p) => ({ ...p, dataUltimaCompra: v }))} />
                     </div>
@@ -1007,20 +1015,12 @@ export default function FornecedorDetailPage() {
                       <Input type="number" step="0.01" value={addProd.precoUltimo ?? ""} onChange={(e) => setAddProd((p) => ({ ...p, precoUltimo: e.target.value }))} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Índice Financeiro</Label>
-                      <Input value={addProd.indiceFinanceiro} onChange={(e) => setAddProd((p) => ({ ...p, indiceFinanceiro: e.target.value }))} />
-                    </div>
-                    <div className="space-y-1.5">
                       <Label>Qtde Últ. Compra</Label>
                       <Input type="number" step="0.001" value={addProd.qtdeUltimaCompra} onChange={(e) => setAddProd((p) => ({ ...p, qtdeUltimaCompra: e.target.value }))} />
                     </div>
                     <div className="space-y-1.5">
                       <Label>Unidade</Label>
                       <Input value={addProd.unidade} onChange={(e) => setAddProd((p) => ({ ...p, unidade: e.target.value }))} placeholder="Ex: UN, KG, CX" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Qtde Dev.</Label>
-                      <Input type="number" step="0.001" value={addProd.ultimaQtdeDev} onChange={(e) => setAddProd((p) => ({ ...p, ultimaQtdeDev: e.target.value }))} />
                     </div>
                   </div>
                   <div className="flex gap-2 justify-end pt-1">
@@ -1042,20 +1042,15 @@ export default function FornecedorDetailPage() {
                     Nenhum produto vinculado a este fornecedor
                   </div>
                 ) : (
-                  <table className="w-full text-sm min-w-[1100px]">
-                    <thead className="bg-muted border-b border-border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted border-b border-border text-xs text-muted-foreground uppercase tracking-wide">
                       <tr>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Material</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Especificação</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Tempo Ressup.</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Classificação</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">%</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Última Compra</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Valor Últ. Compra</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Índice Fin.</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Qtde Últ. Compra</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Unidade</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide whitespace-nowrap">Qtde Dev.</th>
+                        <th className="text-left px-4 py-2.5 font-medium">Material</th>
+                        <th className="text-left px-4 py-2.5 font-medium">Cód. no fornecedor</th>
+                        <th className="text-left px-4 py-2.5 font-medium">Unidade</th>
+                        <th className="text-right px-4 py-2.5 font-medium">Último preço</th>
+                        <th className="text-left px-4 py-2.5 font-medium">Última compra</th>
+                        <th className="text-right px-4 py-2.5 font-medium">Prazo de entrega</th>
                         <th className="w-12" />
                       </tr>
                     </thead>
@@ -1064,32 +1059,16 @@ export default function FornecedorDetailPage() {
                         <tr key={p.id} className="hover:bg-muted">
                           <td className="px-4 py-3">
                             <div className="font-mono text-xs text-info">{p.item.codigo}</div>
-                            <div className="text-foreground max-w-[200px] truncate" title={p.item.descricao}>{p.item.descricao}</div>
+                            <div className="text-foreground max-w-[320px] truncate" title={p.item.descricao}>{p.item.descricao}{p.especificacao ? <span className="text-muted-foreground text-xs"> · {p.especificacao}</span> : null}</div>
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground max-w-[120px]">
-                            <span className="block truncate" title={p.especificacao ?? ""}>{p.especificacao || "—"}</span>
-                          </td>
-                          <td className="px-4 py-3 text-right text-muted-foreground">
-                            {p.tempoResuprimento != null ? `${p.tempoResuprimento} d` : <span className="text-muted-foreground/60">—</span>}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">{p.classificacao || "—"}</td>
-                          <td className="px-4 py-3 text-right text-muted-foreground">
-                            {p.percentual != null ? `${decimalToNumber(p.percentual).toFixed(2)}%` : <span className="text-muted-foreground/60">—</span>}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                          <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{p.codigoFornecedor || "—"}</td>
+                          <td className="px-4 py-2 text-muted-foreground">{p.unidade || "—"}</td>
+                          <td className="px-4 py-2 text-right font-medium whitespace-nowrap">{p.precoUltimo != null ? formatBRL(decimalToNumber(p.precoUltimo)) : <span className="text-muted-foreground/60">—</span>}</td>
+                          <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">
                             {p.dataUltimaCompra ? formatDate(p.dataUltimaCompra) : <span className="text-muted-foreground/60">—</span>}
+                            {p.qtdeUltimaCompra != null && <span className="text-xs"> · {decimalToNumber(p.qtdeUltimaCompra).toLocaleString("pt-BR")}{p.unidade ? ` ${p.unidade}` : ""}</span>}
                           </td>
-                          <td className="px-4 py-3 text-right font-medium whitespace-nowrap">
-                            {p.precoUltimo != null ? formatBRL(decimalToNumber(p.precoUltimo)) : <span className="text-muted-foreground/60">—</span>}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">{p.indiceFinanceiro || "—"}</td>
-                          <td className="px-4 py-3 text-right text-muted-foreground">
-                            {p.qtdeUltimaCompra != null ? decimalToNumber(p.qtdeUltimaCompra).toLocaleString("pt-BR") : <span className="text-muted-foreground/60">—</span>}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">{p.unidade || "—"}</td>
-                          <td className="px-4 py-3 text-right text-muted-foreground">
-                            {p.ultimaQtdeDev != null ? decimalToNumber(p.ultimaQtdeDev).toLocaleString("pt-BR") : <span className="text-muted-foreground/60">—</span>}
-                          </td>
+                          <td className="px-4 py-2 text-right text-muted-foreground">{p.prazoEntregaDias != null ? `${p.prazoEntregaDias} d` : <span className="text-muted-foreground/60">—</span>}</td>
                           <td className="px-4 py-3">
                             <div className="flex items-center justify-center gap-1">
                               <Link
@@ -1117,52 +1096,37 @@ export default function FornecedorDetailPage() {
           </div>
         )}
 
-        {/* ── Pedidos de Compra ─────────────────────────────────────────── */}
-        {activeTab === "pedidos" && (
-          <div className="max-w-5xl">
+        {/* ── Compras (processo SC→CT→PC→DE) ───────────────────────────── */}
+        {activeTab === "compras" && (
+          <div className="max-w-6xl">
             <Card>
-              <CardContent className="p-0">
-                {!fornecedor.pedidosCompra?.length ? (
-                  <div className="text-center py-16 text-muted-foreground text-sm">
-                    Nenhum pedido de compra para este fornecedor
-                  </div>
+              <CardContent className="p-0 overflow-x-auto">
+                {!fornecedor.compras?.length ? (
+                  <div className="text-center py-16 text-muted-foreground text-sm">Nenhuma compra com este fornecedor</div>
                 ) : (
                   <table className="w-full text-sm">
-                    <thead className="bg-muted border-b border-border">
+                    <thead className="bg-muted border-b border-border text-xs text-muted-foreground uppercase tracking-wide">
                       <tr>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Número</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Status</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Valor Total</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Data</th>
-                        <th className="w-10" />
+                        <th className="text-left px-4 py-2.5 font-medium">Compra</th><th className="text-left px-4 py-2.5 font-medium">Data</th>
+                        <th className="text-left px-4 py-2.5 font-medium">Situação</th><th className="text-left px-4 py-2.5 font-medium">Entrada / NF</th>
+                        <th className="text-left px-4 py-2.5 font-medium">Financeiro</th><th className="text-right px-4 py-2.5 font-medium">Valor</th><th className="w-10" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {fornecedor.pedidosCompra.map((p) => (
-                        <tr key={p.id} className="hover:bg-muted">
-                          <td className="px-4 py-3 font-mono text-xs font-semibold text-foreground">{p.numero}</td>
-                          <td className="px-4 py-3">
-                            <span className={cn(
-                              "inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium",
-                              STATUS_COLOR[p.status] ?? "bg-muted text-muted-foreground"
-                            )}>
-                              {STATUS_LABELS[p.status] ?? p.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right font-medium text-foreground">
-                            {formatBRL(decimalToNumber(p.valorTotal))}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">{formatDate(p.createdAt)}</td>
-                          <td className="px-4 py-3">
-                            <Link
-                              href={`/suprimentos/pedidos-compra/${p.id}`}
-                              className="text-muted-foreground/60 hover:text-blue-500 transition-colors flex justify-center"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </Link>
-                          </td>
-                        </tr>
-                      ))}
+                      {fornecedor.compras.map((c) => {
+                        const st = COMPRA_STATUS[c.status] ?? { label: c.status, cls: "bg-muted text-muted-foreground" };
+                        return (
+                          <tr key={c.id} className="hover:bg-muted cursor-pointer" onClick={() => router.push(c.href)}>
+                            <td className="px-4 py-2 font-mono text-xs font-semibold text-foreground">{c.compra}</td>
+                            <td className="px-4 py-2 text-muted-foreground">{formatDate(c.data)}</td>
+                            <td className="px-4 py-2"><span className={cn("inline-flex px-2 py-0.5 rounded-full text-xs font-medium", st.cls)}>{st.label}</span></td>
+                            <td className="px-4 py-2 text-xs text-muted-foreground">{c.entrada ? <>{c.entrada.numero}{c.entrada.nf ? ` · NF ${c.entrada.nf}` : ""} · {DOC_STATUS_LABELS[c.entrada.status] ?? c.entrada.status}</> : "—"}</td>
+                            <td className="px-4 py-2 text-xs text-muted-foreground">{c.financeiro ? FIN_STATUS[c.financeiro] ?? c.financeiro : "—"}</td>
+                            <td className="px-4 py-2 text-right font-medium tabular-nums">{c.valor ? formatBRL(c.valor) : "—"}</td>
+                            <td className="px-4 py-2"><ExternalLink className="w-3.5 h-3.5 text-muted-foreground/60" /></td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
@@ -1171,56 +1135,33 @@ export default function FornecedorDetailPage() {
           </div>
         )}
 
-        {/* ── Documentos de Entrada ─────────────────────────────────────── */}
-        {activeTab === "documentos" && (
-          <div className="max-w-5xl">
+        {/* ── Notas fiscais (arquivo fiscal) ───────────────────────────── */}
+        {activeTab === "notas" && (
+          <div className="max-w-6xl">
             <Card>
-              <CardContent className="p-0">
-                {!fornecedor.documentosEntrada?.length ? (
+              <CardContent className="p-0 overflow-x-auto">
+                {!fornecedor.notas?.length ? (
                   <div className="text-center py-16 text-muted-foreground text-sm">
-                    Nenhum documento de entrada para este fornecedor
+                    Nenhuma NF-e deste fornecedor no arquivo fiscal{!fornecedor.cpfCnpj ? " — o cadastro está sem CNPJ (use “Completar pelas NF-e” na lista de fornecedores)" : ""}.
                   </div>
                 ) : (
                   <table className="w-full text-sm">
-                    <thead className="bg-muted border-b border-border">
+                    <thead className="bg-muted border-b border-border text-xs text-muted-foreground uppercase tracking-wide">
                       <tr>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Nº Doc</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Nº NF</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Pedido</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Status</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Emissão</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Valor Total</th>
-                        <th className="w-10" />
+                        <th className="text-left px-4 py-2.5 font-medium">Emissão</th><th className="text-left px-4 py-2.5 font-medium">Documento</th>
+                        <th className="text-left px-4 py-2.5 font-medium">Situação</th><th className="text-left px-4 py-2.5 font-medium">Manifestação</th>
+                        <th className="text-left px-4 py-2.5 font-medium">Compra</th><th className="text-right px-4 py-2.5 font-medium">Valor</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {fornecedor.documentosEntrada.map((d) => (
-                        <tr key={d.id} className="hover:bg-muted">
-                          <td className="px-4 py-3 font-mono text-xs font-semibold text-foreground">{d.numero}</td>
-                          <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{d.numeroNF || "—"}</td>
-                          <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{d.pedido?.numero || "—"}</td>
-                          <td className="px-4 py-3">
-                            <span className={cn(
-                              "inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium",
-                              DOC_STATUS_COLOR[d.status] ?? "bg-muted text-muted-foreground"
-                            )}>
-                              {DOC_STATUS_LABELS[d.status] ?? d.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">
-                            {d.dtEmissao ? formatDate(d.dtEmissao) : <span className="text-muted-foreground/60">—</span>}
-                          </td>
-                          <td className="px-4 py-3 text-right font-medium text-foreground">
-                            {calcDocTotal(d) > 0 ? formatBRL(calcDocTotal(d)) : <span className="text-muted-foreground/60">—</span>}
-                          </td>
-                          <td className="px-4 py-3">
-                            <Link
-                              href={`/suprimentos/conferencias/${d.id}`}
-                              className="text-muted-foreground/60 hover:text-blue-500 transition-colors flex justify-center"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </Link>
-                          </td>
+                      {fornecedor.notas.map((n) => (
+                        <tr key={n.id} className="hover:bg-muted cursor-pointer" onClick={() => router.push(n.tipoDocumento === "CTE" ? "/fiscal/cte" : "/fiscal/entrada")} title={n.chave}>
+                          <td className="px-4 py-2 text-muted-foreground">{n.dataEmissao ? formatDate(n.dataEmissao) : "—"}</td>
+                          <td className="px-4 py-2 font-medium">{n.tipoDocumento === "CTE" ? "CT-e" : "NF-e"} {n.numero}</td>
+                          <td className="px-4 py-2 text-xs">{n.situacaoSefaz === "CANCELADA" ? <span className="text-danger">Cancelada</span> : "Autorizada"}</td>
+                          <td className="px-4 py-2 text-xs text-muted-foreground">{{ PENDENTE: "Pendente", CIENCIA: "Ciência", CONFIRMADA: "Confirmada", DESCONHECIMENTO: "Desconhecida", NAO_REALIZADA: "Não realizada" }[n.manifestacao] ?? n.manifestacao}</td>
+                          <td className="px-4 py-2 text-xs text-muted-foreground">{{ NOVA: "Sem vínculo", VINCULADA: "Vinculada", IGNORADA: "Não é compra" }[n.statusVinculo] ?? n.statusVinculo}</td>
+                          <td className="px-4 py-2 text-right font-medium tabular-nums">{n.valorTotal != null ? formatBRL(n.valorTotal) : "—"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1351,5 +1292,48 @@ function InfoRow({
       <p className="text-xs text-muted-foreground mb-0.5">{label}</p>
       <p className={cn("text-sm text-foreground", mono && "font-mono")}>{value || "—"}</p>
     </div>
+  );
+}
+
+// Quadro lateral: movimento com o fornecedor e completar o cadastro pela NF-e.
+function ResumoFornecedor({ f, onCompletado, irPara }: { f: Fornecedor; onCompletado: () => void; irPara: (t: PageTab) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const r = f.resumo;
+  const faltam = [!f.cpfCnpj && "CNPJ", !f.ie && "IE", !f.logradouro && "endereço", !f.cidade && "cidade", !f.cep && "CEP", !f.telefone && "telefone"].filter(Boolean) as string[];
+  async function completar() {
+    setBusy(true); setMsg("");
+    const res = await fetch("/api/suprimentos/fornecedores/conciliar-nfe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acoes: [{ tipo: "completar", fornecedorId: f.id, cnpj: f.cpfCnpj }] }) });
+    const j = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) { setMsg(j.error ?? "Falha."); return; }
+    setMsg(j.data?.falhas?.[0] ?? "Cadastro completado com os dados da NF-e.");
+    onCompletado();
+  }
+  const Linha = ({ rot, val, aba }: { rot: string; val: string; aba?: PageTab }) => (
+    <button type="button" disabled={!aba} onClick={() => aba && irPara(aba)} className="w-full flex justify-between gap-3 py-1.5 text-sm text-left disabled:cursor-default enabled:hover:text-info">
+      <span className="text-muted-foreground">{rot}</span><span className="font-medium tabular-nums text-foreground">{val}</span>
+    </button>
+  );
+  return (
+    <Card className="xl:sticky xl:top-4">
+      <CardHeader><CardTitle className="text-base">Resumo (12 meses)</CardTitle></CardHeader>
+      <CardContent className="divide-y divide-border">
+        <Linha rot="Compras" val={String(r?.compras12m ?? 0)} aba="compras" />
+        <Linha rot="Valor comprado" val={formatBRL(r?.valor12m ?? 0)} aba="compras" />
+        <Linha rot="Notas recebidas" val={formatBRL(r?.notas12m ?? 0)} aba="notas" />
+        <Linha rot="A pagar em aberto" val={formatBRL(r?.cpAberto ?? 0)} aba="contas" />
+        <Linha rot="Última compra" val={r?.ultimaCompra ? formatDate(r.ultimaCompra) : "—"} />
+        {faltam.length > 0 && (
+          <div className="pt-3 space-y-2">
+            <p className="text-xs text-warning">Cadastro incompleto: falta {faltam.join(", ")}.</p>
+            {f.cpfCnpj && r?.temNotasDoCnpj
+              ? <Button size="sm" variant="outline" className="w-full" onClick={completar} disabled={busy}>{busy ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : null}Completar pela NF-e</Button>
+              : <p className="text-xs text-muted-foreground">{f.cpfCnpj ? "Nenhuma NF-e deste CNPJ no arquivo fiscal ainda." : "Sem CNPJ: use “Completar pelas NF-e” na lista de fornecedores para achar pelo nome."}</p>}
+            {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

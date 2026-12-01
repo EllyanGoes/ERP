@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { usePersistedFilters } from "@/lib/use-persisted-filters";
 import PageHeader from "@/components/shared/PageHeader";
+import CompletarFornecedoresNfe from "@/components/suprimentos/CompletarFornecedoresNfe";
 import FilterDropdown, { FilterOption } from "@/components/shared/FilterDropdown";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -158,12 +159,15 @@ export default function FornecedoresPage() {
         title="Fornecedores"
         breadcrumbs={[{ label: "Suprimentos" }, { label: "Fornecedores" }]}
         action={
-          <Button asChild>
-            <Link href="/suprimentos/fornecedores/novo">
-              <Plus className="w-4 h-4 mr-2" />
-              Novo Fornecedor
-            </Link>
-          </Button>
+          <div className="flex gap-2">
+            <CompletarFornecedoresNfe onConcluido={() => load(search, ativo)} />
+            <Button asChild>
+              <Link href="/suprimentos/fornecedores/novo">
+                <Plus className="w-4 h-4 mr-2" />
+                Novo Fornecedor
+              </Link>
+            </Button>
+          </div>
         }
       />
 
