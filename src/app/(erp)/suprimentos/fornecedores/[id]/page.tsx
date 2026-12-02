@@ -1,4 +1,5 @@
 "use client";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { buscarJsonComCache } from "@/lib/cache-json";
 import AvisoDuplicidadeFornecedor, { useDuplicidadeFornecedor } from "@/components/suprimentos/AvisoDuplicidadeFornecedor";
@@ -35,7 +36,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Edit, Save, X, ExternalLink, Trash2, AlertTriangle, Plus, Loader2, Pencil, Check, Star } from "lucide-react";
+import { Edit, Save, X, ExternalLink, Trash2, AlertTriangle, Plus, Loader2, Pencil, Check, Star, MoreHorizontal } from "lucide-react";
 import { formatBRL, formatDate, decimalToNumber } from "@/lib/utils";
 import { useTabTitle, useTabsContext } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
@@ -1051,7 +1052,6 @@ export default function FornecedorDetailPage() {
                     <thead className="bg-muted border-b border-border text-xs text-muted-foreground uppercase tracking-wide">
                       <tr>
                         <th className="text-left px-4 py-2.5 font-medium">Material</th>
-                        <th className="text-left px-4 py-2.5 font-medium">Cód. no fornecedor</th>
                         <th className="text-left px-4 py-2.5 font-medium">Unidade</th>
                         <th className="text-right px-4 py-2.5 font-medium">Último preço</th>
                         <th className="text-left px-4 py-2.5 font-medium">Última compra</th>
@@ -1061,12 +1061,16 @@ export default function FornecedorDetailPage() {
                     </thead>
                     <tbody className="divide-y divide-border">
                       {fornecedor.produtos.map((p) => (
-                        <tr key={p.id} className="hover:bg-muted">
-                          <td className="px-4 py-3">
-                            <div className="font-mono text-xs text-info">{p.item.codigo}</div>
-                            <div className="text-foreground truncate" title={p.item.descricao}>{p.item.descricao}{p.especificacao ? <span className="text-muted-foreground text-xs"> · {p.especificacao}</span> : null}</div>
+                        <tr key={p.id} className="hover:bg-muted cursor-pointer" onClick={(e) => {
+                          if ((e.target as HTMLElement).closest("button, a, [role=menu]")) return;
+                          router.push(`/suprimentos/produtos/${p.item.id}`);
+                        }}>
+                          <td className="px-4 py-2 max-w-0 w-full">
+                            <div className="flex items-baseline gap-2 min-w-0">
+                              <span className="font-mono text-xs text-info whitespace-nowrap">{p.item.codigo}</span>
+                              <span className="text-foreground truncate" title={p.item.descricao}>{p.item.descricao}{p.especificacao ? <span className="text-muted-foreground text-xs"> · {p.especificacao}</span> : null}</span>
+                            </div>
                           </td>
-                          <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{p.codigoFornecedor || "—"}</td>
                           <td className="px-4 py-2 text-muted-foreground">{p.unidade || "—"}</td>
                           <td className="px-4 py-2 text-right font-medium whitespace-nowrap">{p.precoUltimo != null ? formatBRL(decimalToNumber(p.precoUltimo)) : <span className="text-muted-foreground/60">—</span>}</td>
                           <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">
@@ -1074,22 +1078,20 @@ export default function FornecedorDetailPage() {
                             {p.qtdeUltimaCompra != null && <span className="text-xs"> · {decimalToNumber(p.qtdeUltimaCompra).toLocaleString("pt-BR")}{p.unidade ? ` ${p.unidade}` : ""}</span>}
                           </td>
                           <td className="px-4 py-2 text-right text-muted-foreground">{p.prazoEntregaDias != null ? `${p.prazoEntregaDias} d` : <span className="text-muted-foreground/60">—</span>}</td>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center justify-center gap-1">
-                              <Link
-                                href={`/suprimentos/produtos/${p.item.id}`}
-                                className="text-muted-foreground/60 hover:text-blue-500 transition-colors"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </Link>
-                              <button
-                                type="button"
-                                onClick={() => removeProduto(p.id)}
-                                className="text-muted-foreground/60 hover:text-red-500 transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                          <td className="px-2 py-2 text-right">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger render={<button type="button" className="h-6 w-6 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" aria-label="Ações" />}>
+                                <MoreHorizontal className="w-4 h-4" />
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => router.push(`/suprimentos/produtos/${p.item.id}`)}>
+                                  <ExternalLink className="w-3.5 h-3.5 mr-2" />Abrir produto
+                                </DropdownMenuItem>
+                                <DropdownMenuItem className="text-danger focus:text-danger focus:bg-danger/10" onClick={() => removeProduto(p.id)}>
+                                  <Trash2 className="w-3.5 h-3.5 mr-2" />Desvincular do fornecedor
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </td>
                         </tr>
                       ))}
