@@ -170,8 +170,11 @@ export function useSelecao(chaveReset: unknown) {
 /** Barra escura de ações que aparece ao passar o mouse na linha (estilo Qive). */
 export function AcoesLinha({ children }: { children: React.ReactNode }) {
   return (
-    <div className="pointer-events-none absolute right-2 top-full z-20 -mt-1 hidden group-hover:flex">
-      <div className="pointer-events-auto flex items-center gap-1 rounded-b-lg bg-neutral-800 text-white px-2 py-1 text-xs shadow-lg dark:bg-neutral-700">{children}</div>
+    // Dentro da própria linha (centralizada à direita), não abaixo dela: abaixo,
+    // a barra era cortada pelo overflow da tabela (faixa preta) e criava rolagem
+    // — principalmente com poucas linhas.
+    <div className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 z-20 hidden group-hover:flex">
+      <div className="pointer-events-auto flex items-center gap-1 rounded-lg bg-neutral-800 text-white px-1.5 py-0.5 text-xs shadow-lg dark:bg-neutral-700">{children}</div>
     </div>
   );
 }
