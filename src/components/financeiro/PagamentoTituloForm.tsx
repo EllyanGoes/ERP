@@ -290,19 +290,24 @@ export default function PagamentoTituloForm({
   // diferença (título − demais linhas − encargos), como antes — a soma continua
   // batendo com o valor do título. Só reage a MUDANÇA dos encargos (não mexe no
   // rateio carregado ao abrir).
-  const encargosAnt = useRef(encargosTotal);
+  // Só o que REDUZ o pagamento (taxa retida / desconto) fica "por dentro" do
+  // título. Juros/multa são acréscimo POR FORA (sai mais dinheiro que o título):
+  // abatê-los da natureza deixava o rateio menor que o título (CP-1386: título
+  // 149,50, juros 31 → natureza 118,50).
+  const encargosPorDentro = r2(vTaxa + vDesconto);
+  const encargosAnt = useRef(encargosPorDentro);
   useEffect(() => {
-    if (Math.abs(encargosAnt.current - encargosTotal) < 0.005) return;
-    encargosAnt.current = encargosTotal;
+    if (Math.abs(encargosAnt.current - encargosPorDentro) < 0.005) return;
+    encargosAnt.current = encargosPorDentro;
     setRateio((prev) => {
       if (prev.length === 0) return prev;
       const outras = prev.slice(1).reduce((s, l) => s + parseValorBR(l.valor), 0);
-      const alvo = Math.max(0, r2(valOrig - outras - encargosTotal));
+      const alvo = Math.max(0, r2(valOrig - outras - encargosPorDentro));
       const fmt = fmtBR(alvo);
       if (prev[0].valor === fmt) return prev;
       return prev.map((l, i) => (i === 0 ? { ...l, valor: fmt } : l));
     });
-  }, [encargosTotal, valOrig]);
+  }, [encargosPorDentro, valOrig]);
 
   const centroOptions = useMemo(() => [...centros]
     .sort((a, b) => (a.grupoCentroCusto?.nome ?? "ZZZ").localeCompare(b.grupoCentroCusto?.nome ?? "ZZZ") || a.codigo.localeCompare(b.codigo, undefined, { numeric: true }))
@@ -378,10 +383,10 @@ export default function PagamentoTituloForm({
     if (rateioValido.length > 0) {
       const soma = r2(rateioValido.reduce((s, l) => s + parseValorBR(l.valor), 0));
       const bateSozinha = Math.abs(soma - valOrig) <= 0.05;
-      const bateComEncargos = encargosTotal > 0.005 && Math.abs(soma + encargosTotal - valOrig) <= 0.05;
+      const bateComEncargos = encargosPorDentro > 0.005 && Math.abs(soma + encargosPorDentro - valOrig) <= 0.05;
       if (!bateSozinha && !bateComEncargos) {
         setClassAberta(true);
-        setErro(`A soma da classificação (${formatBRL(soma + encargosTotal)}, com encargos) deve bater com o valor do título (${formatBRL(valOrig)}).`);
+        setErro(`A soma da classificação (${formatBRL(soma + encargosPorDentro)}) deve bater com o valor do título (${formatBRL(valOrig)}).`);
         return;
       }
     }
@@ -699,7 +704,7 @@ export default function PagamentoTituloForm({
           })()}
           {(() => {
             const somaEdit = rateio.reduce((s, l) => s + parseValorBR(l.valor), 0);
-            const soma = r2(somaEdit + encargosTotal);
+            const soma = r2(somaEdit + encargosPorDentro);
             const bate = Math.abs(soma - valOrig) <= 0.05;
             return (
               <div className={cn("flex items-center justify-between rounded-lg px-3 py-2", bate ? "bg-success/10 text-success" : "bg-danger/10 text-danger")}>
@@ -711,7 +716,7 @@ export default function PagamentoTituloForm({
             );
           })()}
           <p className="text-[11px] text-muted-foreground">
-            Natureza e centro de custo são <b>obrigatórios</b>; o centro vale para o título inteiro. Juros, multa, taxa e desconto entram <b>automaticamente</b> e a 1ª linha absorve o valor deles para a soma continuar batendo com o título.
+            Natureza e centro de custo são <b>obrigatórios</b>; o centro vale para o título inteiro. Juros e multa entram <b>por fora</b> (somam ao pagamento, não mexem na natureza); taxa retida e desconto entram <b>por dentro</b> — a 1ª linha absorve o valor deles para a soma continuar batendo com o título.
           </p>
         </div>
       )}
