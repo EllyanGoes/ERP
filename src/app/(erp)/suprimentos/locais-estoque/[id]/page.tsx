@@ -546,13 +546,13 @@ export default function LocalEstoqueDetailPage() {
                     const unidade = e.item.unidade?.sigla || e.item.unidadeMedida;
                     const itemCusto = toNum(e.item.precoCusto) * atual;
                     return (
-                      <tr key={e.id} className={cn("hover:bg-muted transition-colors", abaixo && "bg-danger/10 hover:bg-danger/10", !e.item.ativo && "opacity-50")}>
+                      <tr key={e.id} className={cn("group/linha hover:bg-muted transition-colors", abaixo && "bg-danger/10 hover:bg-danger/10", !e.item.ativo && "opacity-50")}>
                         <td className="px-4 py-3 align-middle">
                           <ProdutoLink id={e.item.id} className="font-mono text-xs font-semibold text-info hover:text-info hover:underline">
                             {e.item.codigo}
                           </ProdutoLink>
                         </td>
-                        <td className="px-4 py-3 font-semibold text-foreground align-middle">{e.item.descricao}</td>
+                        <td className="px-4 py-3 font-medium text-foreground align-middle">{e.item.descricao}</td>
                         {hasEnderecos && (
                           <td className="px-4 py-3 align-middle">
                             {e.localizacao
@@ -561,19 +561,20 @@ export default function LocalEstoqueDetailPage() {
                           </td>
                         )}
                         <td className="px-4 py-3 text-right align-middle">
-                          <div className="flex flex-col items-end gap-1">
-                            <div>
-                              <span className={cn("font-bold text-base tabular-nums", abaixo ? "text-danger" : "text-foreground")}>
-                                {atual.toLocaleString("pt-BR", { maximumFractionDigits: 3 })}
-                              </span>
-                              <span className="text-xs font-medium text-muted-foreground ml-1">{unidade}</span>
-                            </div>
+                          {/* Unidades alternativas (PLT, MI…) só aparecem como tag ao passar o mouse na linha. */}
+                          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                             {e.item.itemUnidades.filter((iu) => !iu.isPrincipal && iu.fatorConversao).map((iu) => (
-                              <span key={iu.id} className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-100 px-1.5 py-0.5 rounded tabular-nums">
+                              <span key={iu.id} className="hidden group-hover/linha:inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-100 dark:border-indigo-500/30 px-1.5 rounded tabular-nums">
                                 {(atual / Number(iu.fatorConversao)).toLocaleString("pt-BR", { maximumFractionDigits: 3 })}
                                 <span className="font-medium text-indigo-500">{iu.unidade.sigla}</span>
                               </span>
                             ))}
+                            <span>
+                              <span className={cn("font-semibold tabular-nums", abaixo ? "text-danger" : "text-foreground")}>
+                                {atual.toLocaleString("pt-BR", { maximumFractionDigits: 3 })}
+                              </span>
+                              <span className="text-xs font-medium text-muted-foreground ml-1">{unidade}</span>
+                            </span>
                           </div>
                         </td>
                         {hasMin && (
@@ -611,7 +612,7 @@ export default function LocalEstoqueDetailPage() {
                 {local.estoqueItens.length > 1 && (
                   <tfoot>
                     <tr className="border-t border-border bg-muted">
-                      <td colSpan={2 + (hasEnderecos ? 1 : 0) + (hasMin ? 1 : 0) + (hasMax ? 1 : 0)} className="px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Total</td>
+                      <td colSpan={3 + (hasEnderecos ? 1 : 0) + (hasMin ? 1 : 0) + (hasMax ? 1 : 0)} className="px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Total</td>
                       <td className="px-4 py-3 text-right font-bold text-violet-700 dark:text-violet-300 text-base">
                         {custoTotal !== 0 ? formatBRL(custoTotal) : "—"}
                       </td>
