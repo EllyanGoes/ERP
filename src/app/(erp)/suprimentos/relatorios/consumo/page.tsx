@@ -1,5 +1,6 @@
 "use client";
 
+import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import Link from "next/link";
@@ -172,12 +173,9 @@ export default function RelatorioConsumoPage() {
                   return (
                     <tr key={row.id} className="hover:bg-muted/60 transition-colors">
                       <td className="px-4 py-3">
-                        <Link
-                          href={`/suprimentos/produtos/${row.id}`}
-                          className="font-mono text-xs text-info hover:underline"
-                        >
+                        <ProdutoLink id={row.id} className="font-mono text-xs text-info hover:underline">
                           {row.codigo}
-                        </Link>
+                        </ProdutoLink>
                       </td>
                       <td className="max-w-xs px-4 py-3 text-foreground">{row.descricao}</td>
                       <td className="px-4 py-3 text-right font-medium text-foreground">

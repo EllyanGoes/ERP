@@ -1,5 +1,6 @@
 "use client";
 
+import { ProdutoResumoDialog } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
@@ -139,6 +140,7 @@ const ATIVO_OPTIONS: FilterOption[] = [
 ];
 
 export default function ProdutosPage() {
+  const [produtoAberto, setProdutoAberto] = useState<string | null>(null);
   const router = useRouter();
   const [items, setItems]           = useState<Produto[]>([]);
   const [loading, setLoading]       = useState(true);
@@ -359,7 +361,8 @@ export default function ProdutosPage() {
                     className="hover:bg-info/10 transition-colors cursor-pointer"
                     onClick={(e) => {
                       if ((e.target as HTMLElement).closest("button, a")) return;
-                      router.push(`/suprimentos/produtos/${item.id}`);
+                      if (e.metaKey || e.ctrlKey) { router.push(`/suprimentos/produtos/${item.id}`); return; }
+                      setProdutoAberto(item.id);
                     }}
                   >
                     {orderedCols.map((col) => (
@@ -397,6 +400,7 @@ export default function ProdutosPage() {
           </div>
         )}
       </div>
+      <ProdutoResumoDialog itemId={produtoAberto} onClose={() => setProdutoAberto(null)} />
     </div>
   );
 }

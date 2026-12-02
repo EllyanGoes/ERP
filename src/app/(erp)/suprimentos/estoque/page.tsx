@@ -1,5 +1,6 @@
 "use client";
 
+import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
@@ -56,9 +57,9 @@ const COLS: ColDef<ProdutoRow>[] = [
     thClass: "text-left px-4 py-3 font-semibold",
     tdClass: "px-4 py-3.5",
     render: (p) => (
-      <Link href={`/suprimentos/produtos/${p.itemId}`} className="font-mono text-xs font-semibold text-info hover:underline">
+      <ProdutoLink id={p.itemId} className="font-mono text-xs font-semibold text-info hover:underline">
         {p.codigo}
-      </Link>
+      </ProdutoLink>
     ),
   },
   {

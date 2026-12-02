@@ -1,5 +1,6 @@
 "use client";
 
+import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useMemo } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import FilterDropdown, { FilterOption } from "@/components/shared/FilterDropdown";
@@ -356,12 +357,9 @@ export default function CaracterizacaoPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-muted-foreground/60 w-5 text-right shrink-0">{idx + 1}</span>
-                        <Link
-                          href={`/suprimentos/produtos/${row.itemId}`}
-                          className="font-mono text-xs text-info hover:underline"
-                        >
+                        <ProdutoLink id={row.itemId} className="font-mono text-xs text-info hover:underline">
                           {row.codigo}
-                        </Link>
+                        </ProdutoLink>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-foreground">

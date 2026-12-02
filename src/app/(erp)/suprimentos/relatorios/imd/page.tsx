@@ -1,5 +1,6 @@
 "use client";
 
+import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
@@ -394,9 +395,9 @@ export default function ImdPage() {
                       )}
                     >
                       <td className="px-4 py-3">
-                        <Link href={`/suprimentos/produtos/${row.itemId}`} className="font-mono text-xs text-info hover:underline">
+                        <ProdutoLink id={row.itemId} className="font-mono text-xs text-info hover:underline">
                           {row.codigo}
-                        </Link>
+                        </ProdutoLink>
                       </td>
                       <td className="px-4 py-3 text-foreground font-medium">
                         {row.descricao}

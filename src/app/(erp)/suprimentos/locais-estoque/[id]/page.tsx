@@ -1,5 +1,6 @@
 "use client";
 
+import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -547,9 +548,9 @@ export default function LocalEstoqueDetailPage() {
                     return (
                       <tr key={e.id} className={cn("hover:bg-muted transition-colors", abaixo && "bg-danger/10 hover:bg-danger/10", !e.item.ativo && "opacity-50")}>
                         <td className="px-4 py-3 align-middle">
-                          <Link href={`/suprimentos/produtos/${e.item.id}`} className="font-mono text-xs font-semibold text-info hover:text-info hover:underline">
+                          <ProdutoLink id={e.item.id} className="font-mono text-xs font-semibold text-info hover:text-info hover:underline">
                             {e.item.codigo}
-                          </Link>
+                          </ProdutoLink>
                         </td>
                         <td className="px-4 py-3 font-semibold text-foreground align-middle">{e.item.descricao}</td>
                         {hasEnderecos && (
@@ -907,7 +908,7 @@ function MovimentacoesDoLocal({ localId }: { localId: string }) {
                   <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{new Date(m.data).toLocaleDateString("pt-BR")}</td>
                   <td className="px-4 py-2"><span className={cn("text-xs font-semibold rounded-full px-2 py-0.5", entra ? "bg-success/15 text-success" : "bg-danger/15 text-danger")}>{entra ? "Entrada" : "Saída"}</span>{m.automatica && <span className="ml-1 text-[10px] text-purple-600 dark:text-purple-300">auto</span>}</td>
                   <td className="px-4 py-2 text-xs"><span className="font-mono">{m.documento ?? "—"}</span>{m.observacoes && <span className="block text-muted-foreground truncate max-w-[16rem]" title={m.observacoes}>{m.observacoes}</span>}</td>
-                  <td className="px-4 py-2"><Link href={`/suprimentos/produtos/${m.item.id}`} className="font-mono text-xs text-info hover:underline">{m.item.codigo}</Link> <span className="text-foreground">{m.item.descricao}</span></td>
+                  <td className="px-4 py-2"><ProdutoLink id={m.item.id} className="font-mono text-xs text-info hover:underline">{m.item.codigo}</ProdutoLink> <span className="text-foreground">{m.item.descricao}</span></td>
                   <td className={cn("px-4 py-2 text-right tabular-nums whitespace-nowrap font-medium", entra ? "text-success" : "text-danger")}>{entra ? "+" : "−"}{fmtQ(m.quantidade)} <span className="text-xs text-muted-foreground font-normal">{m.item.unidade}</span></td>
                   <td className="px-4 py-2 text-right tabular-nums text-muted-foreground">{m.valorUnitario != null ? formatBRL(m.valorUnitario) : "—"}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{m.valorUnitario != null ? formatBRL(m.valorUnitario * m.quantidade) : "—"}</td>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { usePersistedFilters } from "@/lib/use-persisted-filters";
@@ -86,9 +87,9 @@ const MOV_COLS: ColDef<MovItem>[] = [
     thClass: "text-left px-6 py-2 font-medium",
     tdClass: "px-6 py-2.5",
     render: (it) => (
-      <Link href={`/suprimentos/produtos/${it.item.id}`} className="font-mono text-xs text-info hover:underline">
+      <ProdutoLink id={it.item.id} className="font-mono text-xs text-info hover:underline">
         {it.item.codigo}
-      </Link>
+      </ProdutoLink>
     ),
   },
   {
