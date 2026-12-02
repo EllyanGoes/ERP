@@ -220,3 +220,19 @@ export async function gerarContasPagarAntecipadoDoPedido(pedidoId: string): Prom
   for (const id of criados) await recontabilizarTituloPagar(id).catch(() => null);
   return criados.length;
 }
+
+/**
+ * Reescala o rateio por natureza (ContaPagarNatureza) para somar `novoValor`,
+ * mantendo a proporção das linhas; o resíduo de centavos vai para a maior linha.
+ */
+export async function reescalarRateioCp(tx: Prisma.TransactionClient, contaPagarId: string, novoValor: number) {
+  const linhas = await tx.contaPagarNatureza.findMany({ where: { contaPagarId }, select: { id: true, valor: true } });
+  if (linhas.length === 0) return;
+  const atual = linhas.reduce((s, l) => s + Number(l.valor), 0);
+  if (Math.abs(atual - novoValor) < 0.005) return;
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const novos = linhas.map((l) => ({ id: l.id, v: atual > 0 ? r2((Number(l.valor) / atual) * novoValor) : r2(novoValor / linhas.length) }));
+  const resto = r2(novoValor - novos.reduce((s, n) => s + n.v, 0));
+  if (resto !== 0) { const maior = novos.reduce((a, b) => (b.v > a.v ? b : a)); maior.v = r2(maior.v + resto); }
+  for (const n of novos) await tx.contaPagarNatureza.update({ where: { id: n.id }, data: { valor: n.v } });
+}

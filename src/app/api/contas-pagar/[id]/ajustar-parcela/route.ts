@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireModuloAny } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { recontabilizarTituloPagar } from "@/lib/contabilidade";
+import { reescalarRateioCp } from "@/lib/contas-pagar";
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireModuloAny(["compras", "financeiro"]);
@@ -40,7 +41,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       : null;
   }
 
-  const atualizado = await prisma.contaPagar.update({ where: { id: cp.id }, data });
+  const atualizado = await prisma.$transaction(async (tx) => {
+    const r = await tx.contaPagar.update({ where: { id: cp.id }, data });
+    // O rateio por natureza acompanha o valor do título: reescala as linhas na
+    // proporção atual e joga o centavo de arredondamento na maior (sem isso a
+    // natureza ficava com o valor antigo — ex.: título 1.850,25 × natureza 1.850,54).
+    if (data.valorOriginal !== undefined) await reescalarRateioCp(tx, cp.id, data.valorOriginal);
+    return r;
+  });
   await recontabilizarTituloPagar(cp.id).catch(() => {});
   return NextResponse.json({ data: atualizado });
 }
