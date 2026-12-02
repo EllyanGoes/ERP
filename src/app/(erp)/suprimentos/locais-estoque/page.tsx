@@ -1,5 +1,6 @@
 "use client";
 
+import { useTabelaCompacta } from "@/lib/ui-prefs";
 import { useState, useEffect, useCallback, Fragment } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -82,6 +83,7 @@ function toNum(v: unknown) {
 }
 
 export default function LocaisEstoquePage() {
+  const [compacta] = useTabelaCompacta();
   const router = useRouter();
   const searchParams = useSearchParams();
   const filialFiltro = searchParams.get("filialId") ?? "";
@@ -395,19 +397,19 @@ export default function LocaisEstoquePage() {
                       onClick={() => router.push(`/suprimentos/locais-estoque/${local.id}`)}
                     >
                       <td className="px-4 py-3">
-                        <div className="flex items-start gap-3">
+                        <div className={cn("flex gap-3", compacta ? "items-center" : "items-start")}>
                           {(() => {
                             const { Icon, cor } = iconeLocalPorCategoria(local.categoriasAceitas);
                             return (
-                              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 ${cor}`}>
-                                <Icon className="w-[18px] h-[18px]" />
+                              <span className={cn("flex shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40", cor, compacta ? "h-6 w-6" : "h-9 w-9")}>
+                                <Icon className={compacta ? "w-3.5 h-3.5" : "w-[18px] h-[18px]"} />
                               </span>
                             );
                           })()}
-                          <div className="min-w-0 pt-0.5">
+                          <div className={cn("min-w-0", compacta ? "flex flex-wrap items-center gap-x-2 gap-y-0.5" : "pt-0.5")}>
                             <span className="font-medium text-foreground">{local.nome}</span>
                             {local.categoriasAceitas?.length > 0 && (
-                              <div className="mt-1.5 flex flex-wrap gap-1">
+                              <div className={cn("flex flex-wrap gap-1", !compacta && "mt-1.5")}>
                                 {local.categoriasAceitas.map((c) => (
                                   <span key={c} className="inline-flex items-center rounded-full bg-indigo-50 dark:bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-500/30">
                                     {CATEGORIA_ESTOQUE_LABELS[c]}
@@ -439,14 +441,18 @@ export default function LocaisEstoquePage() {
                         <span className={cn("font-semibold", custoTotal < 0 ? "text-danger" : "text-violet-700 dark:text-violet-300")}>
                           {formatBRL(custoTotal)}
                         </span>
-                        {diverge && (
+                        {diverge && (compacta ? (
+                          <span className="ml-1.5 inline-flex align-middle text-warning cursor-help" title={`Contábil: ${formatBRL(local.custoContabil!)} — saldo do razão diverge do físico até reconciliar`}>
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                          </span>
+                        ) : (
                           <span className="block text-[11px] text-warning mt-0.5" title="Saldo contábil do razão — diverge do físico até reconciliar">
                             contábil: {formatBRL(local.custoContabil!)}
                           </span>
-                        )}
+                        ))}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${local.ativo ? "bg-success/15 text-success border-success/30" : "bg-muted text-muted-foreground border-border"}`}>
+                        <span className={cn("inline-flex items-center px-2.5 rounded-full text-xs font-semibold border", compacta ? "py-0" : "py-0.5", local.ativo ? "bg-success/15 text-success border-success/30" : "bg-muted text-muted-foreground border-border")}>
                           {local.ativo ? "Ativo" : "Inativo"}
                         </span>
                       </td>
