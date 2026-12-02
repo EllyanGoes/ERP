@@ -467,26 +467,25 @@ export default function LocalEstoqueDetailPage() {
             </>
           ) : (
             <>
-              <Button size="sm" variant="outline" className="text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:bg-teal-500/15 border-teal-200 dark:border-teal-500/30"
+              <IconeAcao label="Req/Dev" className="text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-500/15"
                 onClick={() => router.push(`/suprimentos/requisicoes-materiais/nova?localEstoqueId=${local.id}`)}>
-                <ClipboardList className="w-4 h-4 mr-1" />Req/Dev
-              </Button>
-              <Button size="sm" variant="outline" className="text-success hover:bg-success/10 border-success/30"
-                onClick={downloadConferencia} disabled={local.estoqueItens.length === 0}
-                title="Baixar folha de conferência para impressão">
-                <Printer className="w-4 h-4 mr-1" />Conferência
-              </Button>
-              <Button size="sm" variant="outline" className="text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:bg-indigo-500/15 border-indigo-200 dark:border-indigo-500/30"
+                <ClipboardList className="w-4 h-4" />
+              </IconeAcao>
+              <IconeAcao label="Conferência (imprimir)" className="text-success hover:bg-success/10"
+                onClick={downloadConferencia} disabled={local.estoqueItens.length === 0}>
+                <Printer className="w-4 h-4" />
+              </IconeAcao>
+              <IconeAcao label="Inventário" className="text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/15"
                 onClick={() => router.push(`/suprimentos/inventarios-materiais/nova?localEstoqueId=${local.id}`)}>
-                <ClipboardCheck className="w-4 h-4 mr-1" />Inventário
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setEditMode(true)}>
-                <Pencil className="w-4 h-4 mr-1" />Editar
-              </Button>
-              <span className="w-px h-6 bg-muted mx-1 self-center" />
-              <Button size="sm" variant="ghost" className="text-red-400 hover:text-danger hover:bg-danger/10" onClick={() => setShowDelete(true)}>
-                <Trash2 className="w-4 h-4 mr-1" />Excluir
-              </Button>
+                <ClipboardCheck className="w-4 h-4" />
+              </IconeAcao>
+              <IconeAcao label="Editar" className="text-foreground hover:bg-muted" onClick={() => setEditMode(true)}>
+                <Pencil className="w-4 h-4" />
+              </IconeAcao>
+              <span className="w-px h-6 bg-border mx-1 self-center" />
+              <IconeAcao label="Excluir" className="text-red-400 hover:text-danger hover:bg-danger/10" onClick={() => setShowDelete(true)}>
+                <Trash2 className="w-4 h-4" />
+              </IconeAcao>
             </>
           )}
         </div>
@@ -548,7 +547,7 @@ export default function LocalEstoqueDetailPage() {
                     return (
                       <tr key={e.id} className={cn("group/linha hover:bg-muted transition-colors", abaixo && "bg-danger/10 hover:bg-danger/10", !e.item.ativo && "opacity-50")}>
                         <td className="px-4 py-3 align-middle">
-                          <ProdutoLink id={e.item.id} className="font-mono text-xs font-semibold text-info hover:text-info hover:underline">
+                          <ProdutoLink id={e.item.id} className="font-mono text-xs font-semibold text-info hover:text-info hover:underline whitespace-nowrap">
                             {e.item.codigo}
                           </ProdutoLink>
                         </td>
@@ -920,5 +919,20 @@ function MovimentacoesDoLocal({ localId }: { localId: string }) {
         </table>
       </div>
     </div>
+  );
+}
+
+// Botão só com ícone; o nome aparece como etiqueta ao passar o mouse.
+function IconeAcao({ label, onClick, disabled, className, children }: { label: string; onClick: () => void; disabled?: boolean; className?: string; children: React.ReactNode }) {
+  return (
+    <span className="relative group/acao inline-flex">
+      <button type="button" aria-label={label} onClick={onClick} disabled={disabled}
+        className={cn("h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border bg-card transition-colors disabled:opacity-40 disabled:pointer-events-none", className)}>
+        {children}
+      </button>
+      <span className="pointer-events-none absolute top-full right-1/2 translate-x-1/2 mt-1.5 z-20 whitespace-nowrap rounded-md bg-foreground px-2 py-0.5 text-[11px] font-medium text-background opacity-0 group-hover/acao:opacity-100 transition-opacity">
+        {label}
+      </span>
+    </span>
   );
 }
