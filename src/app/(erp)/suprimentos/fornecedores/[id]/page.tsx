@@ -1451,6 +1451,11 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
     if (situacao === "parcial" && c.status !== "PARCIAL") return false;
     if (situacao === "pago" && c.status !== "PAGA") return false;
     return true;
+  }).sort((a, b) => {
+    // Mais recentes primeiro (sem vencimento no topo — título novo ainda sem data).
+    const va = a.dataVencimento ? String(a.dataVencimento).slice(0, 10) : "9999";
+    const vb = b.dataVencimento ? String(b.dataVencimento).slice(0, 10) : "9999";
+    return vb.localeCompare(va) || b.numero.localeCompare(a.numero);
   });
   const total = lista.reduce((s, c) => s + decimalToNumber(c.valorOriginal), 0);
   const pago = lista.reduce((s, c) => s + decimalToNumber(c.valorPago), 0);
