@@ -441,6 +441,19 @@ export default function LocalEstoqueDetailPage() {
           </span>
         </div>
 
+        {/* Indicadores no meio do cabeçalho (a tabela ganha a altura toda). */}
+        {!editMode && (
+          <div className="hidden lg:flex flex-1 justify-center items-center gap-x-6 text-sm">
+            <span className="text-muted-foreground">Produtos <b className="text-info tabular-nums">{local.estoqueItens.length}</b></span>
+            <span className="text-muted-foreground">Custo total <b className={cn("tabular-nums", custoTotal < 0 ? "text-danger" : "text-violet-700 dark:text-violet-300")}>{custoTotal !== 0 ? formatBRL(custoTotal) : "—"}</b></span>
+            {abaixoMinimo > 0 ? (
+              <span className="inline-flex items-center gap-1 text-danger font-medium"><AlertTriangle className="w-3.5 h-3.5" />{abaixoMinimo} abaixo do mínimo</span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="w-3.5 h-3.5" />Tudo normal</span>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center gap-2 shrink-0">
           {editMode ? (
             <>
@@ -479,17 +492,6 @@ export default function LocalEstoqueDetailPage() {
       </div>
 
       <div className="px-8 pb-8 space-y-4">
-        {/* Indicadores em uma linha (compacto — a tabela ganha espaço). */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm -mt-2">
-          <span className="text-muted-foreground">Produtos <b className="text-info tabular-nums">{local.estoqueItens.length}</b></span>
-          <span className="text-muted-foreground">Custo total <b className="text-violet-700 dark:text-violet-300 tabular-nums">{custoTotal !== 0 ? formatBRL(custoTotal) : "—"}</b></span>
-          {abaixoMinimo > 0 ? (
-            <span className="inline-flex items-center gap-1 text-danger font-medium"><AlertTriangle className="w-3.5 h-3.5" />{abaixoMinimo} abaixo do mínimo</span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="w-3.5 h-3.5" />Tudo normal</span>
-          )}
-        </div>
-
         {/* Tabs */}
         <div className="border-b border-border">
           <nav className="flex gap-1">
