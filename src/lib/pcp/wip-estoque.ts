@@ -84,7 +84,7 @@ export async function getOrCreateWipItem(
 
 /** Local do estoque de embalagem da PRODUÇÃO (get-or-create). Aceita só EMBALAGEM. */
 export async function getOrCreateLocalEmbalagemProducao(tx: Prisma.TransactionClient): Promise<string> {
-  return getOrCreateLocalNome(tx, LOCAL_EMBALAGEM_PRODUCAO_NOME, "Embalagem liberada pelo almoxarifado p/ a produção", ["EMBALAGEM"]);
+  return getOrCreateLocalNome(tx, LOCAL_EMBALAGEM_PRODUCAO_NOME, "Estoque único de embalagem (compra entra, OP baixa)", ["EMBALAGEM"]);
 }
 
 /**

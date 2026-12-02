@@ -2,11 +2,11 @@
 // não importam Prisma nem libs de servidor, então servem tanto no front quanto no back.
 
 /**
- * Local de embalagem liberada do almoxarifado p/ a produção. É o ÚNICO destino de
- * transferência ("Liberar para") válido numa Requisição de Material — qualquer outro
- * destino (WIP, depósitos) é consumo, não transferência.
+ * Estoque ÚNICO de embalagem (dez/2026: "almoxarifado" e "Produção" unificados).
+ * Compra entra aqui e a OP baixa daqui direto — não há mais "liberar p/ a
+ * produção" (requisição de transferência) para embalagem.
  */
-export const LOCAL_EMBALAGEM_PRODUCAO_NOME = "Estoque de Embalagem (Produção)";
+export const LOCAL_EMBALAGEM_PRODUCAO_NOME = "Estoque de Embalagem";
 
 /** Local único de produto em processo (WIP úmido/seco/queimado — estado é dimensão de ITEM). */
 export const LOCAL_PEP_NOME = "Estoque de Produto em Processo";
