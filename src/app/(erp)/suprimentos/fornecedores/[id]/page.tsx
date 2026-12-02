@@ -1,4 +1,5 @@
 "use client";
+import TitulosKanban from "@/components/financeiro/TitulosKanban";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { buscarJsonComCache } from "@/lib/cache-json";
@@ -1191,53 +1192,7 @@ export default function FornecedorDetailPage() {
         {activeTab === "razao" && <RazaoFornecedor fornecedorId={fornecedor.id} />}
 
         {activeTab === "contas" && (
-          <div className="w-full">
-            <Card className="py-0 gap-0">
-              <CardContent className="p-0">
-                {!fornecedor.contasPagar?.length ? (
-                  <div className="text-center py-16 text-muted-foreground text-sm">
-                    Nenhuma conta a pagar para este fornecedor
-                  </div>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted border-b border-border">
-                      <tr>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Número</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Descrição</th>
-                        <th className="text-center px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Parcela</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Vencimento</th>
-                        <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Status</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Valor</th>
-                        <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Pago</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {fornecedor.contasPagar.map((c) => (
-                        <tr key={c.id} className="hover:bg-muted cursor-pointer" title="Abrir o título no Contas a Pagar" onClick={() => router.push(`/contas-pagar?abrir=${c.id}`)}>
-                          <td className="px-4 py-3 font-mono text-xs font-semibold text-info">{c.numero}</td>
-                          <td className="px-4 py-3 text-foreground max-w-0 w-full truncate" title={c.descricao}>{c.descricao}</td>
-                          <td className="px-4 py-3 text-center text-muted-foreground tabular-nums whitespace-nowrap">{c.parcelaNumero && c.parcelaTotal ? `${c.parcelaNumero}/${c.parcelaTotal}` : "—"}</td>
-                          <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
-                            {c.dataVencimento ? formatDate(c.dataVencimento) : <span className="text-muted-foreground/60">—</span>}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className={cn(
-                              "inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium",
-                              CONTA_STATUS_COLOR[c.status] ?? "bg-muted text-muted-foreground"
-                            )}>
-                              {CONTA_STATUS_LABELS[c.status] ?? c.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right font-medium text-foreground">{formatBRL(decimalToNumber(c.valorOriginal))}</td>
-                          <td className="px-4 py-3 text-right text-success font-medium">{formatBRL(decimalToNumber(c.valorPago))}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+          <ContasPagarFornecedor contas={fornecedor.contasPagar ?? []} abrir={(id) => router.push(`/contas-pagar?abrir=${id}`)} />
         )}
       </div>
 
@@ -1417,6 +1372,119 @@ function RazaoFornecedor({ fornecedorId }: { fornecedorId: string }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+type CpFornecedor = { id: string; numero: string; descricao: string; status: string; dataVencimento: string | null; valorOriginal: unknown; valorPago: unknown; parcelaNumero?: number | null; parcelaTotal?: number | null };
+
+// Contas a Pagar do fornecedor: busca, situação, período de vencimento e
+// visualização em lista ou kanban (preferências lembradas por usuário).
+function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abrir: (id: string) => void }) {
+  const [view, setView] = usePersistedState<"lista" | "kanban">("fornecedor:cp:view", "lista");
+  const [busca, setBusca] = usePersistedState<string>("fornecedor:cp:busca", "");
+  const [situacao, setSituacao] = usePersistedState<"todos" | "aberto" | "vencido" | "parcial" | "pago">("fornecedor:cp:situacao", "todos");
+  const [de, setDe] = usePersistedState<string>("fornecedor:cp:de", "");
+  const [ate, setAte] = usePersistedState<string>("fornecedor:cp:ate", "");
+  const hoje = new Date().toISOString().slice(0, 10);
+  const q = busca.trim().toLowerCase();
+  const lista = contas.filter((c) => {
+    const venc = c.dataVencimento ? String(c.dataVencimento).slice(0, 10) : "";
+    if (q && !`${c.numero} ${c.descricao}`.toLowerCase().includes(q)) return false;
+    if (de && (!venc || venc < de)) return false;
+    if (ate && (!venc || venc > ate)) return false;
+    const aberto = c.status === "ABERTA" || c.status === "PARCIAL";
+    if (situacao === "aberto" && !aberto) return false;
+    if (situacao === "vencido" && !(aberto && venc && venc < hoje)) return false;
+    if (situacao === "parcial" && c.status !== "PARCIAL") return false;
+    if (situacao === "pago" && c.status !== "PAGA") return false;
+    return true;
+  });
+  const total = lista.reduce((s, c) => s + decimalToNumber(c.valorOriginal), 0);
+  const pago = lista.reduce((s, c) => s + decimalToNumber(c.valorPago), 0);
+  const filtrando = !!(q || de || ate || situacao !== "todos");
+  const chip = (v: typeof situacao, r: string) => (
+    <button key={v} type="button" onClick={() => setSituacao(v)} className={cn("h-full px-2.5 rounded-md", situacao === v ? "bg-muted text-foreground font-medium" : "text-muted-foreground hover:text-foreground")}>{r}</button>
+  );
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nº, PC ou produto…" className="h-9 w-64 px-3 text-sm border border-border rounded-lg bg-card focus:outline-none focus:ring-2 focus:ring-info/40" />
+        <div className="inline-flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card text-sm">
+          {chip("todos", "Todos")}{chip("aberto", "Em aberto")}{chip("vencido", "Vencidos")}{chip("parcial", "Parciais")}{chip("pago", "Pagos")}
+        </div>
+        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <span>Vencimento</span>
+          <div className="w-36"><DatePicker value={de} onChange={(v) => setDe(v || "")} /></div>
+          <span>até</span>
+          <div className="w-36"><DatePicker value={ate} onChange={(v) => setAte(v || "")} /></div>
+        </div>
+        {filtrando && (
+          <button type="button" onClick={() => { setBusca(""); setSituacao("todos"); setDe(""); setAte(""); }} className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground">Limpar</button>
+        )}
+        <div className="ml-auto inline-flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card text-sm">
+          {([["lista", "Lista"], ["kanban", "Kanban"]] as const).map(([v, r]) => (
+            <button key={v} type="button" onClick={() => setView(v)} className={cn("h-full px-2.5 rounded-md", view === v ? "bg-muted text-foreground font-medium" : "text-muted-foreground hover:text-foreground")}>{r}</button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+        <span>Títulos <b className="text-foreground tabular-nums">{lista.length}</b></span>
+        <span>Total <b className="text-foreground tabular-nums">{formatBRL(total)}</b></span>
+        <span>Pago <b className="text-success tabular-nums">{formatBRL(pago)}</b></span>
+        <span>Em aberto <b className="text-warning tabular-nums">{formatBRL(total - pago)}</b></span>
+      </div>
+      {lista.length === 0 ? (
+        <div className="text-center py-16 text-muted-foreground text-sm border border-dashed border-border rounded-xl">
+          {contas.length ? "Nenhum título com esses filtros" : "Nenhuma conta a pagar para este fornecedor"}
+        </div>
+      ) : view === "kanban" ? (
+        <TitulosKanban
+          tipo="pagar"
+          onAbrir={abrir}
+          itens={lista.map((c) => ({
+            id: c.id, numero: c.numero, fornecedor: null, descricao: c.descricao,
+            valor: decimalToNumber(c.valorOriginal), saldo: decimalToNumber(c.valorOriginal) - decimalToNumber(c.valorPago),
+            vencimento: c.dataVencimento, status: c.status,
+            compra: (c.descricao.match(/PC-\d+/) ?? [null])[0], antecipado: false,
+          }))}
+        />
+      ) : (
+        <Card className="py-0 gap-0">
+          <CardContent className="p-0">
+            <table className="w-full text-sm">
+              <thead className="bg-muted border-b border-border">
+                <tr>
+                  <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Número</th>
+                  <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Descrição</th>
+                  <th className="text-center px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Parcela</th>
+                  <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Vencimento</th>
+                  <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Status</th>
+                  <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Valor</th>
+                  <th className="text-right px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Pago</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {lista.map((c) => (
+                  <tr key={c.id} className="hover:bg-muted cursor-pointer" title="Abrir o título no Contas a Pagar" onClick={() => abrir(c.id)}>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold text-info whitespace-nowrap">{c.numero}</td>
+                    <td className="px-4 py-3 text-foreground max-w-0 w-full truncate" title={c.descricao}>{c.descricao}</td>
+                    <td className="px-4 py-3 text-center text-muted-foreground tabular-nums whitespace-nowrap">{c.parcelaNumero && c.parcelaTotal ? `${c.parcelaNumero}/${c.parcelaTotal}` : "—"}</td>
+                    <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{c.dataVencimento ? formatDate(c.dataVencimento) : <span className="text-muted-foreground/60">—</span>}</td>
+                    <td className="px-4 py-3">
+                      <span className={cn("inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium", CONTA_STATUS_COLOR[c.status] ?? "bg-muted text-muted-foreground")}>
+                        {CONTA_STATUS_LABELS[c.status] ?? c.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-medium text-foreground whitespace-nowrap">{formatBRL(decimalToNumber(c.valorOriginal))}</td>
+                    <td className="px-4 py-3 text-right text-success font-medium whitespace-nowrap">{formatBRL(decimalToNumber(c.valorPago))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
