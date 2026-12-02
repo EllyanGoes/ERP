@@ -222,7 +222,8 @@ export default function FornecedorDetailPage() {
   const router = useRouter();
   const { tabs, closeTab } = useTabsContext();
   const [fornecedor, setFornecedor] = useState<Fornecedor | null>(null);
-  const [activeTab, setActiveTab] = useState<PageTab>("dados");
+  // Aba interna lembrada por usuário: sair e voltar ao fornecedor reabre a mesma aba.
+  const [activeTab, setActiveTab] = usePersistedState<PageTab>("suprimentos:fornecedor:aba", "dados");
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState<Partial<Fornecedor>>({});
   const [saving, setSaving] = useState(false);
@@ -251,17 +252,14 @@ export default function FornecedorDetailPage() {
   const [editContatoSaving, setEditContatoSaving] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/suprimentos/fornecedores/${id}`);
-      const data = await res.json();
+    // Cache de leitura: voltar ao fornecedor mostra na hora e revalida em segundo plano.
+    const v = await buscarJsonComCache<Fornecedor>(`/api/suprimentos/fornecedores/${id}`, (data) => {
       setFornecedor(data);
       setEditForm(data);
-    } catch {
-      setError("Erro ao carregar fornecedor");
-    } finally {
       setLoading(false);
-    }
+    });
+    if (v === null) setError((e) => e || "Erro ao carregar fornecedor");
+    setLoading(false);
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
