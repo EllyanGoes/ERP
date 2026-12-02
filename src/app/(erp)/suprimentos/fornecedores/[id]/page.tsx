@@ -44,6 +44,10 @@ import { cn } from "@/lib/utils";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import DatePicker from "@/components/shared/DatePicker";
 import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
+import CompraPopup, { type CompraPopupAlvo } from "@/components/compras/CompraPopup";
+import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
+import ContaPagarDetalhePopup from "@/components/financeiro/ContaPagarDetalhePopup";
+import ProdutoResumoDialog from "@/components/suprimentos/ProdutoResumoDialog";
 
 type FornecedorContato = {
   id: string;
@@ -112,7 +116,7 @@ type Fornecedor = {
     pedido: { id: string; numero: string } | null;
     itens: Array<{ id: string; vlrTotal: unknown }>;
   }>;
-  compras?: Array<{ id: string; compra: string; data: string; status: string; financeiro: string | null; valor: number; entrada: { id: string; numero: string; nf: string | null; status: string } | null; href: string }>;
+  compras?: Array<{ id: string; compra: string; data: string; status: string; financeiro: string | null; valor: number; entrada: { id: string; numero: string; nf: string | null; status: string } | null; href: string; numeroCompra?: string | null; empresaId?: string | null }>;
   notas?: Array<{ id: string; chave: string; numero: string; tipoDocumento: string; dataEmissao: string | null; valorTotal: number | null; situacaoSefaz: string | null; manifestacao: string; statusVinculo: string }>;
   resumo?: { compras12m: number; valor12m: number; ultimaCompra: string | null; notas12m: number; cpAberto: number; temNotasDoCnpj: boolean };
   contasPagar: Array<{
@@ -253,6 +257,14 @@ export default function FornecedorDetailPage() {
   const [editingContatoId, setEditingContatoId] = useState<string | null>(null);
   const [editContatoForm, setEditContatoForm] = useState<Partial<FornecedorContato>>({});
   const [editContatoSaving, setEditContatoSaving] = useState(false);
+
+  // ── Pop-ups de detalhe das abas (abrem aqui mesmo; "Abrir em aba" leva à tela) ──
+  const [compraAberta, setCompraAberta] = useState<CompraPopupAlvo | null>(null);
+  const [notaAberta, setNotaAberta] = useState<{ tipo: "recebida" | "cte"; ids: string[]; indice: number } | null>(null);
+  const [cpAberto, setCpAberto] = useState<string | null>(null);
+  const [produtoAberto, setProdutoAberto] = useState<{ id: string; precoUltimo: number | null } | null>(null);
+  // Ctrl/Cmd+clique (ou clique do meio) abre a tela completa em vez do pop-up.
+  const querTela = (e: React.MouseEvent) => e.metaKey || e.ctrlKey || e.button === 1;
 
   const load = useCallback(async () => {
     // Cache de leitura: voltar ao fornecedor mostra na hora e revalida em segundo plano.
@@ -1065,7 +1077,8 @@ export default function FornecedorDetailPage() {
                       {fornecedor.produtos.map((p) => (
                         <tr key={p.id} className="hover:bg-muted cursor-pointer" onClick={(e) => {
                           if ((e.target as HTMLElement).closest("button, a, [role=menu]")) return;
-                          router.push(`/suprimentos/produtos/${p.item.id}`);
+                          if (querTela(e)) router.push(`/suprimentos/produtos/${p.item.id}`);
+                          else setProdutoAberto({ id: p.item.id, precoUltimo: p.precoUltimo != null ? decimalToNumber(p.precoUltimo) : null });
                         }}>
                           <td className="px-4 py-2 max-w-0 w-full">
                             <div className="flex items-baseline gap-2 min-w-0">
@@ -1087,7 +1100,7 @@ export default function FornecedorDetailPage() {
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
                                 <DropdownMenuItem onClick={() => router.push(`/suprimentos/produtos/${p.item.id}`)}>
-                                  <ExternalLink className="w-3.5 h-3.5 mr-2" />Abrir produto
+                                  <ExternalLink className="w-3.5 h-3.5 mr-2" />Abrir em aba
                                 </DropdownMenuItem>
                                 <DropdownMenuItem className="text-danger focus:text-danger focus:bg-danger/10" onClick={() => removeProduto(p.id)}>
                                   <Trash2 className="w-3.5 h-3.5 mr-2" />Desvincular do fornecedor
@@ -1125,7 +1138,10 @@ export default function FornecedorDetailPage() {
                       {fornecedor.compras.map((c) => {
                         const st = COMPRA_STATUS[c.status] ?? { label: c.status, cls: "bg-muted text-muted-foreground" };
                         return (
-                          <tr key={c.id} className="hover:bg-muted cursor-pointer" onClick={() => router.push(c.href)}>
+                          <tr key={c.id} className="hover:bg-muted cursor-pointer" title={c.numeroCompra ? "Ver a compra (Ctrl/Cmd+clique abre em aba)" : undefined} onClick={(e) => {
+                            if (c.numeroCompra && !querTela(e)) setCompraAberta({ numero: c.numeroCompra, empresa: c.empresaId ?? null, ...(c.status === "AVULSA" ? { aba: "entrada", doc: c.id } : {}) });
+                            else router.push(c.href);
+                          }}>
                             <td className="px-4 py-2 font-mono text-xs font-semibold text-foreground">{c.compra}</td>
                             <td className="px-4 py-2 text-muted-foreground">{formatDate(c.data)}</td>
                             <td className="px-4 py-2"><span className={cn("inline-flex px-2 py-0.5 rounded-full text-xs font-medium", st.cls)}>{st.label}</span></td>
@@ -1164,7 +1180,13 @@ export default function FornecedorDetailPage() {
                     </thead>
                     <tbody className="divide-y divide-border">
                       {fornecedor.notas.map((n) => (
-                        <tr key={n.id} className="hover:bg-muted cursor-pointer" onClick={() => router.push(n.tipoDocumento === "CTE" ? "/fiscal/cte" : "/fiscal/entrada")} title={n.chave}>
+                        <tr key={n.id} className="hover:bg-muted cursor-pointer" onClick={(e) => {
+                          const cte = n.tipoDocumento === "CTE";
+                          if (querTela(e)) { router.push(cte ? "/fiscal/cte" : `/fiscal/entrada?chave=${n.chave}`); return; }
+                          // Navega (‹ ›) só entre documentos do mesmo tipo (NF-e ou CT-e).
+                          const ids = fornecedor.notas!.filter((x) => (x.tipoDocumento === "CTE") === cte).map((x) => x.id);
+                          setNotaAberta({ tipo: cte ? "cte" : "recebida", ids, indice: ids.indexOf(n.id) });
+                        }} title={n.chave}>
                           <td className="px-4 py-2 text-muted-foreground">{n.dataEmissao ? formatDate(n.dataEmissao) : "—"}</td>
                           <td className="px-4 py-2 font-medium">{n.tipoDocumento === "CTE" ? "CT-e" : "NF-e"} {n.numero}</td>
                           <td className="px-4 py-2 text-xs">{n.situacaoSefaz === "CANCELADA" ? <span className="text-danger">Cancelada</span> : "Autorizada"}</td>
@@ -1183,19 +1205,53 @@ export default function FornecedorDetailPage() {
 
         {/* ── Contas a Pagar ────────────────────────────────────────────── */}
         {activeTab === "arquivos" && (
-          <DocumentosDaEntidade tipo="fornecedor" id={fornecedor.id} />
+          <DocumentosDaEntidade tipo="fornecedor" id={fornecedor.id} popup />
         )}
 
         {activeTab === "contratos" && (
-          <ContratosDaEntidade id={fornecedor.id} />
+          <ContratosDaEntidade id={fornecedor.id} popup />
         )}
 
         {activeTab === "razao" && <RazaoFornecedor fornecedorId={fornecedor.id} />}
 
         {activeTab === "contas" && (
-          <ContasPagarFornecedor contas={fornecedor.contasPagar ?? []} abrir={(id) => router.push(`/contas-pagar?abrir=${id}`)} />
+          <ContasPagarFornecedor contas={fornecedor.contasPagar ?? []} abrir={(cpId, e) => {
+            if (e && querTela(e)) router.push(`/contas-pagar?abrir=${cpId}`);
+            else setCpAberto(cpId);
+          }} />
         )}
       </div>
+
+      {/* ── Pop-ups de detalhe (a ficha fica onde estava; ao fechar, a aba recarrega) ── */}
+      {compraAberta && <CompraPopup alvo={compraAberta} onClose={() => { setCompraAberta(null); load(); }} />}
+      {notaAberta && (
+        <DocumentoViewer
+          tipo={notaAberta.tipo}
+          ids={notaAberta.ids}
+          indice={notaAberta.indice}
+          onIndice={(i) => setNotaAberta((a) => (a ? { ...a, indice: i } : a))}
+          onFechar={() => setNotaAberta(null)}
+          onAlterado={load}
+          acoesExtras={(d) => (
+            <Button variant="ghost" size="sm" onClick={() => {
+              setNotaAberta(null);
+              router.push(notaAberta.tipo === "cte" ? "/fiscal/cte" : `/fiscal/entrada${d.chave ? `?chave=${d.chave}` : ""}`);
+            }}>
+              <ExternalLink className="w-4 h-4 mr-1" /> Abrir em aba
+            </Button>
+          )}
+        />
+      )}
+      {cpAberto && <ContaPagarDetalhePopup id={cpAberto} onClose={() => { setCpAberto(null); load(); }} onAlterado={load} />}
+      {produtoAberto && (
+        <ProdutoResumoDialog
+          id={produtoAberto.id}
+          fornecedorId={fornecedor.id}
+          fornecedorNome={fornecedor.nomeFantasia || fornecedor.razaoSocial}
+          precoUltimoCadastro={produtoAberto.precoUltimo}
+          onClose={() => setProdutoAberto(null)}
+        />
+      )}
 
       {/* ── Delete confirmation modal ─────────────────────────────────────── */}
       {deleteConfirm && (
@@ -1376,7 +1432,7 @@ type CpFornecedor = { id: string; numero: string; descricao: string; status: str
 
 // Contas a Pagar do fornecedor: busca, situação, período de vencimento e
 // visualização em lista ou kanban (preferências lembradas por usuário).
-function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abrir: (id: string) => void }) {
+function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abrir: (id: string, e?: React.MouseEvent) => void }) {
   const [view, setView] = usePersistedState<"lista" | "kanban">("fornecedor:cp:view", "lista");
   const [busca, setBusca] = usePersistedState<string>("fornecedor:cp:busca", "");
   const [situacao, setSituacao] = usePersistedState<"todos" | "aberto" | "vencido" | "parcial" | "pago">("fornecedor:cp:situacao", "todos");
@@ -1457,7 +1513,7 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
               </thead>
               <tbody className="divide-y divide-border">
                 {lista.map((c) => (
-                  <tr key={c.id} className="hover:bg-muted cursor-pointer" title="Abrir o título no Contas a Pagar" onClick={() => abrir(c.id)}>
+                  <tr key={c.id} className="hover:bg-muted cursor-pointer" title="Ver o título (Ctrl/Cmd+clique abre o Contas a Pagar)" onClick={(e) => abrir(c.id, e)}>
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-info whitespace-nowrap">{c.numero}</td>
                     <td className="px-4 py-3 text-foreground max-w-0 w-full truncate" title={c.descricao}>{c.descricao}</td>
                     <td className="px-4 py-3 text-center text-muted-foreground tabular-nums whitespace-nowrap">{c.parcelaNumero && c.parcelaTotal ? `${c.parcelaNumero}/${c.parcelaTotal}` : "—"}</td>

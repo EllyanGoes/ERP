@@ -9,18 +9,23 @@ import { useSession } from "@/lib/session-context";
 import { Loader2, Plus, FileArchive } from "lucide-react";
 import { DocumentoListaDTO, StatusDocBadge, ValidadeCell, IconesDoc } from "./comum";
 import DocumentoCreateDrawer from "./DocumentoCreateDrawer";
+import DocumentoDetalhe from "./DocumentoDetalhe";
 
 export default function DocumentosDaEntidade({
-  tipo, id,
+  tipo, id, popup,
 }: {
   tipo: "fornecedor" | "cliente" | "colaborador" | "imobilizado" | "contrato" | "processo";
   id: string;
+  /** Clique na linha abre o documento na visualização em overlay (com "Abrir em
+      aba") em vez de navegar; Ctrl/Cmd+clique continua abrindo a página. */
+  popup?: boolean;
 }) {
   const router = useRouter();
   const { canAccess } = useSession();
   const [documentos, setDocumentos] = useState<DocumentoListaDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [viewerId, setViewerId] = useState<string | null>(null);
 
   const temModulo = canAccess("documentos");
 
@@ -68,7 +73,10 @@ export default function DocumentosDaEntidade({
             </thead>
             <tbody className="divide-y divide-border">
               {documentos.map((d) => (
-                <tr key={d.id} className="hover:bg-muted cursor-pointer" onClick={() => router.push(`/documentos/${d.id}`)}>
+                <tr key={d.id} className="hover:bg-muted cursor-pointer" onClick={(e) => {
+                  if (popup && !e.metaKey && !e.ctrlKey) setViewerId(d.id);
+                  else router.push(`/documentos/${d.id}`);
+                }}>
                   <td className="px-4 py-2.5">
                     <span className="flex items-center gap-1.5 text-foreground font-medium">{d.titulo} <IconesDoc doc={d} /></span>
                     {d.numero && <span className="block font-mono text-xs text-muted-foreground">{d.numero}</span>}
@@ -81,6 +89,10 @@ export default function DocumentosDaEntidade({
             </tbody>
           </table>
         </div>
+      )}
+
+      {viewerId && (
+        <DocumentoDetalhe id={viewerId} modo="overlay" onFechar={() => { setViewerId(null); load(); }} onMudou={load} />
       )}
 
       {showCreate && (

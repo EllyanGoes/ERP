@@ -243,8 +243,18 @@ function mesmoSet(a: string[], b: string[]): boolean {
 
 type Resumo = { emAberto: number; vencido: number; pagoMes: number };
 
-export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[]; resumo?: Resumo }) {
+export type { ContaRow as ContaPagarRow };
+
+export default function ContasPagarTable({ contas, resumo, soDetalhe }: {
+  contas: ContaRow[]; resumo?: Resumo;
+  /** Só o detalhe do título contas[0] (sem tabela/filtros) — popup fora da tela de
+      CP (ficha do fornecedor). Mesmas ações (pagar, reabrir, editar, anexos…);
+      fecha quando nenhum modal estiver aberto. */
+  soDetalhe?: { onFechar: () => void; onAlterado: () => void; onAbrirEmAba?: () => void };
+}) {
   const router = useRouter();
+  // Recarrega a lista depois de uma ação (no popup, avisa também quem abriu).
+  const atualizar = () => { router.refresh(); soDetalhe?.onAlterado(); };
   const { user } = useSession();
   const isAdmin = user?.perfil === "ADMIN";
   // Filtros persistidos por usuário (padrão do sistema — sobrevivem a trocar de aba).
@@ -407,10 +417,20 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
     [contas],
   );
   const [selected, setSelected] = useState<ContaRow | null>(null);
-  const [detalhe, setDetalhe] = useState<ContaRow | null>(null);
+  const [detalhe, setDetalhe] = useState<ContaRow | null>(soDetalhe ? (contas[0] ?? null) : null);
   // Vínculo de título manual com a entrada de uma compra (modal de candidatos).
   const [vincular, setVincular] = useState<ContaRow | null>(null);
   const [editar, setEditar] = useState<ContaRow | null>(null);
+  // Modo popup: o detalhe segue o título recarregado e, sem nenhum modal aberto, fecha.
+  useEffect(() => {
+    if (!soDetalhe) return;
+    setDetalhe((d) => (d ? contas.find((x) => x.id === d.id) ?? d : d));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contas]);
+  const fecharPopup = soDetalhe?.onFechar;
+  useEffect(() => {
+    if (fecharPopup && !detalhe && !selected && !editar && !vincular) fecharPopup();
+  }, [fecharPopup, detalhe, selected, editar, vincular]);
 
   // Abre o detalhe do título vindo por ?abrir=<id> (ex.: botão "Pagar" do pedido de
   // compra que leva para o financeiro). Roda uma vez, ao encontrar o título.
@@ -513,7 +533,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
     if (!confirm(`Reabrir o título ${row.numero}? O pagamento é estornado, ele volta para "em aberto" e o lançamento no caixa/banco é removido.`)) return;
     const res = await fetch(`/api/contas-pagar/${row.id}/estorno`, { method: "POST" });
     if (!res.ok) { alert((await res.json().catch(() => ({}))).error ?? "Não foi possível estornar."); return; }
-    router.refresh();
+    atualizar();
   }
 
   // Fornecedor: nome em texto simples + dois atalhos ao lado — cadastro do
@@ -563,7 +583,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
       body: JSON.stringify({ conferenciaId: null }),
     });
     if (!res.ok) { alert((await res.json()).error ?? "Erro ao desvincular"); return; }
-    router.refresh();
+    atualizar();
   }
 
   function renderAcoes(c: ContaRow) {
@@ -896,6 +916,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
 
   return (
     <>
+      {!soDetalhe && (<>
       <div className="space-y-2">
       {/* Linha 1 (estilo Notion): busca + mês à esquerda; ícones (filtros,
           agrupar, vista) + novo lançamento à direita. Os FILTROS viram chips
@@ -1066,6 +1087,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
           <Button size="sm" variant="ghost" onClick={() => setSelIds([])}>Limpar</Button>
         </div>
       )}
+      </>)}
       {detalhe && (() => {
         const podePagar = detalhe.status !== "PAGA" && detalhe.status !== "CANCELADA";
         const vo = decimalToNumber(detalhe.valorOriginal);
@@ -1184,6 +1206,10 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
             : []),
           ...(isAdmin ? [{ label: "Editar", icon: <Pencil className="w-4 h-4" />, onClick: () => { const r = detalhe; setDetalhe(null); setEditar(r); } }] : []),
         ];
+        // Popup fora da tela de CP: "Abrir em aba" leva ao título no Contas a Pagar.
+        const abrirEmAba: TituloAcao[] = soDetalhe?.onAbrirEmAba
+          ? [{ label: "Abrir em aba", tone: "outline", icon: <ExternalLink className="w-4 h-4" />, onClick: soDetalhe.onAbrirEmAba }]
+          : [];
         // Modo grupo: título de outra empresa → toda ação pede a troca de empresa.
         const acoesGuardadas = acoes.map((a) => ({ ...a, onClick: comGuardaEmpresa(detalhe, a.onClick) }));
         return (
@@ -1193,7 +1219,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
             numero={detalhe.numero}
             status={detalhe.status}
             campos={campos}
-            acoes={acoesGuardadas}
+            acoes={[...abrirEmAba, ...acoesGuardadas]}
             anexosApiBase={`/api/contas-pagar/${detalhe.id}/anexos`}
             criadoPor={detalhe.criadoPor}
             atualizadoPor={detalhe.atualizadoPor}
@@ -1235,7 +1261,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
               centros={centros}
               taxaNaturezas={taxaNaturezas}
               descontoNatureza={descontoNatureza}
-              onPago={() => { setSelected(null); router.refresh(); }}
+              onPago={() => { setSelected(null); atualizar(); }}
               onCancelar={() => setSelected(null)}
             />
           )}
@@ -1249,7 +1275,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
           formas={formas}
           contas={contasBanco}
           onClose={() => setLoteAberto(false)}
-          onConcluido={() => { setSelIds([]); router.refresh(); }}
+          onConcluido={() => { setSelIds([]); atualizar(); }}
         />
       )}
 
@@ -1269,7 +1295,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
           descricao: l.descricao, contaBancariaId: l.contaBancaria?.id ?? null, contaNome: l.contaBancaria?.nome ?? null,
         }))}
         onOpenChange={(o) => !o && setEditar(null)}
-        onSaved={() => router.refresh()}
+        onSaved={() => atualizar()}
       />
 
       {/* Vincular título manual à entrada de uma compra. */}
@@ -1277,7 +1303,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
         <VincularDeDialog
           titulo={vincular}
           onClose={() => setVincular(null)}
-          onVinculado={() => { setVincular(null); router.refresh(); }}
+          onVinculado={() => { setVincular(null); atualizar(); }}
         />
       )}
     </>

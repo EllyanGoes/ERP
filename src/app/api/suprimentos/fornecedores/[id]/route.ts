@@ -68,6 +68,8 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
       dtEmissao: true,
       vrTotal: true,
       createdAt: true,
+      numeroCompra: true,
+      empresaId: true,
       pedido: { select: { id: true, numero: true } },
       itens: { select: { id: true, vlrTotal: true } },
     },
@@ -86,7 +88,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
     orderBy: { createdAt: "desc" },
     take: 300,
     select: {
-      id: true, numero: true, numeroCompra: true, status: true, statusFinanceiro: true, valorTotal: true, createdAt: true,
+      id: true, numero: true, numeroCompra: true, empresaId: true, status: true, statusFinanceiro: true, valorTotal: true, createdAt: true,
       conferencia: { select: { id: true, numero: true, numeroNF: true, status: true, dtEmissao: true, vrTotal: true } },
     },
   });
@@ -96,11 +98,14 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
       valor: p.conferencia?.vrTotal != null && Number(p.conferencia.vrTotal) > 0 ? Number(p.conferencia.vrTotal) : Number(p.valorTotal),
       entrada: p.conferencia ? { id: p.conferencia.id, numero: p.conferencia.numero, nf: p.conferencia.numeroNF, status: p.conferencia.status } : null,
       href: `/compras/compra/${p.numeroCompra ?? p.numero}`,
+      // Popup da compra (CompraDetalhe) na ficha do fornecedor.
+      numeroCompra: p.numeroCompra ?? p.numero, empresaId: p.empresaId,
     })),
     ...documentosEntrada.filter((d) => !d.pedido).map((d) => ({
       id: d.id, compra: d.numero, data: d.createdAt, status: "AVULSA", financeiro: null,
       valor: d.vrTotal != null && Number(d.vrTotal) > 0 ? Number(d.vrTotal) : d.itens.reduce((t, i) => t + Number(i.vlrTotal ?? 0), 0),
       entrada: { id: d.id, numero: d.numero, nf: d.numeroNF, status: d.status }, href: `/suprimentos/conferencias/${d.id}`,
+      numeroCompra: d.numeroCompra, empresaId: d.empresaId,
     })),
   ].sort((a, b) => +new Date(b.data) - +new Date(a.data));
 

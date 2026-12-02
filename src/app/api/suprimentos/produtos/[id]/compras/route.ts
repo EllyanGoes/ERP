@@ -65,12 +65,12 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
             id: true, numero: true, numeroCompra: true, status: true,
             dataConferencia: true, createdAt: true,
             // Fornecedor direto da conferência (recebimentos avulsos, sem pedido).
-            fornecedor: { select: { razaoSocial: true, nomeFantasia: true } },
+            fornecedor: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
             pedido: {
               select: {
                 id: true,
                 numero: true,
-                fornecedor: { select: { razaoSocial: true, nomeFantasia: true } },
+                fornecedor: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
               },
             },
           },
@@ -88,6 +88,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     sc: (NonNullable<Doc> & { solicitante?: string | null }) | null;
     ct: Doc; pc: Doc; de: Doc;
     fornecedor: string | null;
+    /** Id do fornecedor (resumo do produto na ficha do fornecedor filtra por ele). */
+    fornecedorId: string | null;
     quantidade: unknown; precoUnitario: unknown;
     quantidadeRecebida: unknown; divergencia: boolean | null;
     data: Date;
@@ -112,6 +114,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       pc: { id: p.id, numero: p.numero, status: p.status },
       de: p.conferencia ?? null,
       fornecedor: p.fornecedor.nomeFantasia || p.fornecedor.razaoSocial,
+      fornecedorId: p.fornecedor.id,
       quantidade: pi.quantidade,
       precoUnitario: pi.precoUnitario,
       quantidadeRecebida: null,
@@ -139,8 +142,9 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       pc: c.pedido ? { id: c.pedido.id, numero: c.pedido.numero, status: "" } : null,
       de: { id: c.id, numero: c.numero, status: c.status },
       fornecedor: f ? (f.nomeFantasia || f.razaoSocial) : null,
+      fornecedorId: f?.id ?? null,
       quantidade: ci.quantidadePedida,
-      precoUnitario: null,
+      precoUnitario: ci.vlrUnitario ?? null,
       quantidadeRecebida: ci.quantidadeRecebida,
       divergencia: ci.divergencia,
       data: c.createdAt,
@@ -159,6 +163,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       ct: ct0 ? { id: ct0.id, numero: ct0.nome || ct0.numero, status: ct0.status } : null,
       pc: null, de: null,
       fornecedor: null,
+      fornecedorId: null,
       quantidade: ni.quantidade,
       precoUnitario: null,
       quantidadeRecebida: null,
