@@ -2,6 +2,7 @@
 
 import { buscarJsonComCache } from "@/lib/cache-json";
 import { useTabelaCompacta } from "@/lib/ui-prefs";
+import EditarLocalDialog, { CategoriasPicker } from "@/components/suprimentos/EditarLocalDialog";
 import { useState, useEffect, useCallback, Fragment } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -41,43 +42,6 @@ type LocalRow = {
 };
 
 // Multi-seleção de categorias aceitas pelo local. Vazio = aceita qualquer produto.
-function CategoriasPicker({
-  value,
-  onChange,
-}: {
-  value: CategoriaEstoque[];
-  onChange: (next: CategoriaEstoque[]) => void;
-}) {
-  function toggle(cat: CategoriaEstoque) {
-    onChange(value.includes(cat) ? value.filter((c) => c !== cat) : [...value, cat]);
-  }
-  return (
-    <div className="space-y-1.5">
-      <div className="space-y-1.5 rounded-lg border border-border p-2.5 max-h-52 overflow-auto">
-        {CATEGORIA_ESTOQUE_VALUES.map((cat) => (
-          <label key={cat} className="flex items-start gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={value.includes(cat)}
-              onChange={() => toggle(cat)}
-              className="mt-0.5 rounded border-border"
-            />
-            <span className="leading-tight">
-              <span className="text-sm font-medium text-foreground">{CATEGORIA_ESTOQUE_LABELS[cat]}</span>
-              <span className="block text-[11px] text-muted-foreground">{CATEGORIA_ESTOQUE_DESCRICOES[cat]}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-      <p className="text-[11px] text-muted-foreground">
-        {value.length === 0
-          ? "Nenhuma marcada → o local aceita qualquer produto."
-          : "Só produtos das categorias marcadas poderão entrar neste local."}
-      </p>
-    </div>
-  );
-}
-
 function toNum(v: unknown) {
   if (v == null) return 0;
   return parseFloat(String(v));
@@ -544,77 +508,9 @@ export default function LocaisEstoquePage() {
         </div>
       )}
 
-      {/* ── Edit Modal ─────────────────────────────────────────────────── */}
+      {/* ── Edit Modal (compartilhado com o detalhe do local) ─────────────── */}
       {editItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <EscClose onClose={() => setEditItem(null)} />
-          <div className="bg-card rounded-2xl shadow-xl p-6 max-w-sm w-full mx-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-foreground">Editar Local de Estoque</h3>
-              <button onClick={() => setEditItem(null)} className="text-muted-foreground hover:text-muted-foreground">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <Label>Nome <span className="text-red-500">*</span></Label>
-                <Input
-                  value={editForm.nome}
-                  onChange={(e) => setEditForm((p) => ({ ...p, nome: e.target.value }))}
-                  className="mt-1"
-                  autoFocus
-                />
-              </div>
-              <div>
-                <Label>Filial</Label>
-                <ComboboxWithCreate
-                  value={editForm.filialId}
-                  onChange={(v) => setEditForm((p) => ({ ...p, filialId: v }))}
-                  noneLabel="Sem filial"
-                  triggerClassName="mt-1 h-9 rounded-lg"
-                  options={filiais.map((f) => ({ value: f.id, label: filialNome(f) ?? f.razaoSocial }))}
-                />
-              </div>
-              <div>
-                <Label>Descrição</Label>
-                <Input
-                  value={editForm.descricao}
-                  onChange={(e) => setEditForm((p) => ({ ...p, descricao: e.target.value }))}
-                  className="mt-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  id="ativo-edit"
-                  type="checkbox"
-                  checked={editForm.ativo}
-                  onChange={(e) => setEditForm((p) => ({ ...p, ativo: e.target.checked }))}
-                  className="rounded"
-                />
-                <Label htmlFor="ativo-edit" className="cursor-pointer">Ativo</Label>
-              </div>
-              <div>
-                <Label>Categorias aceitas</Label>
-                <div className="mt-1">
-                  <CategoriasPicker
-                    value={editForm.categoriasAceitas}
-                    onChange={(next) => setEditForm((p) => ({ ...p, categoriasAceitas: next }))}
-                  />
-                </div>
-              </div>
-            </div>
-            {editError && (
-              <p className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2">{editError}</p>
-            )}
-            <div className="flex gap-2 justify-end">
-              <Button variant="outline" size="sm" onClick={() => setEditItem(null)} disabled={editSaving}>Cancelar</Button>
-              <Button size="sm" onClick={saveEdit} disabled={editSaving || !editForm.nome.trim()}>
-                {editSaving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Check className="w-4 h-4 mr-1" />}
-                Salvar
-              </Button>
-            </div>
-          </div>
-        </div>
+        <EditarLocalDialog local={editItem} onClose={() => setEditItem(null)} onSaved={load} />
       )}
 
       {/* ── Delete Modal ───────────────────────────────────────────────── */}

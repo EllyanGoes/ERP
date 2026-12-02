@@ -1,5 +1,7 @@
 "use client";
 
+import type { CategoriaEstoque } from "@prisma/client";
+import EditarLocalDialog from "@/components/suprimentos/EditarLocalDialog";
 import { buscarJsonComCache } from "@/lib/cache-json";
 import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback } from "react";
@@ -65,6 +67,7 @@ type Local = {
   criadoPor?: string | null;
   atualizadoPor?: string | null;
   estoqueItens: EstoqueItem[];
+  categoriasAceitas?: CategoriaEstoque[] | null;
 };
 
 function toNum(v: unknown) {
@@ -403,28 +406,6 @@ export default function LocalEstoqueDetailPage() {
           <div className="w-10 h-10 rounded-xl bg-success/15 flex items-center justify-center shrink-0">
             <MapPin className="w-5 h-5 text-success" />
           </div>
-          {editMode ? (
-            <div className="space-y-2 flex-1">
-              <Input value={form.nome} onChange={(e) => setForm((p) => ({ ...p, nome: e.target.value }))} className="text-lg font-semibold h-9 w-72" autoFocus />
-              <Input value={form.descricao} onChange={(e) => setForm((p) => ({ ...p, descricao: e.target.value }))} placeholder="Descrição (opcional)" className="h-8 text-sm w-72" />
-              {/* Filial select */}
-              <div className="w-72">
-                <Label className="text-xs text-muted-foreground mb-1 block">Filial <span className="text-red-500">*</span></Label>
-                <ComboboxWithCreate
-                  value={form.filialId}
-                  onChange={(v) => setForm((p) => ({ ...p, filialId: v }))}
-                  noneLabel="Sem filial vinculada"
-                  triggerClassName="h-8 rounded-md"
-                  options={filiais.map((f) => ({ value: f.id, label: f.nomeFantasia || f.razaoSocial }))}
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <input type="checkbox" id="ativo" checked={form.ativo} onChange={(e) => setForm((p) => ({ ...p, ativo: e.target.checked }))} className="rounded" />
-                <Label htmlFor="ativo" className="text-sm cursor-pointer">Ativo</Label>
-              </div>
-              {saveError && <p className="text-xs text-danger">{saveError}</p>}
-            </div>
-          ) : (
             <div>
               <h1 className="text-xl font-bold text-foreground">{local.nome}</h1>
               {local.descricao && <p className="text-sm text-muted-foreground mt-0.5">{local.descricao}</p>}
@@ -436,14 +417,13 @@ export default function LocalEstoqueDetailPage() {
               )}
               <Autoria criadoPor={local.criadoPor} atualizadoPor={local.atualizadoPor} className="mt-1" />
             </div>
-          )}
           <span className={`ml-1 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${local.ativo ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>
             {local.ativo ? "Ativo" : "Inativo"}
           </span>
         </div>
 
         {/* Indicadores no meio do cabeçalho (a tabela ganha a altura toda). */}
-        {!editMode && (
+        {(
           <div className="hidden lg:flex flex-1 justify-center items-center gap-x-6 text-sm">
             <span className="text-muted-foreground">Produtos <b className="text-info tabular-nums">{local.estoqueItens.length}</b></span>
             <span className="text-muted-foreground">Custo total <b className={cn("tabular-nums", custoTotal < 0 ? "text-danger" : "text-violet-700 dark:text-violet-300")}>{custoTotal !== 0 ? formatBRL(custoTotal) : "—"}</b></span>
@@ -456,16 +436,7 @@ export default function LocalEstoqueDetailPage() {
         )}
 
         <div className="flex items-center gap-2 shrink-0">
-          {editMode ? (
-            <>
-              <Button size="sm" onClick={saveEdit} disabled={saving || !form.nome.trim() || !form.filialId}>
-                {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Save className="w-4 h-4 mr-1" />}Salvar
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => { setEditMode(false); setSaveError(""); setForm({ nome: local.nome, descricao: local.descricao ?? "", ativo: local.ativo, filialId: local.filialId ?? "" }); }}>
-                <X className="w-4 h-4 mr-1" />Cancelar
-              </Button>
-            </>
-          ) : (
+          {(
             <>
               <IconeAcao label="Req/Dev" className="text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-500/15"
                 onClick={() => router.push(`/suprimentos/requisicoes-materiais/nova?localEstoqueId=${local.id}`)}>
@@ -802,6 +773,7 @@ export default function LocalEstoqueDetailPage() {
       </div>
 
       {/* ── Delete local confirm ──────────────────────────────────────────────── */}
+      {editMode && <EditarLocalDialog local={local} onClose={() => setEditMode(false)} onSaved={load} />}
       {showDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
           <EscClose onClose={() => { if (!deleteLoading) setShowDelete(false); }} />
