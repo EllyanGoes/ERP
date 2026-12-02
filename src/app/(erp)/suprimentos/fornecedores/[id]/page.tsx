@@ -1510,6 +1510,7 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
               <thead className="bg-muted border-b border-border">
                 <tr>
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Número</th>
+                  <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">PC</th>
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Descrição</th>
                   <th className="text-center px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Parcela</th>
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs uppercase tracking-wide">Vencimento</th>
@@ -1522,7 +1523,9 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
                 {lista.map((c) => (
                   <tr key={c.id} className="hover:bg-muted cursor-pointer" title="Ver o título (Ctrl/Cmd+clique abre o Contas a Pagar)" onClick={(e) => abrir(c.id, e)}>
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-info whitespace-nowrap">{c.numero}</td>
-                    <td className="px-4 py-3 text-foreground max-w-0 w-full truncate" title={c.descricao}>{c.descricao}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-foreground whitespace-nowrap">{(c.descricao.match(/PC-\d+/) ?? ["—"])[0]}</td>
+                    {/* O PC vai na coluna própria: a descrição perde o "Compra PC-xxxx — ". */}
+                    <td className="px-4 py-3 text-foreground max-w-0 w-full truncate" title={c.descricao}>{c.descricao.replace(/^Compra\s+PC-\d+\s*[—–-]\s*/, "") || c.descricao}</td>
                     <td className="px-4 py-3 text-center text-muted-foreground tabular-nums whitespace-nowrap">{c.parcelaNumero && c.parcelaTotal ? `${c.parcelaNumero}/${c.parcelaTotal}` : "—"}</td>
                     <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{c.dataVencimento ? formatDate(c.dataVencimento) : <span className="text-muted-foreground/60">—</span>}</td>
                     <td className="px-4 py-3">
