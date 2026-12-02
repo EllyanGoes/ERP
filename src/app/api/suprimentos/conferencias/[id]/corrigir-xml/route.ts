@@ -69,9 +69,16 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     let melhor: { nf: NfeItemXml; score: number } | null = null;
     for (const nf of nfe.itens) {
       if (!livres.has(nf.nItem)) continue;
-      let score = scoreDescricao(nf.xProd, li.item.descricao);
+      // Descrição nos dois sentidos: o cadastro costuma ser curto ("THINNER")
+      // e a NF longa ("THINNER 900ML ANJO 2750 81-23(C/12)") — só NF→cadastro
+      // dava 1/7 e o item ficava "não encontrado".
+      let score = Math.max(scoreDescricao(nf.xProd, li.item.descricao), 0.9 * scoreDescricao(li.item.descricao, nf.xProd));
       if (nf.cEAN && (nf.cEAN === li.item.gtin || nf.cEAN === li.item.gtinTributavel)) score += 2;
-      if (Math.abs(r2(nf.vProd - nf.vDesc) - totDE) <= 0.02) score += 1;
+      // Total: exato (2 centavos) ou próximo — compra por unidade × NF por
+      // caixa/pacote arredonda o preço unitário e o total difere em centavos.
+      const dif = Math.abs(r2(nf.vProd - nf.vDesc) - totDE);
+      if (dif <= 0.02) score += 1;
+      else if (dif <= Math.max(0.5, totDE * 0.01)) score += 0.5;
       if (!melhor || score > melhor.score) melhor = { nf, score };
     }
     const nf = melhor && melhor.score >= 0.5 ? melhor.nf : null;
