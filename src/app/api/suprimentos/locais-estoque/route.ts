@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
     },
     orderBy: { nome: "asc" },
     include: {
-      filial: { select: { id: true, razaoSocial: true } },
+      filial: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
       _count: { select: { estoqueItens: true } },
       estoqueItens: {
         select: {

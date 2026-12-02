@@ -25,7 +25,7 @@ type LocalRow = {
   descricao: string | null;
   ativo: boolean;
   filialId: string | null;
-  filial: { id: string; razaoSocial: string } | null;
+  filial: { id: string; razaoSocial: string; nomeFantasia?: string | null } | null;
   categoriasAceitas: CategoriaEstoque[];
   _count: { estoqueItens: number };
   // Custo total FÍSICO = Σ(qtd × CMPM) — é o valor exibido.
@@ -282,7 +282,7 @@ export default function LocaisEstoquePage() {
         }
       />
 
-      <div className="px-8 pb-8 space-y-6">
+      <div className="px-8 pb-8 space-y-4">
         {/* Filial filter banner */}
         {filialFiltro && (
           <div className="flex items-center gap-3 px-4 py-3 bg-info/10 border border-info/30 rounded-xl text-sm">
@@ -310,31 +310,16 @@ export default function LocaisEstoquePage() {
           </div>
         )}
 
-        {/* Summary */}
-        <div className="inline-flex items-stretch rounded-xl border border-border bg-card shadow-sm divide-x divide-border overflow-hidden">
-          <div className="px-5 py-3">
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Locais</p>
-            <p className="text-2xl font-bold text-success mt-0.5 tabular-nums">{locais.length}</p>
-          </div>
-          <div className="px-5 py-3">
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Produtos alocados</p>
-            <p className="text-2xl font-bold text-info mt-0.5 tabular-nums">{totalProdutos}</p>
-          </div>
-          <div className="px-5 py-3">
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Custo Total Estoque</p>
-            <p className="text-lg font-bold text-violet-700 dark:text-violet-300 mt-0.5 tabular-nums leading-tight">
-              {locais.length > 0 ? formatBRL(custoTotalGeral) : <span className="text-muted-foreground/60">—</span>}
-            </p>
-          </div>
-        </div>
-
-        {/* Toggle: agrupar os locais pela categoria que aceitam (persistido) */}
-        {!loading && locais.length > 0 && (
-          <div className="flex justify-end">
+        {/* Resumo em uma linha + agrupar à direita (a tabela ganha a altura). */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+          <span className="text-muted-foreground">Locais <b className="text-success tabular-nums">{locais.length}</b></span>
+          <span className="text-muted-foreground">Produtos alocados <b className="text-info tabular-nums">{totalProdutos}</b></span>
+          <span className="text-muted-foreground">Custo total <b className="text-violet-700 dark:text-violet-300 tabular-nums">{locais.length > 0 ? formatBRL(custoTotalGeral) : "—"}</b></span>
+          {!loading && locais.length > 0 && (
             <button
               onClick={() => setAgruparCategoria((v) => !v)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+                "ml-auto inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
                 agruparCategoria
                   ? "border-indigo-300 dark:border-indigo-500/40 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
                   : "border-border bg-card text-muted-foreground hover:text-foreground",
@@ -343,8 +328,8 @@ export default function LocaisEstoquePage() {
             >
               <Layers className="w-3.5 h-3.5" /> Agrupar por categoria
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
         {loading ? (
           <div className="flex justify-center py-16">
@@ -407,7 +392,7 @@ export default function LocaisEstoquePage() {
                             );
                           })()}
                           <div className={cn("min-w-0", compacta ? "flex flex-wrap items-center gap-x-2 gap-y-0.5" : "pt-0.5")}>
-                            <span className="font-medium text-foreground">{local.nome}</span>
+                            <span className="font-medium text-foreground whitespace-nowrap">{local.nome}</span>
                             {local.categoriasAceitas?.length > 0 && (
                               <div className={cn("flex flex-wrap gap-1", !compacta && "mt-1.5")}>
                                 {local.categoriasAceitas.map((c) => (
@@ -424,20 +409,20 @@ export default function LocaisEstoquePage() {
                         {local.filial ? (
                           <div className="flex items-center gap-1.5">
                             <Building2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                            <span className="text-foreground text-xs">{local.filial.razaoSocial}</span>
+                            <span className="text-foreground text-xs truncate max-w-[14rem]" title={local.filial.razaoSocial}>{local.filial.nomeFantasia || local.filial.razaoSocial}</span>
                           </div>
                         ) : (
                           <span className="text-muted-foreground/60 text-xs">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground">{local.descricao || "—"}</td>
+                      <td className="px-4 py-3 text-muted-foreground"><span className="block truncate max-w-[18rem]" title={local.descricao ?? undefined}>{local.descricao || "—"}</span></td>
                       <td className="px-4 py-3 text-center">
                         <span className="inline-flex items-center gap-1 text-foreground">
                           <Package className="w-3.5 h-3.5 text-muted-foreground" />
                           {local._count.estoqueItens}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
                         <span className={cn("font-semibold", custoTotal < 0 ? "text-danger" : "text-violet-700 dark:text-violet-300")}>
                           {formatBRL(custoTotal)}
                         </span>
