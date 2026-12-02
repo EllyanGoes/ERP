@@ -2297,7 +2297,7 @@ model MovimentacaoEstoque {
   conferenciaItemId String?
   localEstoqueId    String?
   loteId            String?
-  valorUnitario     Decimal?                @db.Decimal(15, 4)
+  valorUnitario     Decimal?                @db.Decimal(15, 6)
   unidadeId         String?
   clienteDonoId     String? // null = estoque próprio; preenchido = movimentação de mercadoria de terceiro
   conferenciaItem   ConferenciaCompraItem?  @relation(fields: [conferenciaItemId], references: [id])
