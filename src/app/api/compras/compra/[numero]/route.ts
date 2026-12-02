@@ -67,6 +67,7 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
       select: {
         id: true, numero: true, numeroAntigo: true, status: true, valorTotal: true, descricao: true, createdAt: true, updatedAt: true,
         dataEntregaPrevista: true, fornecedor: FORNECEDOR, itens: ITENS,
+        nfOrigem: true, nfNumero: true, nfSerie: true,
         conferencia: { select: { id: true, status: true } },
         aprovacoes: { select: { createdAt: true, respondidoEm: true, status: true, observacao: true, aprovador: { select: { nome: true } } }, orderBy: { createdAt: "asc" } },
       },
@@ -257,8 +258,13 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
       solicitacao: scs.map((d) => ({ id: d.id, numero: d.numero, status: d.status })),
       cotacao: cts.map((d) => ({ id: d.id, numero: d.numero, status: d.status })),
       pedido: pcs.map((d) => ({ id: d.id, numero: d.numero, numeroAntigo: d.numeroAntigo, status: d.status })),
-      entrada: des.map((d) => ({ id: d.id, numero: d.numero, status: d.status, numeroNF: d.numeroNF })),
+      entrada: des.map((d) => ({ id: d.id, numero: d.numero, status: d.status, numeroNF: d.numeroNF, pedidoId: d.pedidoId })),
     },
+    // NF(s) da compra para o cabeçalho: a vinculada no pedido ("Vincular NF") ou a do DE.
+    nfs: [
+      ...pcs.filter((p) => p.nfNumero).map((p) => ({ pedidoId: p.id as string | null, numero: p.nfNumero!, serie: p.nfSerie, origem: p.nfOrigem })),
+      ...des.filter((d) => d.numeroNF && !pcs.some((p) => p.id === d.pedidoId && p.nfNumero)).map((d) => ({ pedidoId: d.pedidoId, numero: d.numeroNF!, serie: null as string | null, origem: "DE" as string | null })),
+    ],
     pagamentos: titulos.map((t) => ({
       id: t.id, numero: t.numero, descricao: t.descricao, status: t.status, antecipado: t.antecipado,
       parcela: t.parcelaTotal ? `${t.parcelaNumero}/${t.parcelaTotal}` : null,

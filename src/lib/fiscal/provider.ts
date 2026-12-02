@@ -173,6 +173,12 @@ export interface FiscalProvider {
     evento: TipoManifestacao,
     justificativa?: string,
   ): Promise<ResultadoEvento>;
+  /**
+   * Estado atual de UMA NF-e recebida no provedor, por chave (opcional): diz se
+   * o XML completo já está disponível e de onde baixá-lo. Usado para buscar o
+   * XML ativamente depois da Ciência, sem esperar a nota voltar na listagem.
+   */
+  consultarRecebida?(cred: CredencialFiscal, chave: string): Promise<{ encontrada: boolean; completa: boolean; xmlPath: string | null; manifestacao: string | null; situacaoSefaz: string | null }>;
   /** CT-e emitidos contra o CNPJ (opcional por provedor). */
   distribuicaoCte?(cred: CredencialFiscal, cursor: string): Promise<{ documentos: DocumentoDFe[]; ultimoNsu: string; temMais: boolean }>;
   /** Teste de credencial próprio (quando o provedor não usa consultar()). */

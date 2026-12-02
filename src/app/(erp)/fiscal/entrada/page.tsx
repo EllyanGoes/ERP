@@ -6,10 +6,10 @@
 // com total, busca no conteúdo, seleção em lote (etiquetas, relatório, .zip,
 // manifestação), ações ao passar o mouse e visualizador com DANFE.
 // Só leitura/prestação de contas: não lança entrada.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, dataBr, fmtBRL as fmt, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, dataBr, fmtBRL as fmt, useSelecao } from "@/components/fiscal/arquivo";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
@@ -25,9 +25,9 @@ import { AlertTriangle, ChevronDown, Unlink, XCircle, Download, Eye, FileSignatu
 
 type Nota = {
   id: string; chave: string; numero: string | null; serie: string | null; emitenteCnpj: string; emitenteNome: string;
-  fornecedorId: string | null; fornecedorNome: string | null; dataEmissao: string | null; valorTotal: number | null;
+  fornecedorId: string | null; fornecedorNome: string | null; dataEmissao: string | null; valorTotal: number | null; emitenteUf: string | null;
   situacaoSefaz: string | null; manifestacao: string; statusVinculo: string; xmlCompleto: boolean; temXml: boolean; origem: string;
-  pedido: { id: string; numero: string } | null; entradas: { id: string; numero: string }[]; etiquetas: string[];
+  pedido: { id: string; numero: string; numeroCompra: string | null } | null; entradas: { id: string; numero: string }[]; etiquetas: string[];
   encontradoFocusEm: string | null; encontradoNuvemEm: string | null; xmlProvedor: string | null;
 };
 type Comparacao = { focus: number; nuvem: number; soFocus: number; soNuvem: number; focusAntes: number; nuvemAntes: number };
@@ -65,14 +65,29 @@ export default function NotasRecebidasPage() {
   const [emLote, setEmLote] = useState(false);
   const { sel, setSel, alternar } = useSelecao(`${vinculo}|${manif}|${de}|${ate}|${busca}|${campo}|${etiqueta}`);
 
-  const carregar = useCallback(async () => {
+  // Link do aviso de nota nova (/fiscal/entrada?vinculo=NOVA) ou da compra
+  // (?chave=…): aplica o filtro da URL uma vez e limpa a URL.
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const v = sp.get("vinculo"), chave = sp.get("chave");
+    if (!v && !chave) return;
+    if (v && ["todas", "NOVA", "VINCULADA", "IGNORADA"].includes(v)) setVinculo(v);
+    if (chave) { setVinculo("todas"); setBusca(chave.replace(/\D/g, "")); setCampo("principal"); }
+    setManif(""); setEtiqueta(""); setDe(""); setAte("");
+    window.history.replaceState(null, "", window.location.pathname);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Lista com cache (mostra a última resposta na hora e revalida em 2º plano).
+  const { buscar, atualizando, temCache } = useListaCache<{ data: Nota[]; resumo: Resumo; periodo: { quantidade: number; valor: number } | null; config: Config; comparacao: Comparacao | null }>();
+  const urlLista = useMemo(() => {
     const qs = new URLSearchParams({ vinculo, ...(manif ? { manifestacao: manif } : {}), ...(busca.trim() ? { q: busca.trim(), campo } : {}), ...(de ? { de } : {}), ...(ate ? { ate } : {}), ...(etiqueta ? { etiqueta } : {}) });
-    const r = await fetch(`/api/fiscal/entrada?${qs}`);
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { setMsg({ tipo: "erro", texto: j.error ?? "Falha ao carregar." }); setNotas([]); return; }
-    setNotas(j.data); setResumo(j.resumo); setPeriodo(j.periodo ?? null); setConfig(j.config); setComparacao(j.comparacao ?? null);
+    return `/api/fiscal/entrada?${qs}`;
   }, [vinculo, manif, busca, campo, de, ate, etiqueta]);
-  useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [carregar]);
+  const carregar = useCallback(() => buscar(urlLista,
+    (j) => { setNotas(j.data); setResumo(j.resumo); setPeriodo(j.periodo ?? null); setConfig(j.config); setComparacao(j.comparacao ?? null); },
+    (erro) => { setMsg({ tipo: "erro", texto: erro }); setNotas((n) => n ?? []); }), [buscar, urlLista]);
+  useEffect(() => { const t = setTimeout(carregar, temCache(urlLista) ? 0 : 250); return () => clearTimeout(t); }, [carregar, temCache, urlLista]);
 
   async function sincronizar() {
     setSincronizando(true); setMsg(null);
@@ -140,9 +155,13 @@ export default function NotasRecebidasPage() {
           xmlDe={(n) => n.temXml ? { nome: `NFe${n.chave}.xml`, href: `/api/fiscal/entrada/${n.id}/xml` } : null}
           colunasRelatorio={[
             { titulo: "Emissão", valor: (n) => dataBr(n.dataEmissao) }, { titulo: "Número", valor: (n) => n.numero }, { titulo: "Série", valor: (n) => n.serie },
-            { titulo: "Emitente", valor: (n) => n.emitenteNome }, { titulo: "CNPJ emitente", valor: (n) => cnpjFmt(n.emitenteCnpj) }, { titulo: "Valor", valor: (n) => n.valorTotal },
-            { titulo: "SEFAZ", valor: (n) => n.situacaoSefaz }, { titulo: "Manifestação", valor: (n) => MANIF[n.manifestacao]?.label ?? n.manifestacao },
-            { titulo: "Pedido", valor: (n) => n.pedido?.numero ?? "" }, { titulo: "Etiquetas", valor: (n) => n.etiquetas.join(", ") }, { titulo: "Chave", valor: (n) => n.chave },
+            { titulo: "Chave", valor: (n) => n.chave }, { titulo: "Emitente", valor: (n) => n.fornecedorNome ?? n.emitenteNome }, { titulo: "CNPJ", valor: (n) => cnpjFmt(n.emitenteCnpj) },
+            { titulo: "UF", valor: (n) => n.emitenteUf }, { titulo: "Valor", valor: (n) => n.valorTotal },
+            { titulo: "Situação SEFAZ", valor: (n) => n.situacaoSefaz === "CANCELADA" ? "Cancelada" : n.situacaoSefaz ? n.situacaoSefaz.toLowerCase() : "autorizada" },
+            { titulo: "Manifestação", valor: (n) => MANIF[n.manifestacao]?.label ?? n.manifestacao },
+            { titulo: "Vínculo (compra/DE)", valor: (n) => [n.pedido ? (n.pedido.numeroCompra ?? n.pedido.numero) : VINC[n.statusVinculo] ?? n.statusVinculo, ...n.entradas.map((e) => e.numero)].join(" · ") },
+            { titulo: "Etiquetas", valor: (n) => n.etiquetas.join(", ") }, { titulo: "Origem", valor: (n) => n.origem === "IMPORT_XML" ? "XML importado" : "SEFAZ (distribuição)" },
+            { titulo: "Tem XML completo", valor: (n) => n.temXml ? "Sim" : "Não (só resumo)" },
           ]}
           direita={<span className="ml-auto flex items-center gap-1.5">
             {resumo && [
@@ -154,6 +173,7 @@ export default function NotasRecebidasPage() {
                 <c.Icone className={cn("w-3.5 h-3.5", c.cls)} /><b className={c.cls}>{c.v}</b>
               </button>
             ))}
+            <Atualizando ativo={atualizando && notas !== null} />
             <TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} />
           </span>}
           extras={
@@ -199,7 +219,7 @@ export default function NotasRecebidasPage() {
                     <td className="px-3 py-1.5"><span className={cn("text-[10px] font-semibold rounded px-1.5 py-0.5 uppercase", cancelada ? "bg-danger/15 text-danger" : "bg-success/15 text-success")}>{cancelada ? "Cancelada" : n.situacaoSefaz ? n.situacaoSefaz.toLowerCase() : "autorizada"}</span></td>
                     <td className="px-3 py-1.5"><span className={cn("text-xs rounded px-1.5 py-0.5", m.cls)}>{m.label}</span></td>
                     <td className="px-3 py-1.5 text-xs">
-                      {n.pedido ? <Link href={`/compras/compra/${n.pedido.numero}`} onClick={(e) => e.stopPropagation()} className="text-info hover:underline">{n.pedido.numero}</Link>
+                      {n.pedido ? <Link href={`/compras/compra/${encodeURIComponent(n.pedido.numeroCompra ?? n.pedido.numero)}`} onClick={(e) => e.stopPropagation()} className="text-info hover:underline">{n.pedido.numeroCompra ?? n.pedido.numero}</Link>
                         : <span className={n.statusVinculo === "NOVA" && !cancelada ? "text-warning" : "text-muted-foreground"}>{VINC[n.statusVinculo] ?? n.statusVinculo}</span>}
                       {n.entradas.length > 0 && <span className="text-muted-foreground"> · {n.entradas.map((e) => e.numero).join(", ")}</span>}
                     </td>
@@ -287,7 +307,8 @@ function ManifestarDialog({ alvo, onFechar, onFeito }: { alvo: { nota: Nota; eve
 type PcOpcao = { id: string; numero: string; fornecedor: { razaoSocial: string; nomeFantasia: string | null } | null; valorTotal?: number | string | null };
 
 function VincularDialog({ nota, onFechar, onFeito }: { nota: Nota | null; onFechar: () => void; onFeito: () => void }) {
-  const [busca, setBusca] = usePersistedState("fiscal-entrada:busca", "");
+  // Busca do diálogo é dela (antes reusava a chave da busca da tela e a apagava).
+  const [busca, setBusca] = useState("");
   const [opcoes, setOpcoes] = useState<PcOpcao[]>([]);
   const [sel, setSel] = useState("");
   const [erro, setErro] = useState("");

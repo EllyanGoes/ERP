@@ -4,7 +4,7 @@
 // envia o XML → prévia (nota × documento × financeiro) → aplicar. Grava número,
 // série, emissão e chave da NF, completa o CNPJ do fornecedor e ajusta o contas
 // a pagar para o valor desta entrada pela NF. Itens divergentes só são apontados.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -24,8 +24,10 @@ type Previa = {
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dt = (s: string | null) => (s ? s.split("-").reverse().join("/") : "—");
 
-export default function CorrigirPorXmlDialog({ conferenciaId, open, onOpenChange, onAplicado }: {
+export default function CorrigirPorXmlDialog({ conferenciaId, open, onOpenChange, onAplicado, xmlInicial, nomeXmlInicial }: {
   conferenciaId: string; open: boolean; onOpenChange: (v: boolean) => void; onAplicado: () => void;
+  /** XML já em mãos (NF do radar fiscal vinculada à compra): abre direto na prévia. */
+  xmlInicial?: string | null; nomeXmlInicial?: string;
 }) {
   const [xml, setXml] = useState("");
   const [nomeArq, setNomeArq] = useState("");
@@ -35,6 +37,12 @@ export default function CorrigirPorXmlDialog({ conferenciaId, open, onOpenChange
   const [ajustarCp, setAjustarCp] = useState(true);
   const [usarFormaNF, setUsarFormaNF] = useState(true);
   const ref = useRef<HTMLInputElement>(null);
+
+  // XML da NF vinculada (radar fiscal): mesma prévia/aplicação do arquivo escolhido.
+  useEffect(() => {
+    if (open && xmlInicial && !xml) { setXml(xmlInicial); setNomeArq(nomeXmlInicial ?? "XML da NF vinculada"); enviar(xmlInicial); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, xmlInicial]);
 
   function reset() { setXml(""); setNomeArq(""); setPrevia(null); setErro(""); setAjustarCp(true); setUsarFormaNF(true); }
 

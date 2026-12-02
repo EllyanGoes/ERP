@@ -38,20 +38,20 @@ export async function GET(req: NextRequest) {
   // Ligações: fornecedor, pedido e documento(s) de entrada com a mesma chave.
   const [forns, pcs, des] = await Promise.all([
     db.fornecedor.findMany({ where: { id: { in: notas.map((n) => n.fornecedorId).filter((x): x is string => !!x) } }, select: { id: true, razaoSocial: true, nomeFantasia: true } }),
-    db.pedidoCompra.findMany({ where: { id: { in: notas.map((n) => n.pedidoCompraId).filter((x): x is string => !!x) } }, select: { id: true, numero: true } }),
+    db.pedidoCompra.findMany({ where: { id: { in: notas.map((n) => n.pedidoCompraId).filter((x): x is string => !!x) } }, select: { id: true, numero: true, numeroCompra: true } }),
     db.conferenciaCompra.findMany({ where: { empresaId, chaveNFe: { in: notas.map((n) => n.chave) } }, select: { id: true, numero: true, chaveNFe: true } }),
   ]);
   const fn = new Map(forns.map((f) => [f.id, f.nomeFantasia || f.razaoSocial]));
-  const pn = new Map(pcs.map((p) => [p.id, p.numero]));
+  const pn = new Map(pcs.map((p) => [p.id, p]));
   const data = notas.map((n) => {
     const dc = dadosDaChave(n.chave);
     return {
       id: n.id, chave: n.chave, numero: dc?.numero ?? null, serie: dc?.serie ?? null,
-      emitenteCnpj: n.emitenteCnpj, emitenteNome: n.emitenteNome, fornecedorId: n.fornecedorId, fornecedorNome: n.fornecedorId ? fn.get(n.fornecedorId) ?? null : null,
+      emitenteCnpj: n.emitenteCnpj, emitenteNome: n.emitenteNome, emitenteUf: n.emitenteUf, fornecedorId: n.fornecedorId, fornecedorNome: n.fornecedorId ? fn.get(n.fornecedorId) ?? null : null,
       dataEmissao: n.dataEmissao, valorTotal: n.valorTotal != null ? Number(n.valorTotal) : null, situacaoSefaz: n.situacaoSefaz,
       etiquetas: n.etiquetas, encontradoFocusEm: n.encontradoFocusEm, encontradoNuvemEm: n.encontradoNuvemEm, xmlProvedor: n.xmlProvedor,
       manifestacao: n.manifestacao, statusVinculo: n.statusVinculo, xmlCompleto: n.xmlCompleto, temXml: !!n.xmlUrl, origem: n.origem,
-      pedido: n.pedidoCompraId ? { id: n.pedidoCompraId, numero: pn.get(n.pedidoCompraId) ?? "—" } : null,
+      pedido: n.pedidoCompraId ? { id: n.pedidoCompraId, numero: pn.get(n.pedidoCompraId)?.numero ?? "—", numeroCompra: pn.get(n.pedidoCompraId)?.numeroCompra ?? null } : null,
       entradas: des.filter((d) => d.chaveNFe === n.chave).map((d) => ({ id: d.id, numero: d.numero })),
     };
   });

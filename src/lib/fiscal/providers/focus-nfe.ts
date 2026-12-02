@@ -321,6 +321,25 @@ export const focusNfeProvider: FiscalProvider = {
     return { documentos, ultimoNsu: String(Math.max(maior, header || 0)), temMais: total > lista.length && lista.length > 0 };
   },
 
+  // Uma nota por chave: GET /v2/nfes_recebidas/{chave}.json — `nfe_completa`
+  // diz se a Focus já tem o XML completo (sem ?completa=1 volta só o resumo,
+  // que basta para saber). Não força consulta à SEFAZ: reflete o que a Focus
+  // já recebeu da Distribuição DF-e.
+  async consultarRecebida(cred, chave) {
+    const { status, json } = await focusFetch(cred, `/v2/nfes_recebidas/${chave}.json`);
+    if (status === 404) return { encontrada: false, completa: false, xmlPath: null, manifestacao: null, situacaoSefaz: null };
+    if (status >= 400) throw new Error(`Consulta da NF-e recebida falhou (HTTP ${status}): ${String(json?.mensagem ?? "")}`);
+    const MANIF: Record<string, string> = { ciencia: "CIENCIA", confirmacao: "CONFIRMADA", desconhecimento: "DESCONHECIMENTO", nao_realizada: "NAO_REALIZADA" };
+    const c = json?.nfe_completa;
+    const completa = c === true || c === "true" || c === "1" || c === 1;
+    return {
+      encontrada: true, completa,
+      xmlPath: completa ? `/v2/nfes_recebidas/${chave}.xml` : null,
+      manifestacao: json?.manifestacao_destinatario ? MANIF[String(json.manifestacao_destinatario)] ?? null : null,
+      situacaoSefaz: json?.situacao ? String(json.situacao).toUpperCase() : null,
+    };
+  },
+
   async manifestar(cred, chave, evento, justificativa) {
     const { status, json } = await focusFetch(cred, `/v2/nfes_recebidas/${chave}/manifesto`, {
       method: "POST",

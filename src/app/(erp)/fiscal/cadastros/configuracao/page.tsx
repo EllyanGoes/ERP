@@ -30,6 +30,7 @@ type Config = {
   certificadoStatus: string | null;
   ultimoNsu: string;
   manifestacaoAutomatica: boolean;
+  avisarNotaEntrada: boolean;
   emiteIbsCbs: boolean;
   nuvemClientId: string | null;
   nuvemClientSecret: string | null;
@@ -56,7 +57,7 @@ export default function ConfiguracaoFiscalPage() {
     crt: 3, regimeApuracao: null, cnaePrincipal: null, codigoMunicipioIBGE: null,
     provedor: "FOCUS_NFE", ambiente: "HOMOLOGACAO", tokenHomologacao: null, tokenProducao: null,
     provedorEmpresaRef: null, cscId: null, cscToken: null, certificadoValidade: null,
-    certificadoStatus: null, ultimoNsu: "0", manifestacaoAutomatica: true, emiteIbsCbs: false,
+    certificadoStatus: null, ultimoNsu: "0", manifestacaoAutomatica: true, avisarNotaEntrada: true, emiteIbsCbs: false,
     nuvemClientId: null, nuvemClientSecret: null, ultimoNsuNuvem: "0",
   });
   const set = (patch: Partial<Config>) => setF((prev) => ({ ...prev, ...patch }));
@@ -179,6 +180,13 @@ export default function ConfiguracaoFiscalPage() {
                   onChange={(e) => set({ manifestacaoAutomatica: e.target.checked })} />
                 <Label htmlFor="f-manif" className="cursor-pointer">
                   Ciência automática das notas destinadas (libera o XML completo na Distribuição DF-e)
+                </Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input id="f-aviso-entrada" type="checkbox" className="rounded" checked={f.avisarNotaEntrada ?? true}
+                  onChange={(e) => set({ avisarNotaEntrada: e.target.checked })} />
+                <Label htmlFor="f-aviso-entrada" className="cursor-pointer">
+                  Avisar quando chegar nota de entrada (sino e Telegram de quem tem acesso ao Fiscal ou ao Documento de Entrada)
                 </Label>
               </div>
               <div className="flex items-center gap-2">

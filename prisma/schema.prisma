@@ -2451,6 +2451,20 @@ model PedidoCompra {
   descricao            String?
   intragrupo           Boolean                @default(false)
   pedidoVendaEspelhoId String?                @unique
+  // NF da compra vinculada pela página da compra ("Vincular NF"): do radar
+  // fiscal (DocumentoFiscalRecebido) ou recebida em papel. Também é copiada
+  // para o DE (numeroNF/serie/chaveNFe/dtEmissao); sem DE, é usada ao criá-lo.
+  nfOrigem             String? // RADAR | PAPEL
+  nfNumero             String?
+  nfSerie              String?
+  nfChave              String?
+  nfDataEmissao        DateTime?
+  nfValor              Decimal?               @db.Decimal(15, 2)
+  nfAnexoUrl           String?
+  nfAnexoNome          String?
+  nfRecebidaId         String? // DocumentoFiscalRecebido.id (origem RADAR)
+  nfVinculadaEm        DateTime?
+  nfVinculadaPor       String?
   conferencia          ConferenciaCompra?
   contasPagar          ContaPagar[]
   cotacao              CotacaoCompra?         @relation(fields: [cotacaoId], references: [id])
@@ -2471,6 +2485,7 @@ model PedidoCompra {
   @@index([necessidadeId])
   @@index([empresaId])
   @@index([empresaId, numeroCompra])
+  @@index([nfChave])
 }
 
 model PedidoCompraItem {
@@ -4499,6 +4514,7 @@ model EmpresaFiscal {
   nuvemClientSecret      String? // secret
   manifestacaoAutomatica Boolean   @default(true) // Ciência automática nos resumos
   emiteIbsCbs            Boolean   @default(false) // liga grupos IBS/CBS (NT 2025.002)
+  avisarNotaEntrada      Boolean   @default(true) // sino/Telegram quando chega NF-e de entrada nova
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
   criadoPor              String?
@@ -4679,6 +4695,8 @@ model DocumentoFiscalRecebido {
   valorTotal     Decimal?  @db.Decimal(15, 2)
   situacaoSefaz  String? // AUTORIZADA | CANCELADA (evento posterior)
   manifestacao   String    @default("PENDENTE") // PENDENTE | CIENCIA | CONFIRMADA | DESCONHECIMENTO | NAO_REALIZADA
+  manifestadoEm  DateTime? // quando a última manifestação foi registrada
+  xmlTentativaEm DateTime? // última busca ativa do XML completo (resumo com Ciência)
   statusVinculo  String    @default("NOVA") // NOVA | VINCULADA | IGNORADA
   xmlCompleto    Boolean   @default(false) // false = só resumo (Ciência libera o XML)
   xmlUrl         String? // blob

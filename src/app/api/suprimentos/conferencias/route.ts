@@ -184,12 +184,15 @@ export async function POST(req: NextRequest) {
   // herda a empresa do pedido.
   const session = await getSession();
   let empresaAlvo = session?.activeEmpresaId ?? EMPRESA_PADRAO_ID;
+  // NF vinculada na página da compra antes de existir o DE ("Vincular NF"):
+  // preenche o que o formulário não trouxe.
+  let nfDoPedido: { nfNumero: string | null; nfSerie: string | null; nfChave: string | null; nfDataEmissao: Date | null } | null = null;
   if (linkedPedidoId) {
     const pcOrigem = await prisma.pedidoCompra.findUnique({
       where: { id: linkedPedidoId },
-      select: { empresaId: true },
+      select: { empresaId: true, nfNumero: true, nfSerie: true, nfChave: true, nfDataEmissao: true },
     });
-    if (pcOrigem) empresaAlvo = pcOrigem.empresaId;
+    if (pcOrigem) { empresaAlvo = pcOrigem.empresaId; nfDoPedido = pcOrigem; }
   }
 
   const conferencia = await prisma.$transaction(async (tx) => {
@@ -213,9 +216,10 @@ export async function POST(req: NextRequest) {
         modoLocalEstoque: modoLocalEstoque || "POR_ITEM",
         localEstoqueId: modoLocalEstoque === "GLOBAL" ? (globalLocalEstoqueId || null) : null,
         tipoNota: tipoNota || "NORMAL",
-        numeroNF: numeroNF || null,
-        serie: serie || null,
-        dtEmissao: dtEmissao ? new Date(dtEmissao) : null,
+        numeroNF: numeroNF || nfDoPedido?.nfNumero || null,
+        serie: serie || (numeroNF ? null : nfDoPedido?.nfSerie) || null,
+        ...(!numeroNF && nfDoPedido?.nfChave ? { chaveNFe: nfDoPedido.nfChave } : {}),
+        dtEmissao: dtEmissao ? new Date(dtEmissao) : (!numeroNF ? nfDoPedido?.nfDataEmissao ?? null : null),
         ufOrigem: ufOrigem || null,
         espDocumento: espDocumento || "SPED",
         frete: frete != null ? parseFloat(String(frete)) : null,

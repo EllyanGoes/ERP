@@ -54,6 +54,7 @@ export async function PUT(req: NextRequest) {
     cscId: body.cscId?.trim() || null,
     manifestacaoAutomatica: Boolean(body.manifestacaoAutomatica ?? true),
     emiteIbsCbs: Boolean(body.emiteIbsCbs ?? false),
+    avisarNotaEntrada: Boolean(body.avisarNotaEntrada ?? true),
     ...(!ehMascarado(body.cscToken) ? { cscToken: body.cscToken.trim() } : {}),
   };
 

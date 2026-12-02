@@ -5,7 +5,7 @@
 // transportadora) ou emitidas pelo ERP. Padrões do Qive: faixa de período com
 // total, busca no conteúdo, seleção em lote (etiquetas, relatório, .zip),
 // ações ao passar o mouse, visualizador com DANFE e "Notas faltantes".
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { usePersistedState } from "@/lib/use-persisted-state";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, useSelecao } from "@/components/fiscal/arquivo";
 import { cn } from "@/lib/utils";
 import { Download, Eye, FileSearch, FileText, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 
@@ -63,14 +63,16 @@ export default function NotasEmitidasPage() {
   const [erro, setErro] = useState("");
   const { sel, setSel, alternar } = useSelecao(`${status}|${de}|${ate}|${busca}|${campo}|${etiqueta}`);
 
-  const carregar = useCallback(async () => {
+  // Lista com cache (mostra a última resposta na hora e revalida em 2º plano).
+  const { buscar, atualizando, temCache } = useListaCache<{ data: Nota[]; operacoes?: Operacao[]; config?: { ambiente: string; provedor: string } | null; periodo?: { quantidade: number; valor: number } | null }>();
+  const urlLista = useMemo(() => {
     const qs = new URLSearchParams({ ...(status ? { status } : {}), ...(busca.trim() ? { q: busca.trim(), campo } : {}), ...(de ? { de } : {}), ...(ate ? { ate } : {}), ...(etiqueta ? { etiqueta } : {}) });
-    const r = await fetch(`/api/fiscal/notas?${qs}`);
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { setErro(j.error ?? "Falha ao carregar."); setNotas([]); return; }
-    setNotas(j.data); setOperacoes(j.operacoes ?? []); setConfig(j.config ?? null); setPeriodo(j.periodo ?? null);
+    return `/api/fiscal/notas?${qs}`;
   }, [status, busca, campo, de, ate, etiqueta]);
-  useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [carregar]);
+  const carregar = useCallback(() => buscar(urlLista,
+    (j) => { setErro(""); setNotas(j.data); setOperacoes(j.operacoes ?? []); setConfig(j.config ?? null); setPeriodo(j.periodo ?? null); },
+    (e) => { setErro(e); setNotas((n) => n ?? []); }), [buscar, urlLista]);
+  useEffect(() => { const t = setTimeout(carregar, temCache(urlLista) ? 0 : 250); return () => clearTimeout(t); }, [carregar, temCache, urlLista]);
 
   const lista = notas ?? [];
   const comXml = lista.filter((n) => n.temXml);
@@ -107,7 +109,7 @@ export default function NotasEmitidasPage() {
             { titulo: "Etiquetas", valor: (n) => n.etiquetas.join(", ") }, { titulo: "Chave", valor: (n) => n.chave },
           ]}
           extras={<button onClick={() => setFaltantes(true)} title="Notas faltantes na numeração" className="flex items-center h-8 px-1.5 rounded-lg text-sm hover:bg-muted"><FileSearch className="w-4 h-4" /></button>}
-          direita={<TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="autorizadas" />} />
+          direita={<span className="ml-auto flex items-center gap-2"><Atualizando ativo={atualizando && notas !== null} /><TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="autorizadas" /></span>} />
         <div className="border border-border rounded-lg overflow-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted text-xs text-muted-foreground">

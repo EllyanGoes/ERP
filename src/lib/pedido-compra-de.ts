@@ -40,6 +40,11 @@ export async function criarConferenciaDePedido(
       pedidoId,
       fornecedorId: pedido.fornecedorId ?? null,
       observacoes: opts.observacoes?.trim() || null,
+      // NF vinculada na página da compra antes de existir o DE ("Vincular NF").
+      numeroNF: pedido.nfNumero ?? null,
+      serie: pedido.nfSerie ?? null,
+      chaveNFe: pedido.nfChave ?? null,
+      dtEmissao: pedido.nfDataEmissao ?? null,
       itens: {
         create: pedido.itens.map((i) => ({
           itemId: i.itemId,

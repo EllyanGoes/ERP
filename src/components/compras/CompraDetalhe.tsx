@@ -27,9 +27,10 @@ import EntradaTela from "@/app/(erp)/suprimentos/conferencias/[id]/page";
 import EditarPedidoTela from "@/app/(erp)/suprimentos/pedidos-compra/[id]/editar/page";
 import AnaliseCotacaoTela from "@/app/(erp)/suprimentos/cotacoes/[id]/analise/page";
 import CancelarCompraDialog from "@/components/compras/CancelarCompraDialog";
+import NfCompra from "@/components/compras/NfCompra";
 import { EtapaSecao, tabela } from "@/components/compras/etapa/EtapaUI";
 
-type Doc = { id: string; numero: string; status: string; numeroNF?: string | null };
+type Doc = { id: string; numero: string; status: string; numeroNF?: string | null; pedidoId?: string | null };
 
 type Compra = {
   numeroCompra: string;
@@ -47,6 +48,7 @@ type Compra = {
   valor: number | null;
   entregaPrevista: string | null;
   docAtual: Record<EtapaCompra, string | null>;
+  nfs?: { pedidoId: string | null; numero: string; serie: string | null; origem: string | null }[];
   documentos: Record<EtapaCompra, Doc[]>;
   pagamentos: {
     id: string; numero: string; descricao: string; status: string; antecipado: boolean; parcela: string | null;
@@ -381,6 +383,9 @@ export default function CompraDetalhe({
   );
 
   const [cancelarAberto, setCancelarAberto] = useState(false);
+  // Muda quando a NF é vinculada/desvinculada: remonta a tela do pedido/DE
+  // (número/chave da NF no DE mudam por fora dela).
+  const [versaoNf, setVersaoNf] = useState(0);
 
   // "historico" é o nome antigo da aba Timeline (links já compartilhados).
   const abaNormalizada = (abaParam === "historico" ? "timeline" : abaParam) as Aba | null;
@@ -450,6 +455,12 @@ export default function CompraDetalhe({
   const etapaDaAba = ABAS_EXTRAS.includes(aba) ? null : (aba as EtapaCompra);
   const docsDaAba = etapaDaAba ? compra.documentos[etapaDaAba] : [];
   const Tela = etapaDaAba ? TELAS[etapaDaAba] : null;
+  // Pedido da aba Pedido/Entrada (a NF é da compra, gravada no pedido e no DE).
+  const pedidoDaNf = !docId ? null
+    : etapaDaAba === "pedido" ? docId
+    : etapaDaAba === "entrada" ? compra.documentos.entrada.find((d) => d.id === docId)?.pedidoId ?? null
+    : null;
+  const nfsCabecalho = compra.nfs ?? [];
 
   return (
     <div>
@@ -504,6 +515,14 @@ export default function CompraDetalhe({
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
             {compra.fornecedor && (
               <div><p className="text-[11px] text-muted-foreground">Fornecedor</p><p className="font-medium text-foreground">{compra.fornecedor}</p></div>
+            )}
+            {nfsCabecalho.length > 0 && (
+              <div>
+                <p className="text-[11px] text-muted-foreground">NF</p>
+                <p className="text-foreground" title={nfsCabecalho.map((n) => n.origem === "PAPEL" ? "recebida em papel" : n.origem === "RADAR" ? "do radar fiscal" : "digitada no DE").join(" · ")}>
+                  {nfsCabecalho.map((n) => `${n.numero}${n.serie ? `/${n.serie}` : ""}`).join(", ")}
+                </p>
+              </div>
             )}
             {compra.valor != null && (
               <div><p className="text-[11px] text-muted-foreground">Valor</p><p className="font-semibold text-foreground">{formatBRL(compra.valor)}</p></div>
@@ -645,9 +664,14 @@ export default function CompraDetalhe({
       ) : aba === "timeline" ? (
         <Timeline compra={compra} />
       ) : docId && Tela ? (
-        <CompraEmbutidaProvider key={docId} docId={docId} abrir={abrir}>
-          <Tela />
-        </CompraEmbutidaProvider>
+        <>
+          {pedidoDaNf && (etapaDaAba === "pedido" || etapaDaAba === "entrada") && (
+            <NfCompra key={`${pedidoDaNf}:${etapaDaAba}`} pedidoId={pedidoDaNf} aba={etapaDaAba} onAlterado={() => { setVersaoNf((v) => v + 1); load(); }} />
+          )}
+          <CompraEmbutidaProvider key={`${docId}:${versaoNf}`} docId={docId} abrir={abrir}>
+            <Tela />
+          </CompraEmbutidaProvider>
+        </>
       ) : (
         <ProximoPasso etapa={aba as EtapaCompra} compra={compra} onIr={(a) => irPara(a)} />
       )}

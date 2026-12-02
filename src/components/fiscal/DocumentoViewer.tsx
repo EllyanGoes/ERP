@@ -11,13 +11,20 @@ import { Textarea } from "@/components/ui/textarea";
 import type { NfeXml } from "@/lib/nfe-xml";
 import type { CteXml } from "@/lib/cte-xml";
 import { cn } from "@/lib/utils";
-import { ChevronLeft, ChevronRight, Download, FileText, Loader2, MessageSquare, Printer, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Loader2, MessageSquare, Printer, RefreshCw, X } from "lucide-react";
+import Link from "next/link";
 import { EtiquetasChips, EtiquetasMenu, cnpjFmt, dataBr, fmtBRL } from "@/components/fiscal/arquivo";
 import { DanfeBruta, NotaCompletaBruta, type Bruto } from "@/components/fiscal/NotaBruta";
 import { usePersistedState } from "@/lib/use-persisted-state";
 
+type ResumoSefaz = {
+  emitenteNome: string; emitenteCnpj: string; emitenteUf: string | null; fornecedor: { id: string; nome: string } | null;
+  numero: string | null; serie: string | null; dataEmissao: string | null; valorTotal: number | null; situacaoSefaz: string | null;
+  manifestacao: string; manifestadoEm: string | null; chegouEm: string | null; nsu: string | null; origem: string; xmlTentativaEm: string | null;
+  statusVinculo: string; pedido: { id: string; numero: string; numeroCompra: string | null } | null; entradas: { id: string; numero: string }[];
+};
 type Doc = {
-  tipo: "emitida" | "recebida" | "cte"; id: string; chave: string | null; status: string | null; manifestacao?: string; etiquetas: string[]; origem: string;
+  tipo: "emitida" | "recebida" | "cte"; id: string; chave: string | null; status: string | null; manifestacao?: string; etiquetas: string[]; origem: string; resumo?: ResumoSefaz | null;
   nfe: NfeXml | null; cte: CteXml | null; bruto: Bruto | null; eventos: { data: string; titulo: string; detalhe: string }[]; aviso: string | null; temXml: boolean; xmlHref: string;
 };
 type Comentario = { id: string; texto: string; autorNome: string | null; createdAt: string };
@@ -209,6 +216,92 @@ function NotaCompleta({ doc }: { doc: Doc }) {
   );
 }
 
+const MANIF_RESUMO: Record<string, string> = { PENDENTE: "Pendente (sem manifestação)", CIENCIA: "Ciência da operação", CONFIRMADA: "Confirmação da operação", DESCONHECIMENTO: "Desconhecimento", NAO_REALIZADA: "Operação não realizada" };
+const dataHora = (iso: string | null) => iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
+
+/**
+ * Nota que só tem o resumo da SEFAZ (sem XML completo): mostra tudo o que se
+ * sabe dela e permite buscar o XML na hora ("Baixar XML agora"), dando a
+ * Ciência antes se ainda não foi dada.
+ */
+function ResumoSefazCard({ id, chave, r, onAtualizado }: { id: string; chave: string | null; r: ResumoSefaz; onAtualizado: () => void }) {
+  const [busy, setBusy] = useState<"xml" | "ciencia" | null>(null);
+  const [retorno, setRetorno] = useState<{ status: string; mensagem: string } | null>(null);
+  const [copiado, setCopiado] = useState(false);
+  async function baixar() {
+    setBusy("xml"); setRetorno(null);
+    const res = await fetch(`/api/fiscal/entrada/${id}/baixar-xml`, { method: "POST" });
+    const j = await res.json().catch(() => ({}));
+    setBusy(null);
+    if (!res.ok) { setRetorno({ status: "ERRO", mensagem: j.error ?? "Falha ao buscar o XML." }); return; }
+    setRetorno(j.data);
+    if (j.data?.status === "BAIXADO" || j.data?.status === "JA_TINHA") onAtualizado();
+  }
+  async function darCiencia() {
+    setBusy("ciencia"); setRetorno(null);
+    const res = await fetch(`/api/fiscal/entrada/${id}/manifestar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evento: "CIENCIA" }) });
+    const j = await res.json().catch(() => ({}));
+    setBusy(null);
+    if (!res.ok) { setRetorno({ status: "ERRO", mensagem: j.error ?? "A SEFAZ não registrou a Ciência." }); return; }
+    setRetorno({ status: "CIENCIA_OK", mensagem: "Ciência registrada. O XML completo costuma ser liberado pela SEFAZ em até algumas horas — o sistema busca sozinho a cada hora, ou tente “Baixar XML agora” mais tarde." });
+    onAtualizado();
+  }
+  const linhas: [string, React.ReactNode][] = [
+    ["Emitente", <span key="e">{r.emitenteNome}{r.fornecedor
+      ? <span className="text-success text-xs"> · fornecedor cadastrado (<Link className="underline" href={`/suprimentos/fornecedores/${r.fornecedor.id}`}>{r.fornecedor.nome}</Link>)</span>
+      : <span className="text-warning text-xs"> · não cadastrado como fornecedor</span>}</span>],
+    ["CNPJ / UF", `${cnpjFmt(r.emitenteCnpj)}${r.emitenteUf ? ` · ${r.emitenteUf}` : ""}`],
+    ["Número / série", `${r.numero ?? "—"} / ${r.serie ?? "—"}`],
+    ["Emissão", dataHora(r.dataEmissao)],
+    ["Valor total", fmtBRL(r.valorTotal)],
+    ["Situação na SEFAZ", r.situacaoSefaz === "CANCELADA" ? "Cancelada pelo emitente" : r.situacaoSefaz ? r.situacaoSefaz.toLowerCase() : "autorizada"],
+    ["Manifestação", `${MANIF_RESUMO[r.manifestacao] ?? r.manifestacao}${r.manifestadoEm ? ` — em ${dataHora(r.manifestadoEm)}` : ""}`],
+    ["Chegou no ERP", `${dataHora(r.chegouEm)}${r.origem === "IMPORT_XML" ? " (importada)" : " (Distribuição DF-e)"}`],
+    ["NSU / versão", r.nsu ?? "—"],
+    ["Compra", r.pedido
+      ? <Link key="c" href={`/compras/compra/${encodeURIComponent(r.pedido.numeroCompra ?? r.pedido.numero)}`} className="text-info hover:underline">{r.pedido.numeroCompra ?? r.pedido.numero}{r.entradas.length ? ` · ${r.entradas.map((e) => e.numero).join(", ")}` : ""}</Link>
+      : r.statusVinculo === "IGNORADA" ? "Ignorada" : "Sem vínculo"],
+    ...(r.xmlTentativaEm ? [["Última busca do XML", dataHora(r.xmlTentativaEm)] as [string, React.ReactNode]] : []),
+  ];
+  const semCiencia = r.manifestacao === "PENDENTE" || retorno?.status === "SEM_CIENCIA";
+  return (
+    <div className="max-w-3xl space-y-3">
+      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[10px] font-semibold uppercase rounded px-1.5 py-0.5 bg-warning/15 text-warning">Só o resumo da SEFAZ</span>
+          <span className="text-sm text-muted-foreground">NF-e {r.numero ?? "—"} · {r.emitenteNome}</span>
+        </div>
+        <dl className="grid grid-cols-1 sm:grid-cols-[11rem_1fr] gap-x-4 gap-y-1.5 text-sm">
+          {linhas.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="text-foreground min-w-0">{v}</dd></div>)}
+          <dt className="text-muted-foreground">Chave de acesso</dt>
+          <dd className="flex items-center gap-1.5 min-w-0">
+            <span className="font-mono text-xs break-all">{chaveFmt(chave)}</span>
+            {chave && <button type="button" title="Copiar chave" className="shrink-0 p-1 rounded hover:bg-muted text-muted-foreground" onClick={() => { navigator.clipboard?.writeText(chave); setCopiado(true); setTimeout(() => setCopiado(false), 1500); }}>
+              {copiado ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>}
+          </dd>
+        </dl>
+      </div>
+      <p className="text-sm text-muted-foreground">A SEFAZ só libera o XML completo (itens, impostos, DANFE) depois da Ciência da Operação; ele é baixado automaticamente na próxima consulta (de hora em hora).</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {semCiencia && r.situacaoSefaz !== "CANCELADA" && (
+          <Button size="sm" variant="outline" onClick={darCiencia} disabled={!!busy}>
+            {busy === "ciencia" ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : null} Dar Ciência da operação
+          </Button>
+        )}
+        <Button size="sm" onClick={baixar} disabled={!!busy}>
+          {busy === "xml" ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-1" />} Baixar XML agora
+        </Button>
+      </div>
+      {retorno && (
+        <p className={cn("text-sm rounded-lg px-3 py-2", retorno.status === "BAIXADO" || retorno.status === "JA_TINHA" || retorno.status === "CIENCIA_OK" ? "bg-success/10 text-success" : retorno.status === "ERRO" ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning")}>
+          {retorno.mensagem}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Comentarios({ chave }: { chave: string }) {
   const [lista, setLista] = useState<Comentario[]>([]);
   const [texto, setTexto] = useState("");
@@ -308,8 +401,9 @@ export default function DocumentoViewer({ tipo, ids, indice, onIndice, onFechar,
             {!doc && !erro && <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>}
             {erro && <p className="text-sm text-danger">{erro}</p>}
             {doc?.aviso && <p className="text-sm text-muted-foreground rounded-lg bg-muted/60 px-3 py-2 mb-3">{doc.aviso}</p>}
+            {doc && doc.resumo && aba !== "eventos" && <ResumoSefazCard id={doc.id} chave={doc.chave} r={doc.resumo} onAtualizado={() => { carregar(); onAlterado(); }} />}
             {doc && aba === "danfe" && (doc.nfe ? (doc.bruto ? <DanfeBruta b={doc.bruto} chave={doc.chave} novosImpostos={novosImpostos} /> : <DanfeView n={doc.nfe} chave={doc.chave} />) : doc.cte ? <DacteView c={doc.cte} /> : null)}
-            {doc && aba === "completa" && (doc.bruto ? <NotaCompletaBruta key={doc.id} b={doc.bruto} chave={doc.chave} /> : <NotaCompleta doc={doc} />)}
+            {doc && aba === "completa" && !doc.resumo && (doc.bruto ? <NotaCompletaBruta key={doc.id} b={doc.bruto} chave={doc.chave} /> : <NotaCompleta doc={doc} />)}
             {doc && aba === "eventos" && (
               <ol className="relative border-l border-border ml-2 space-y-4">
                 {doc.eventos.map((e, i) => (

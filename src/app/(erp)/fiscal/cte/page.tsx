@@ -5,13 +5,13 @@
 // pela Focus (a cada hora, com a consulta das notas) ou do XML importado.
 // Mostra a rota, o papel da empresa e as NF-e transportadas (com link para as
 // que já estão no arquivo). Mesmo padrão das telas de notas.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { Input } from "@/components/ui/input";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, BarraSelecao, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, dataBr, fmtBRL, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, dataBr, fmtBRL, useSelecao } from "@/components/fiscal/arquivo";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { Download, Eye, Loader2, Truck } from "lucide-react";
@@ -40,14 +40,16 @@ export default function CtePage() {
   const [erro, setErro] = useState("");
   const { sel, setSel, alternar } = useSelecao(`${de}|${ate}|${busca}|${campo}|${papel}|${etiqueta}`);
 
-  const carregar = useCallback(async () => {
+  // Lista com cache (mostra a última resposta na hora e revalida em 2º plano).
+  const { buscar, atualizando, temCache } = useListaCache<{ data: Cte[]; periodo?: { quantidade: number; valor: number } | null }>();
+  const urlLista = useMemo(() => {
     const qs = new URLSearchParams({ ...(busca.trim() ? { q: busca.trim(), campo } : {}), ...(de ? { de } : {}), ...(ate ? { ate } : {}), ...(papel ? { papel } : {}), ...(etiqueta ? { etiqueta } : {}) });
-    const r = await fetch(`/api/fiscal/cte?${qs}`);
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { setErro(j.error ?? "Falha ao carregar."); setCtes([]); return; }
-    setCtes(j.data); setPeriodo(j.periodo ?? null);
+    return `/api/fiscal/cte?${qs}`;
   }, [busca, campo, de, ate, papel, etiqueta]);
-  useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [carregar]);
+  const carregar = useCallback(() => buscar(urlLista,
+    (j) => { setErro(""); setCtes(j.data); setPeriodo(j.periodo ?? null); },
+    (e) => { setErro(e); setCtes((c) => c ?? []); }), [buscar, urlLista]);
+  useEffect(() => { const t = setTimeout(carregar, temCache(urlLista) ? 0 : 250); return () => clearTimeout(t); }, [carregar, temCache, urlLista]);
 
   const lista = ctes ?? [];
   return (
@@ -70,7 +72,7 @@ export default function CtePage() {
         </div>
         <BarraSelecao tipo="cte" linhas={lista} selecionados={sel} onSelecionar={setSel} onAtualizar={carregar} nomeArquivo="cte"
           xmlDe={(c) => c.temXml ? { nome: `CTe${c.chave}.xml`, href: `/api/fiscal/entrada/${c.id}/xml` } : null}
-          direita={<TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="CT-e" />}
+          direita={<span className="ml-auto flex items-center gap-2"><Atualizando ativo={atualizando && ctes !== null} /><TotalCompacto quantidade={periodo?.quantidade ?? null} valor={periodo?.valor ?? null} rotulo="CT-e" /></span>}
           colunasRelatorio={[
             { titulo: "Emissão", valor: (c) => dataBr(c.dataEmissao) }, { titulo: "Número", valor: (c) => c.numero }, { titulo: "Transportadora", valor: (c) => c.emitenteNome },
             { titulo: "CNPJ", valor: (c) => cnpjFmt(c.emitenteCnpj) }, { titulo: "Papel da empresa", valor: (c) => c.papel }, { titulo: "Tomador", valor: (c) => c.tomador },

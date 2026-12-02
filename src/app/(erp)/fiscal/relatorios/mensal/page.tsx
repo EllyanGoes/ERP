@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import PageHeader from "@/components/shared/PageHeader";
+import { Atualizando, useListaCache } from "@/components/fiscal/arquivo";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { usePersistedState } from "@/lib/use-persisted-state";
@@ -34,12 +35,13 @@ export default function ResumoFiscalMensalPage() {
   const [drill, setDrill] = useState<{ bloco: Bloco; chave: string | null; nome: string; mes: number } | null>(null);
   const [notas, setNotas] = useState<NotaDrill[] | null>(null);
 
-  const carregar = useCallback(async () => {
-    setRel(null); setErro("");
-    const r = await fetch(`/api/fiscal/relatorios/mensal?ano=${ano}`);
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) setErro(j.error ?? "Falha ao carregar."); else setRel(j.data);
-  }, [ano]);
+  // Cache (mostra o último resultado do ano na hora e revalida em 2º plano).
+  const { buscar, atualizando, temCache } = useListaCache<{ data: Rel }>();
+  const carregar = useCallback(() => {
+    setErro("");
+    if (!temCache(`/api/fiscal/relatorios/mensal?ano=${ano}`)) setRel(null); // outro ano sem cache: não mostra o anterior
+    return buscar(`/api/fiscal/relatorios/mensal?ano=${ano}`, (j) => setRel(j.data), (e) => setErro(e));
+  }, [ano, buscar, temCache]);
   useEffect(() => { carregar(); }, [carregar]);
 
   useEffect(() => {
@@ -102,6 +104,7 @@ export default function ResumoFiscalMensalPage() {
     <div>
       <PageHeader title="Resumo fiscal mensal"
         actions={<div className="flex items-center gap-2">
+          <Atualizando ativo={atualizando && !!rel} />
           <div className="inline-flex gap-1 rounded-lg border border-border bg-card p-1">
             {([["valor", "Valor"], ["qtd", "Quantidade"]] as const).map(([v, r]) => (
               <button key={v} onClick={() => setModo(v)} className={cn("px-3 py-1 rounded-md text-xs font-medium", modo === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>{r}</button>

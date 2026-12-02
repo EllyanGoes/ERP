@@ -4,6 +4,7 @@ import { requireModulo } from "@/lib/permissions";
 import { prismaSemEscopo as db, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { streamBlob } from "@/lib/blob";
 import { parseNfeXml } from "@/lib/nfe-xml";
+import { desvincularNotaRadar, vincularNotaRadar } from "@/lib/fiscal/nf-compra";
 
 // GET — detalhe da nota recebida lido do XML guardado (itens, totais, duplicatas, pagamento).
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -32,14 +33,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!nota) return NextResponse.json({ error: "Nota não encontrada." }, { status: 404 });
   const b = await req.json().catch(() => ({}));
   if (b.pedidoCompraId !== undefined) {
+    // Mesma lib da página da compra ("Vincular NF"): nota VINCULADA, NF gravada
+    // no pedido e, no DE, só o que estiver vazio (número/série/chave/emissão).
     if (b.pedidoCompraId) {
       const pc = await db.pedidoCompra.findFirst({ where: { id: b.pedidoCompraId, empresaId }, select: { id: true } });
       if (!pc) return NextResponse.json({ error: "Pedido não encontrado." }, { status: 404 });
-      await db.documentoFiscalRecebido.update({ where: { id }, data: { pedidoCompraId: pc.id, statusVinculo: "VINCULADA", atualizadoPor: auth.session.nome } });
-      // Chave da NF no documento de entrada do pedido (se ainda não tiver).
-      await db.conferenciaCompra.updateMany({ where: { pedidoId: pc.id, chaveNFe: null }, data: { chaveNFe: nota.chave } });
+      await vincularNotaRadar({ empresaId, notaId: nota.id, pedidoId: pc.id, usuario: auth.session.nome, sobrescreverDE: false });
     } else {
-      await db.documentoFiscalRecebido.update({ where: { id }, data: { pedidoCompraId: null, statusVinculo: "NOVA", atualizadoPor: auth.session.nome } });
+      await desvincularNotaRadar({ empresaId, notaId: nota.id, usuario: auth.session.nome });
     }
   } else if (b.statusVinculo === "IGNORADA" || b.statusVinculo === "NOVA") {
     await db.documentoFiscalRecebido.update({ where: { id }, data: { statusVinculo: b.statusVinculo, atualizadoPor: auth.session.nome } });

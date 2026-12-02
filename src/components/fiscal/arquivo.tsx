@@ -4,7 +4,8 @@
 // CT-e) — padrões inspirados no Qive: faixa de período com o total, busca no
 // conteúdo da nota, seleção em lote (etiquetas, relatório, .zip dos XMLs) e
 // ações que aparecem ao passar o mouse na linha.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSession } from "@/lib/session-context";
 import * as XLSX from "xlsx";
 import { zipSync, strToU8 } from "fflate";
 import DatePicker from "@/components/shared/DatePicker";
@@ -116,11 +117,19 @@ export function BarraSelecao<T extends { id: string; chave?: string | null }>({ 
   const [zipando, setZipando] = useState<{ n: number; total: number } | null>(null);
   const alvo = selecionados.size ? linhas.filter((l) => selecionados.has(l.id)) : linhas;
   const todos = linhas.length > 0 && selecionados.size === linhas.length;
+  // Planilha (.xlsx) do que está na tela: as selecionadas ou toda a lista
+  // filtrada (busca, vínculo, manifestação, etiqueta, período já vêm aplicados).
   function exportar() {
-    const ws = XLSX.utils.json_to_sheet(alvo.map((r) => Object.fromEntries(colunasRelatorio.map((c) => [c.titulo, c.valor(r) ?? ""]))));
+    const linhasPlan = alvo.map((r) => Object.fromEntries(colunasRelatorio.map((c) => [c.titulo, c.valor(r) ?? ""])));
+    const ws = XLSX.utils.json_to_sheet(linhasPlan, { header: colunasRelatorio.map((c) => c.titulo) });
+    // Largura das colunas pelo maior conteúdo (limitada), para abrir legível.
+    ws["!cols"] = colunasRelatorio.map((c) => ({ wch: Math.min(60, Math.max(c.titulo.length, ...linhasPlan.map((l) => String(l[c.titulo] ?? "").length)) + 2) }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Notas");
-    XLSX.writeFile(wb, `${nomeArquivo}.xlsx`);
+    const hoje = new Date();
+    const carimbo = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+    XLSX.writeFile(wb, `${nomeArquivo}-${carimbo}${selecionados.size ? `-${selecionados.size}-selecionadas` : ""}.xlsx`);
   }
+  const rotuloExportar = selecionados.size ? `Exportar ${selecionados.size} selecionada${selecionados.size > 1 ? "s" : ""} (Excel)` : `Exportar planilha (Excel) — ${linhas.length} da lista`;
   async function zip() {
     const itens = alvo.map(xmlDe).filter((x): x is { nome: string; href: string } => !!x);
     setZipando({ n: 0, total: itens.length });
@@ -140,7 +149,7 @@ export function BarraSelecao<T extends { id: string; chave?: string | null }>({ 
           <FileSpreadsheet className="w-4 h-4" /> <ChevronDown className="w-3 h-3" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuItem onClick={exportar}>Planilha {selecionados.size ? `das ${selecionados.size} selecionadas` : `das ${linhas.length} da lista`}</DropdownMenuItem>
+          <DropdownMenuItem onClick={exportar} disabled={!alvo.length}><FileSpreadsheet className="w-3.5 h-3.5 mr-2" /> {rotuloExportar}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <DropdownMenu>
@@ -149,6 +158,7 @@ export function BarraSelecao<T extends { id: string; chave?: string | null }>({ 
           {zipando ? <span className="text-xs">{zipando.n}/{zipando.total}</span> : null} <ChevronDown className="w-3 h-3" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
+          <DropdownMenuItem onClick={exportar} disabled={!alvo.length}><FileSpreadsheet className="w-3.5 h-3.5 mr-2" /> {rotuloExportar}</DropdownMenuItem>
           <DropdownMenuItem onClick={zip}>XMLs em .zip ({alvo.length})</DropdownMenuItem>
           <DropdownMenuItem onClick={() => navigator.clipboard?.writeText(alvo.map((r) => r.chave).filter(Boolean).join("\n"))}><Copy className="w-3.5 h-3.5 mr-2" /> Copiar chaves de acesso</DropdownMenuItem>
         </DropdownMenuContent>
@@ -157,6 +167,52 @@ export function BarraSelecao<T extends { id: string; chave?: string | null }>({ 
       {direita}
     </div>
   );
+}
+
+// ── Cache das listas (stale-while-revalidate, em memória) ────────────────────
+// As listas do arquivo fiscal (875+ notas) passam de 1–2 MB em JSON — grandes
+// para o sessionStorage. Ficam em memória no nível do módulo: sobrevivem à
+// navegação entre telas (sem recarregar a página) e somem no reload/troca de
+// empresa. Chave = empresa ativa + URL (filtros incluídos).
+const cacheListas = new Map<string, unknown>();
+
+/**
+ * Ao entrar na tela mostra NA HORA a última resposta da mesma consulta e
+ * revalida em segundo plano (`atualizando`); a resposta nova substitui. Uma
+ * resposta atrasada de filtros antigos é descartada.
+ */
+export function useListaCache<T>() {
+  const { user } = useSession();
+  const empresa = user?.activeEmpresaId ?? "";
+  const ultima = useRef("");
+  const [atualizando, setAtualizando] = useState(false);
+  const temCache = useCallback((url: string) => cacheListas.has(`${empresa}|${url}`), [empresa]);
+  const buscar = useCallback(async (url: string, aplicar: (j: T) => void, onErro: (msg: string) => void) => {
+    const chave = `${empresa}|${url}`;
+    ultima.current = chave;
+    const emCache = cacheListas.get(chave) as T | undefined;
+    if (emCache !== undefined) aplicar(emCache);
+    setAtualizando(true);
+    try {
+      const r = await fetch(url);
+      const j = await r.json().catch(() => ({}));
+      if (ultima.current !== chave) return;
+      if (!r.ok) { onErro((j as { error?: string }).error ?? "Falha ao carregar."); return; }
+      cacheListas.set(chave, j);
+      aplicar(j as T);
+    } catch {
+      if (ultima.current === chave) onErro("Erro de conexão.");
+    } finally {
+      if (ultima.current === chave) setAtualizando(false);
+    }
+  }, [empresa]);
+  return { buscar, atualizando, temCache };
+}
+
+/** "atualizando…" discreto enquanto a lista revalida em segundo plano. */
+export function Atualizando({ ativo }: { ativo: boolean }) {
+  if (!ativo) return null;
+  return <span className="flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap"><Loader2 className="w-3 h-3 animate-spin" /> atualizando…</span>;
 }
 
 /** Seleção por linha (checkbox) + persistência simples ao trocar filtros. */

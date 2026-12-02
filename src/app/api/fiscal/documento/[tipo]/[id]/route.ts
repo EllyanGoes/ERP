@@ -5,6 +5,7 @@ import { prismaSemEscopo as db, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { streamBlob } from "@/lib/blob";
 import { parseNfeXml, xmlFiscalBruto } from "@/lib/nfe-xml";
 import { parseCteXml } from "@/lib/cte-xml";
+import { dadosDaChave } from "@/lib/fiscal/entrada";
 
 async function lerXml(url: string | null) {
   if (!url) return null;
@@ -44,13 +45,34 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tip
     if (xml && d.tipoDocumento === "CTE") cte = parseCteXml(xml);
     else if (xml) nfe = parseNfeXml(xml);
   } catch (e) { aviso = e instanceof Error ? e.message : "XML ilegível."; }
-  if (!xml) aviso = "Só o resumo da SEFAZ por enquanto — o XML completo chega depois da Ciência (consulta seguinte).";
+  // Sem XML: o visualizador mostra o cartão do resumo (dados abaixo) no lugar da DANFE.
+  if (!xml && d.tipoDocumento === "CTE") aviso = "XML do CT-e ainda não disponível.";
   const MANIF: Record<string, string> = { CIENCIA: "Ciência da operação", CONFIRMADA: "Confirmação da operação", DESCONHECIMENTO: "Desconhecimento da operação", NAO_REALIZADA: "Operação não realizada" };
   const eventos = [
     ...(d.dataEmissao ? [{ data: d.dataEmissao, titulo: "Emissão pelo emitente", detalhe: d.emitenteNome }] : []),
     { data: d.createdAt, titulo: d.origem === "IMPORT_XML" ? "Importada do XML" : "Recebida da SEFAZ", detalhe: [d.encontradoFocusEm && "Focus NFe", d.encontradoNuvemEm && "Nuvem Fiscal"].filter(Boolean).join(" · ") },
-    ...(d.manifestacao !== "PENDENTE" ? [{ data: d.updatedAt, titulo: "Manifestação", detalhe: MANIF[d.manifestacao] ?? d.manifestacao }] : []),
+    ...(d.manifestacao !== "PENDENTE" ? [{ data: d.manifestadoEm ?? d.updatedAt, titulo: "Manifestação", detalhe: MANIF[d.manifestacao] ?? d.manifestacao }] : []),
     ...(d.situacaoSefaz === "CANCELADA" ? [{ data: d.updatedAt, titulo: "Cancelada pelo emitente", detalhe: "" }] : []),
   ];
-  return NextResponse.json({ data: { tipo, id: d.id, chave: d.chave, status: d.situacaoSefaz, manifestacao: d.manifestacao, etiquetas: d.etiquetas, origem: d.origem, nfe, cte, bruto: xml ? xmlFiscalBruto(xml) : null, dadosCte: d.dadosCte, eventos, aviso, temXml: !!d.xmlUrl, xmlHref: `/api/fiscal/entrada/${d.id}/xml` } });
+  // Resumo da SEFAZ (tudo o que se sabe da nota sem o XML completo).
+  let resumo = null;
+  if (!xml && d.tipoDocumento !== "CTE") {
+    const dc = dadosDaChave(d.chave);
+    const [forn, pc, des] = await Promise.all([
+      d.fornecedorId ? db.fornecedor.findUnique({ where: { id: d.fornecedorId }, select: { id: true, razaoSocial: true, nomeFantasia: true } }) : null,
+      d.pedidoCompraId ? db.pedidoCompra.findUnique({ where: { id: d.pedidoCompraId }, select: { id: true, numero: true, numeroCompra: true } }) : null,
+      db.conferenciaCompra.findMany({ where: { empresaId, chaveNFe: d.chave }, select: { id: true, numero: true } }),
+    ]);
+    resumo = {
+      emitenteNome: d.emitenteNome, emitenteCnpj: d.emitenteCnpj, emitenteUf: d.emitenteUf,
+      fornecedor: forn ? { id: forn.id, nome: forn.nomeFantasia || forn.razaoSocial } : null,
+      numero: dc?.numero ?? null, serie: dc?.serie ?? null, dataEmissao: d.dataEmissao, valorTotal: d.valorTotal != null ? Number(d.valorTotal) : null,
+      situacaoSefaz: d.situacaoSefaz, manifestacao: d.manifestacao, manifestadoEm: d.manifestadoEm,
+      chegouEm: d.encontradoFocusEm ?? d.encontradoNuvemEm ?? d.createdAt, nsu: d.nsu, origem: d.origem,
+      xmlTentativaEm: d.xmlTentativaEm, statusVinculo: d.statusVinculo,
+      pedido: pc ? { id: pc.id, numero: pc.numero, numeroCompra: pc.numeroCompra } : null,
+      entradas: des,
+    };
+  }
+  return NextResponse.json({ data: { tipo, id: d.id, chave: d.chave, status: d.situacaoSefaz, manifestacao: d.manifestacao, resumo, etiquetas: d.etiquetas, origem: d.origem, nfe, cte, bruto: xml ? xmlFiscalBruto(xml) : null, dadosCte: d.dadosCte, eventos, aviso, temXml: !!d.xmlUrl, xmlHref: `/api/fiscal/entrada/${d.id}/xml` } });
 }
