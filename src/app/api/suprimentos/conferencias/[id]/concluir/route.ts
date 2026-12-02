@@ -47,6 +47,8 @@ function parcelasDaGrade(parcelasCustom: unknown, restante: number): Parcela[] |
 // Info para a BAIXA pós-commit do título da entrada já paga (sinal da fatura).
 type EntradaPagaInfo = { cpId: string; valor: number; dataPagamento: Date; formaNome: string | null; contaBancariaId: string | null };
 
+export const maxDuration = 120;
+
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireModulo("compras");
   if (!auth.ok) return auth.response;
@@ -617,7 +619,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   let result: Awaited<ReturnType<typeof executar>>;
   try {
-    result = await prisma.$transaction(executar);
+    // Notas grandes (muitos itens + entrada paga + grade de duplicatas) passam
+    // dos 5 s padrão do Prisma — a transação expirava e a conclusão dava 500.
+    result = await prisma.$transaction(executar, { maxWait: 10_000, timeout: 60_000 });
   } catch (e) {
     // Trava de categoria mapeia para 422; reconclusão dupla para 409.
     if (e instanceof CategoriaLocalInvalidaError) return respostaCategoriaInvalida(e);
