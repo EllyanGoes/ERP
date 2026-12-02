@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { ajustesLoteSchema, resolverAjusteLote } from "@/lib/baixa-lote-ajuste";
 import { prisma, prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { requireModulo } from "@/lib/permissions";
 import { recontabilizarTituloPagar } from "@/lib/contabilidade";
@@ -14,6 +15,7 @@ const schema = z.object({
   ids: z.array(z.string().min(1)).min(1, "Selecione ao menos um título").max(200, "No máximo 200 títulos por lote"),
   dataPagamento: z.string().min(1, "Data é obrigatória"),
   forma: z.string().min(1, "Forma de pagamento é obrigatória"),
+  ajustes: ajustesLoteSchema,
   contaBancariaId: z.string().min(1, "Conta de pagamento é obrigatória"),
 });
 
@@ -21,7 +23,9 @@ const schema = z.object({
 // integral, numa forma/conta só. Cada título passa pelo mesmo núcleo da baixa
 // individual (baixarTitulo), numa transação PRÓPRIA (um título com problema não
 // derruba os outros): guard otimista, teto anti-overpay, trava de roteamento e
-// recomputo do pedido de compra. Sem encargos, e a classificação já gravada no
+// recomputo do pedido de compra. Valor diferente do saldo só com tratamento
+// escolhido pelo usuário (ajustes: desconto/parcial/juros/multa — lib/baixa-lote-ajuste);
+// a classificação já gravada no
 // título (rateio por natureza + centro de custo) é PRESERVADA — naturezas e
 // centroCustoId vão undefined (= não mexer). Títulos não pagáveis em lote são
 // pulados com o motivo (a tela mostra o mesmo aviso antes de enviar).
@@ -36,6 +40,11 @@ export async function POST(req: NextRequest) {
   const { dataPagamento, forma, contaBancariaId } = parsed.data;
   const ids = Array.from(new Set(parsed.data.ids));
   const empresaAtiva = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
+  // Valor diferente do saldo por título (+ tratamento escolhido pelo usuário).
+  const ajustePorId = new Map((parsed.data.ajustes ?? []).map((a) => [a.id, a]));
+  const natDesconto = ajustePorId.size
+    ? await prismaSemEscopo.naturezaFinanceira.findFirst({ where: { empresaId: empresaAtiva, sistemaChave: "descontos-recebidos", ativo: true }, select: { id: true } })
+    : null;
 
   // ── Validações do lote (uma vez) ─────────────────────────────────────────────
   const formaInfo = await prismaSemEscopo.formaPagamento.findFirst({ where: { nome: forma }, select: { tipo: true } });
@@ -92,12 +101,17 @@ export async function POST(req: NextRequest) {
     if (motivo) { ignorados.push({ id, numero: t.numero, motivo }); continue; }
 
     // Transação própria por título; o baixarTitulo valida tudo antes de escrever.
+    const aj = resolverAjusteLote(saldo, ajustePorId.get(id), !!natDesconto);
+    if ("erro" in aj) { ignorados.push({ id, numero: t.numero, motivo: aj.erro }); continue; }
     const r = await prisma.$transaction((tx) =>
       baixarTitulo(tx, {
         tipo: "PAGAR",
         tituloId: id,
-        linhas: [{ forma, contaBancariaId: conta.id, valor: saldo }],
+        linhas: [{ forma, contaBancariaId: conta.id, valor: aj.valorLinha }],
         dataPagamento,
+        valorJuros: aj.valorJuros,
+        valorMulta: aj.valorMulta,
+        ...(aj.valorDesconto > 0 ? { valorTaxa: aj.valorDesconto, taxaNaturezaId: natDesconto!.id } : {}),
         // naturezas/centroCustoId undefined = mantém a classificação do título.
       }),
     ).catch((e) => ({ erro: { msg: e instanceof Error ? e.message : "Erro ao pagar", status: 500 }, conta: null }));

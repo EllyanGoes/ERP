@@ -2,8 +2,10 @@
 
 // Baixa EM LOTE de títulos (pagamento no Contas a Pagar, recebimento no Contas a
 // Receber — prop `tipo`): uma data, uma forma/conta, cada título quitado pelo
-// saldo integral (POST /api/contas-{pagar|receber}/baixa-lote). Sem encargos e
-// sem mexer na classificação já gravada. Os títulos que o servidor vai pular
+// saldo (POST /api/contas-{pagar|receber}/baixa-lote), sem mexer na
+// classificação já gravada. O valor de cada título é editável: se ficar diferente
+// do saldo, a linha PERGUNTA o tratamento (a menor: desconto/parcial; a maior:
+// juros/multa) e o lote só sai com todas as diferenças respondidas. Os títulos que o servidor vai pular
 // aparecem ANTES, com o motivo (mesma regra, calculada na tela). No receber,
 // cartão fica de fora (exige maquineta — recebimento individual).
 import { useState } from "react";
@@ -12,9 +14,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import DatePicker from "@/components/shared/DatePicker";
-import type { FormaOpt, ContaOpt } from "@/components/pedidos-venda/PagamentosInput";
+import { parseValorBR, type FormaOpt, type ContaOpt } from "@/components/pedidos-venda/PagamentosInput";
 import { FormaContaPicker, formaContaInicial, erroContaInvalida, useUltimaContaPagar, type TipoBaixa } from "@/components/financeiro/PagamentoTituloForm";
-import { formatBRL } from "@/lib/utils";
+import { cn, formatBRL } from "@/lib/utils";
+
+type Tratamento = "desconto" | "parcial" | "juros" | "multa";
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const fmtBR = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export type TituloLote = {
   id: string;
@@ -56,7 +62,17 @@ export default function PagamentoLoteDialog({
 
   const pagaveis = titulos.filter((t) => !t.motivo);
   const ignorar = titulos.filter((t) => t.motivo);
-  const total = pagaveis.reduce((s, t) => s + t.saldo, 0);
+  // Valor editado por título (texto BR) e o tratamento escolhido para a diferença.
+  const [valores, setValores] = useState<Record<string, string>>({});
+  const [tratamentos, setTratamentos] = useState<Record<string, Tratamento | undefined>>({});
+  const valorDe = (t: TituloLote) => (valores[t.id] == null ? t.saldo : r2(parseValorBR(valores[t.id])));
+  const difDe = (t: TituloLote) => r2(valorDe(t) - t.saldo);
+  const pendentes = pagaveis.filter((t) => {
+    const d = difDe(t); const tr = tratamentos[t.id];
+    if (Math.abs(d) <= 0.005) return false;
+    return d < 0 ? tr !== "desconto" && tr !== "parcial" : tr !== "juros" && tr !== "multa";
+  });
+  const total = pagaveis.reduce((s, t) => s + valorDe(t), 0);
 
   async function pagar() {
     setErro(null);
@@ -65,11 +81,16 @@ export default function PagamentoLoteDialog({
     if (!conta) { setErro(`Escolha a conta de ${verbo}.`); return; }
     const ruim = erroContaInvalida(forma, conta, formas, contas, tipo);
     if (ruim) { setErro(ruim); return; }
+    if (pagaveis.some((t) => valorDe(t) <= 0)) { setErro("Informe um valor maior que zero em todos os títulos (ou tire o título do lote)."); return; }
+    if (pendentes.length) { setErro(`Escolha o tratamento da diferença em ${pendentes.map((t) => t.numero).join(", ")}.`); return; }
+    const ajustes = pagaveis
+      .filter((t) => Math.abs(difDe(t)) > 0.005)
+      .map((t) => ({ id: t.id, valor: valorDe(t), tratamento: tratamentos[t.id] }));
     setSaving(true);
     const res = await fetch(`/api/contas-${tipo}/baixa-lote`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: pagaveis.map((t) => t.id), dataPagamento: dataPag, forma, contaBancariaId: conta }),
+      body: JSON.stringify({ ids: pagaveis.map((t) => t.id), dataPagamento: dataPag, forma, contaBancariaId: conta, ajustes }),
     }).catch(() => null);
     setSaving(false);
     if (!res || !res.ok) {
@@ -132,13 +153,49 @@ export default function PagamentoLoteDialog({
             </div>
 
             <div className="max-h-64 overflow-y-auto rounded-lg border border-border divide-y divide-border">
-              {pagaveis.map((t) => (
-                <div key={t.id} className="flex items-center gap-3 px-3 py-1.5 text-sm">
-                  <span className="font-mono text-xs w-20 shrink-0">{t.numero}</span>
-                  <span className="flex-1 truncate">{t.fornecedor ?? "—"}</span>
-                  <span className="tabular-nums font-medium">{formatBRL(t.saldo)}</span>
-                </div>
-              ))}
+              {pagaveis.map((t) => {
+                const d = difDe(t);
+                const tr = tratamentos[t.id];
+                const menor = d < -0.005, maior = d > 0.005;
+                const opcoes: [Tratamento, string][] = menor
+                  ? [["desconto", "Desconto"], ["parcial", "Parcial"]]
+                  : [["juros", "Juros"], ["multa", "Multa"]];
+                const escolhida = !!tr && opcoes.some(([v]) => v === tr);
+                return (
+                  <div key={t.id} className="px-3 py-1.5 text-sm">
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-xs w-20 shrink-0">{t.numero}</span>
+                      <span className="flex-1 truncate">{t.fornecedor ?? "—"}</span>
+                      {(menor || maior) && <span className="text-xs text-muted-foreground line-through tabular-nums" title="Saldo do título">{formatBRL(t.saldo)}</span>}
+                      <input
+                        value={valores[t.id] ?? fmtBR(t.saldo)}
+                        onChange={(e) => setValores((v) => ({ ...v, [t.id]: e.target.value }))}
+                        onBlur={(e) => setValores((v) => ({ ...v, [t.id]: e.target.value.trim() === "" ? fmtBR(t.saldo) : fmtBR(parseValorBR(e.target.value)) }))}
+                        inputMode="decimal"
+                        title="Valor a baixar (edite se foi pago/recebido valor diferente do saldo)"
+                        className={cn("h-7 w-28 rounded-md border bg-card px-2 text-right tabular-nums font-medium focus:outline-none focus:ring-2 focus:ring-info/40", (menor || maior) && !escolhida ? "border-warning" : "border-border")}
+                      />
+                    </div>
+                    {(menor || maior) && (
+                      <div className={cn("mt-1 ml-[5.75rem] flex flex-wrap items-center gap-2 text-xs", maior ? "text-warning" : "text-info")}>
+                        <span>{formatBRL(Math.abs(d))} {maior ? "a mais" : "a menos"} — é</span>
+                        <div className="inline-flex rounded-md border border-border overflow-hidden">
+                          {opcoes.map(([v, r]) => (
+                            <button key={v} type="button" onClick={() => setTratamentos((m) => ({ ...m, [t.id]: v }))}
+                              className={cn("px-2 py-0.5", tr === v ? "bg-foreground text-background" : "bg-card text-muted-foreground hover:text-foreground")}>{r}</button>
+                          ))}
+                        </div>
+                        <span className="text-muted-foreground">
+                          {!escolhida ? "escolha para continuar"
+                            : tr === "desconto" ? `quita · desconto ${receber ? "concedido" : "obtido"}`
+                            : tr === "parcial" ? `fica parcial · saldo ${formatBRL(-d)}`
+                            : `quita · ${tr} ${receber ? "recebidos" : "pagos"}`}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
               {pagaveis.length === 0 && <p className="px-3 py-4 text-center text-sm text-muted-foreground">Nenhum título selecionado pode ser {receber ? "recebido" : "pago"} em lote.</p>}
             </div>
 
@@ -154,13 +211,13 @@ export default function PagamentoLoteDialog({
             )}
 
             <p className="text-[11px] text-muted-foreground">
-              Cada título é quitado pelo saldo, sem juros/multa/desconto, mantendo a natureza e o centro de custo já gravados.
-              Para encargos ou parcial, {receber ? "receba" : "pague"} o título individualmente.
+              Cada título é quitado pelo valor da linha, mantendo a natureza e o centro de custo já gravados. Se o valor for diferente
+              do saldo, escolha na linha: a menos é desconto ou parcial; a mais é juros ou multa.
             </p>
             {erro && <p className="text-sm text-danger">{erro}</p>}
             <DialogFooter>
               <Button variant="outline" onClick={onClose} disabled={saving}>Cancelar</Button>
-              <Button onClick={pagar} disabled={saving || pagaveis.length === 0}>
+              <Button onClick={pagar} disabled={saving || pagaveis.length === 0 || pendentes.length > 0} title={pendentes.length ? "Escolha o tratamento das diferenças" : undefined}>
                 {saving ? <><Loader2 className="w-4 h-4 animate-spin" /> {receber ? "Recebendo…" : "Pagando…"}</> : `${receber ? "Receber" : "Pagar"} ${pagaveis.length} título${pagaveis.length !== 1 ? "s" : ""} · ${formatBRL(total)}`}
               </Button>
             </DialogFooter>
