@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { usePersistedFilters } from "@/lib/use-persisted-filters";
+import { usePersistedState } from "@/lib/use-persisted-state";
 import PageHeader from "@/components/shared/PageHeader";
 import EscClose from "@/components/shared/EscClose";
 import { useSession } from "@/lib/session-context";
@@ -337,6 +338,9 @@ export default function MovimentacoesPage() {
   // Barra de filtros padrão (shared/FilterBar): funil na toolbar + linha de chips.
   const filterBar = useFilterBar("suprimentos:movimentacoes:filtros", ["periodo", "tipo"]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Agrupar a lista por dia (persistido por usuário) e dias recolhidos.
+  const [agrupar, setAgrupar] = usePersistedState<"nenhum" | "dia">("suprimentos:movimentacoes:agrupar", "nenhum");
+  const [diasFechados, setDiasFechados] = usePersistedState<string[]>("suprimentos:movimentacoes:dias-fechados", []);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Modal
@@ -634,6 +638,32 @@ export default function MovimentacoesPage() {
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
 
+  // Agrupamento por dia (data do movimento — a mesma exibida na linha).
+  const diaDe = (l: Lote) => {
+    const d = new Date(l.data ?? l.createdAt);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const valorLote = (l: Lote) => l.itens.reduce((s, i) => s + (i.valorUnitario ? toNum(i.valorUnitario) * toNum(i.quantidade) : 0), 0);
+  const gruposDia = (() => {
+    const m = new Map<string, Lote[]>();
+    for (const l of sortedFiltered) { const k = diaDe(l); if (!m.has(k)) m.set(k, []); m.get(k)!.push(l); }
+    return Array.from(m.entries()).sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([dia, ls]) => ({
+      dia, lotes: ls,
+      entradas: ls.filter((l) => l.tipo === "ENTRADA").length, saidas: ls.filter((l) => l.tipo === "SAIDA").length,
+      valorEnt: ls.filter((l) => l.tipo === "ENTRADA").reduce((s, l) => s + valorLote(l), 0),
+      valorSai: ls.filter((l) => l.tipo === "SAIDA").reduce((s, l) => s + valorLote(l), 0),
+    }));
+  })();
+  const rotuloDia = (dia: string) => {
+    const [y, mo, d] = dia.split("-").map(Number);
+    const dt = new Date(y, mo - 1, d);
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const diff = Math.round((hoje.getTime() - dt.getTime()) / 86400000);
+    const base = dt.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+    return diff === 0 ? `Hoje — ${base}` : diff === 1 ? `Ontem — ${base}` : base;
+  };
+  const toggleDia = (dia: string) => setDiasFechados((xs) => xs.includes(dia) ? xs.filter((x) => x !== dia) : [...xs, dia]);
+
   const totalEntradas = lotes.filter((l) => l.tipo === "ENTRADA").length;
   const totalSaidas   = lotes.filter((l) => l.tipo === "SAIDA").length;
   const isDefaultRange = dateRange.from === defaultRange.from && dateRange.to === defaultRange.to;
@@ -809,6 +839,12 @@ export default function MovimentacoesPage() {
 
           {/* Funil: mostra/esconde a linha de chips (filtros seguem ativos). */}
           <FilterBarToggle bar={filterBar} chips={chipsFiltro} className="ml-auto" />
+          <div className="inline-flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card text-sm" title="Agrupar a lista">
+            {([["nenhum", "Lista"], ["dia", "Por dia"]] as const).map(([v, r]) => (
+              <button key={v} type="button" onClick={() => setAgrupar(v)}
+                className={cn("h-full px-2.5 rounded-md", agrupar === v ? "bg-muted text-foreground font-medium" : "text-muted-foreground hover:text-foreground")}>{r}</button>
+            ))}
+          </div>
           <ColumnConfigurator columns={MOV_COLS} order={colOrder} onOrderChange={setColOrder} visibility={colVis} onVisibilityChange={setColVis} onShowAll={showAllCols} />
         </div>
         {/* Linha de CHIPS de filtro (padrão do sistema — shared/FilterBar). */}
@@ -827,7 +863,19 @@ export default function MovimentacoesPage() {
           </div>
         ) : (
           <div className="space-y-2">
-            {sortedFiltered.map((lote) => {
+            {(agrupar === "dia" ? gruposDia : [{ dia: "", lotes: sortedFiltered, entradas: 0, saidas: 0, valorEnt: 0, valorSai: 0 }]).map((g) => (
+            <div key={g.dia || "todos"} className="space-y-2">
+            {g.dia && (
+              <button type="button" onClick={() => toggleDia(g.dia)}
+                className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-3 pb-1 text-left border-b border-border">
+                {diasFechados.includes(g.dia) ? <ChevronRight className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+                <span className="text-sm font-semibold text-foreground capitalize">{rotuloDia(g.dia)}</span>
+                <span className="text-xs text-muted-foreground">{g.lotes.length} movimentaç{g.lotes.length === 1 ? "ão" : "ões"}</span>
+                {g.entradas > 0 && <span className="text-xs text-success">{g.entradas} entrada(s){g.valorEnt > 0 ? ` · ${g.valorEnt.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` : ""}</span>}
+                {g.saidas > 0 && <span className="text-xs text-danger">{g.saidas} saída(s){g.valorSai > 0 ? ` · ${g.valorSai.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` : ""}</span>}
+              </button>
+            )}
+            {!(g.dia && diasFechados.includes(g.dia)) && g.lotes.map((lote) => {
               const isOpen  = expanded.has(lote.id);
               const isEntra = lote.tipo === "ENTRADA";
               const totalQtd   = lote.itens.reduce((s, i) => s + toNum(i.quantidade), 0);
@@ -969,6 +1017,8 @@ export default function MovimentacoesPage() {
                 </div>
               );
             })}
+            </div>
+            ))}
 
             <p className="text-xs text-muted-foreground text-right pt-1">
               {sortedFiltered.length} movimentaç{sortedFiltered.length === 1 ? "ão" : "ões"} · mais recente primeiro
