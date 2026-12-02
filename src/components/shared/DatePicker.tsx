@@ -1,5 +1,8 @@
 "use client";
 
+// Campo de UMA data (formulários). Filtro de período (de … até) em listas e
+// relatórios usa o FiltroPeriodo — nunca dois DatePicker lado a lado na barra.
+
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Calendar, X } from "lucide-react";

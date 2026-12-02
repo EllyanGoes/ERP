@@ -9,7 +9,7 @@ import {
   Loader2, Search, FileBarChart2, ArrowLeftRight, Warehouse,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
 
@@ -185,10 +185,11 @@ export default function RelatorioMovimentacoesPage() {
             tipo e local viram chips na linha abaixo. ───────────────────────── */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <DateRangePicker
-              value={periodo}
-              onChange={setPeriodo}
-              placeholder="Período..."
+            <FiltroPeriodo
+              rotulo="Período"
+              de={periodo.from}
+              ate={periodo.to}
+              onChange={(d, a) => setPeriodo({ from: d, to: a })}
             />
             {/* Product search */}
             <div className="relative">

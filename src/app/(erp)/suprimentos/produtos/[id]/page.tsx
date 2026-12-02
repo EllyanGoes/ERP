@@ -21,7 +21,7 @@ import { Autoria } from "@/components/shared/Autoria";
 import { UnidadeQuickCreate, LocalEstoqueQuickCreate } from "@/components/shared/QuickCreateDialogs";
 import CategoriaEstoqueSelect from "@/components/shared/CategoriaEstoqueSelect";
 import EstadosWipMultiSelect from "@/components/shared/EstadosWipMultiSelect";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import DatePicker from "@/components/shared/DatePicker";
 import EscClose from "@/components/shared/EscClose";
 import MovimentacoesDiariasChart from "@/components/suprimentos/MovimentacoesDiariasChart";
@@ -1962,10 +1962,11 @@ export default function ProdutoDetailPage() {
 
             {/* Filtros: período, local de estoque e tipo */}
             <div className="flex items-center gap-3 flex-wrap">
-              <DateRangePicker
-                value={movPeriodo}
-                onChange={setMovPeriodo}
-                placeholder="Filtrar por período..."
+              <FiltroPeriodo
+                rotulo="Período"
+                de={movPeriodo.from}
+                ate={movPeriodo.to}
+                onChange={(d, a) => setMovPeriodo({ from: d, to: a })}
               />
               <select
                 value={movLocalFilter}

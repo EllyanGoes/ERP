@@ -10,7 +10,7 @@ import StatusBadge from "@/components/shared/StatusBadge";
 import StatusDimBadges from "@/components/pedidos-venda/StatusDimBadges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import DateRangePicker from "@/components/shared/DateRangePicker";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import { formatBRL, formatDate, decimalToNumber, cn } from "@/lib/utils";
 import { useColumnOrder } from "@/lib/use-column-order";
 import { useColumnVisibility } from "@/lib/use-column-visibility";
@@ -685,10 +685,11 @@ export default function PedidosVendaPage() {
       ativo: Boolean(filters.dateFrom || filters.dateTo),
       limpar: () => updateFilters({ dateFrom: "", dateTo: "" }),
       render: () => (
-        <DateRangePicker
-          value={{ from: filters.dateFrom, to: filters.dateTo }}
-          onChange={(r) => updateFilters({ dateFrom: r.from, dateTo: r.to })}
-          placeholder="Período (emissão)"
+        <FiltroPeriodo
+          rotulo="Emissão"
+          de={filters.dateFrom}
+          ate={filters.dateTo}
+          onChange={(d, a) => updateFilters({ dateFrom: d, dateTo: a })}
           triggerClassName={CHIP_TRIGGER}
         />
       ),

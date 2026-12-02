@@ -5,8 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
-import DatePicker from "@/components/shared/DatePicker";
-import { Label } from "@/components/ui/label";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
@@ -77,10 +76,9 @@ export default function RelatoriosManutencaoPage() {
     <div>
       <PageHeader title="Relatórios da Manutenção" subtitle="OS concluídas no período" breadcrumbs={[{ label: "Manutenção", href: "/pcm" }, { label: "Relatórios" }]} />
       <div className="px-8 pb-10 space-y-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div><Label className="text-xs">De</Label><DatePicker value={de} onChange={(v) => v && setDe(v)} className="w-40" /></div>
-          <div><Label className="text-xs">Até</Label><DatePicker value={ate} onChange={(v) => v && setAte(v)} className="w-40" /></div>
-          {d && <p className="text-sm text-muted-foreground pb-2">{d.totalOs} OS · <b className="text-foreground">{brl(d.total)}</b></p>}
+        <div className="flex flex-wrap items-center gap-3">
+          <FiltroPeriodo rotulo="Concluídas" obrigatorio de={de} ate={ate} onChange={(d, a) => { setDe(d); setAte(a); }} />
+          {d && <p className="text-sm text-muted-foreground">{d.totalOs} OS · <b className="text-foreground">{brl(d.total)}</b></p>}
         </div>
         <div className="flex flex-wrap gap-1 border-b border-border">
           {ABAS.map((a) => <button key={a.id} onClick={() => setAba(a.id)} className={cn("text-sm px-3 py-2 -mb-px border-b-2", aba === a.id ? "border-info text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}>{a.label}</button>)}

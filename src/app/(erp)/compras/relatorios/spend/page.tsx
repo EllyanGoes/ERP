@@ -12,7 +12,7 @@ import {
   X,
   CalendarClock,
 } from "lucide-react";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn, formatBRL } from "@/lib/utils";
@@ -607,7 +607,7 @@ export default function SpendPage() {
       ativo: range.from !== padrao.from || range.to !== padrao.to,
       limpar: () => setRange(defaultRange()),
       render: () => (
-        <DateRangePicker value={range} onChange={setRange} placeholder="Período" triggerClassName={CHIP_TRIGGER} />
+        <FiltroPeriodo rotulo="Período" de={range.from} ate={range.to} onChange={(d, a) => setRange({ from: d, to: a })} triggerClassName={CHIP_TRIGGER} />
       ),
     },
   ];

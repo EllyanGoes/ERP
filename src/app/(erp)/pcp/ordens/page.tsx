@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { Plus, RefreshCw, Factory, CheckCircle2, Workflow, Loader2, X, Boxes, PackageCheck, Printer, Pencil, CalendarDays, LayoutGrid, List, Trash2, Calculator, MapPin, Search, Columns3, CircleDashed } from "lucide-react";
 import ChaoView from "@/components/pcp/chao/ChaoView";
 import Dica from "@/components/shared/Dica";
-import DateRangePicker, { type DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
 import { corArea, iconeArea } from "@/lib/pcp/area-visual";
 
@@ -882,7 +882,7 @@ export default function OrdensBoardPage() {
       limpar: () => setPeriodo({ from: "", to: "" }),
       render: () => (
         // Vazio = HOJE (mesma janela do board de sempre).
-        <DateRangePicker value={periodo} onChange={setPeriodo} placeholder="Hoje" triggerClassName={CHIP_TRIGGER} />
+        <FiltroPeriodo rotulo="Data" textoVazio="hoje" de={periodo.from} ate={periodo.to} onChange={(d, a) => setPeriodo({ from: d || a, to: a || d })} triggerClassName={CHIP_TRIGGER} />
       ),
     },
     {

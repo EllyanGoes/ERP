@@ -7,7 +7,7 @@ import {
   PieChart, Pie,
 } from "recharts";
 import PageHeader from "@/components/shared/PageHeader";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
 import { usePersistedState } from "@/lib/use-persisted-state";
@@ -288,7 +288,7 @@ export default function FaturamentoReportPage() {
         {/* Toolbar enxuta (estilo Notion): período + funil; o critério vira chip. */}
         <div className="space-y-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <DateRangePicker value={range} onChange={setRange} />
+            <FiltroPeriodo rotulo="Período" de={range.from} ate={range.to} onChange={(d, a) => setRange({ from: d, to: a })} />
             <FilterBarToggle bar={filterBar} chips={chipsFiltro} />
             <span className="text-xs text-muted-foreground">
               {criterio === "entrega"

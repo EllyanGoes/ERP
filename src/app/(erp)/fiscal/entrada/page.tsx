@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, dataBr, fmtBRL as fmt, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, TotalCompacto, cnpjFmt, dataBr, fmtBRL as fmt, useSelecao } from "@/components/fiscal/arquivo";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
@@ -148,7 +149,7 @@ export default function NotasRecebidasPage() {
           <SelectMenu value={vinculo} onChange={setVinculo} className="w-44" options={[{ value: "todas", label: "Todos os vínculos" }, { value: "NOVA", label: "Sem vínculo" }, { value: "VINCULADA", label: "Vinculadas" }, { value: "IGNORADA", label: "Ignoradas" }]} />
           <SelectMenu value={manif} onChange={setManif} className="w-48" options={[{ value: "", label: "Toda manifestação" }, ...Object.entries(MANIF).map(([value, m]) => ({ value, label: m.label }))]} />
           <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-32 h-9" />
-          <PeriodoCompacto de={de} ate={ate} onDe={setDe} onAte={setAte} />
+          <FiltroPeriodo rotulo="Emissão" de={de} ate={ate} onChange={(d, a) => { setDe(d); setAte(a); }} />
         </div>
 
         <BarraSelecao tipo="recebida" linhas={lista} selecionados={sel} onSelecionar={setSel} onAtualizar={carregar} nomeArquivo="notas-recebidas"

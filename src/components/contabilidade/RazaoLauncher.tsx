@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, FolderTree, BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { DateRange } from "@/components/shared/DateRangePicker";
+import type { DateRange } from "@/components/shared/FiltroPeriodo";
 
 export type ContaOpt = { id: string; codigo: string; nome: string; paiId?: string | null };
 

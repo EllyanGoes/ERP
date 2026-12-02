@@ -11,7 +11,8 @@ import SelectMenu from "@/components/shared/SelectMenu";
 import { Input } from "@/components/ui/input";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, dataBr, fmtBRL, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, TotalCompacto, cnpjFmt, dataBr, fmtBRL, useSelecao } from "@/components/fiscal/arquivo";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { Download, Eye, Loader2, Truck } from "lucide-react";
@@ -68,7 +69,7 @@ export default function CtePage() {
           <BuscaConteudo campo={campo} onCampo={setCampo} q={busca} onQ={setBusca} placeholderPrincipal="Transportadora, CNPJ ou chave…" />
           <SelectMenu value={papel} onChange={setPapel} className="w-56" options={PAPEIS} />
           <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-32 h-9" />
-          <PeriodoCompacto de={de} ate={ate} onDe={setDe} onAte={setAte} />
+          <FiltroPeriodo rotulo="Emissão" de={de} ate={ate} onChange={(d, a) => { setDe(d); setAte(a); }} />
         </div>
         <BarraSelecao tipo="cte" linhas={lista} selecionados={sel} onSelecionar={setSel} onAtualizar={carregar} nomeArquivo="cte"
           xmlDe={(c) => c.temXml ? { nome: `CTe${c.chave}.xml`, href: `/api/fiscal/entrada/${c.id}/xml` } : null}

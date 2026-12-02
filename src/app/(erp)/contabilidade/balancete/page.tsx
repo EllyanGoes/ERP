@@ -5,7 +5,7 @@ import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
 import SeloContabil from "@/components/contabilidade/SeloContabil";
 import BackfillConsistencia from "@/components/contabilidade/BackfillConsistencia";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn, formatDate } from "@/lib/utils";
@@ -108,7 +108,7 @@ export default function BalancetePage() {
       <div className="px-8 pb-8 space-y-4">
         <BackfillConsistencia onDone={refetch} />
         <div className="flex items-center gap-3 flex-wrap no-print">
-          <DateRangePicker value={range} onChange={setRange} />
+          <FiltroPeriodo rotulo="Período" de={range.from} ate={range.to} onChange={(d, a) => setRange({ from: d, to: a })} />
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             <input type="checkbox" checked={soComMov} onChange={(e) => setSoComMov(e.target.checked)} className="w-4 h-4 rounded border-border text-info" />
             Só contas com movimento/saldo

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import DateRangePicker, { type DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import Dica from "@/components/shared/Dica";
 import EscClose from "@/components/shared/EscClose";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
@@ -182,7 +182,7 @@ export default function RelatorioProducaoPage() {
         <div className="no-print space-y-2">
           <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-[15rem]">
-              <DateRangePicker value={periodo} onChange={setPeriodo} placeholder="Período — mês atual" />
+              <FiltroPeriodo rotulo="Período" textoVazio="mês atual" de={periodo.from} ate={periodo.to} onChange={(d, a) => setPeriodo({ from: d, to: a })} />
             </div>
             {/* Funil: mostra/esconde a linha de chips (filtros seguem ativos). */}
             <FilterBarToggle bar={filterBar} chips={chipsFiltro} />

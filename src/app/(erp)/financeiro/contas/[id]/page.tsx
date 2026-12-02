@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import CreateDrawer from "@/components/shared/CreateDrawer";
 import LancamentoForm from "@/components/financeiro/LancamentoForm";
-import DateRangePicker from "@/components/shared/DateRangePicker";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import { Autoria } from "@/components/shared/Autoria";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn, formatBRL, formatDate } from "@/lib/utils";
@@ -131,10 +131,11 @@ export default function ExtratoContaPage() {
       ativo: Boolean(de || ate),
       limpar: () => setPeriodo({ from: "", to: "" }),
       render: () => (
-        <DateRangePicker
-          value={{ from: de, to: ate }}
-          onChange={(r) => setPeriodo({ from: r.from, to: r.to })}
-          placeholder="Período"
+        <FiltroPeriodo
+          rotulo="Período"
+          de={de}
+          ate={ate}
+          onChange={(d, a) => setPeriodo({ from: d, to: a })}
           triggerClassName={CHIP_TRIGGER}
         />
       ),

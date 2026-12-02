@@ -26,7 +26,7 @@ import NovaContaButton from "@/components/financeiro/NovaContaButton";
 import EmpresaTag from "@/components/shared/EmpresaTag";
 import FilterSelect from "@/components/shared/FilterSelect";
 import CheckboxFilter from "@/components/shared/CheckboxFilter";
-import DateRangePicker, { type DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { cn } from "@/lib/utils";
 
 // Item de origem (DE/pedido) com TES — a naturezaSugerida do TES alimenta o
@@ -809,7 +809,7 @@ export default function ContasPagarTable({ contas, resumo }: { contas: ContaRow[
       ativo: Boolean(periodo.from || periodo.to),
       limpar: () => setPeriodo({ from: "", to: "" }),
       render: () => (
-        <DateRangePicker value={periodo} onChange={setPeriodo} placeholder="Período" triggerClassName={CHIP_TRIGGER} />
+        <FiltroPeriodo rotulo="Vencimento" de={periodo.from} ate={periodo.to} onChange={(d, a) => setPeriodo({ from: d, to: a })} triggerClassName={CHIP_TRIGGER} />
       ),
     },
     {

@@ -11,6 +11,8 @@
 //   const chips: FiltroChip[] = [{ key, label, icon, ativo, limpar, render }];
 //   ...toolbar: <FilterBarToggle bar={bar} chips={chips} />
 //   ...sob a toolbar: <FilterBarChips bar={bar} chips={chips} />
+//
+// Filtro de período no chip: <FiltroPeriodo rotulo="…" triggerClassName={CHIP_TRIGGER} />.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ListFilter, Plus, X } from "lucide-react";

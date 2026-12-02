@@ -15,7 +15,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { usePersistedState } from "@/lib/use-persisted-state";
-import DatePicker from "@/components/shared/DatePicker";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import type { TipoFunilNo } from "@/lib/validations/marketing-funil";
 import { nodeTypes } from "./nodes";
 import { edgeTypes } from "./edges";
@@ -379,25 +379,14 @@ function CanvasInner({ funil }: { funil: FunilDetalhe }) {
         onAddNode={addNode}
         onSalvar={() => void salvarCanvas()}
         periodoSlot={
-          <div className="flex items-center gap-1.5">
-            <DatePicker
-              value={periodo.de}
-              onChange={(iso) => iso && setPeriodo((p) => ({ ...p, de: iso }))}
-              allowClear={false}
-              max={periodo.ate || undefined}
-              triggerClassName="h-8"
-              className="w-32"
-            />
-            <span className="text-xs text-muted-foreground">até</span>
-            <DatePicker
-              value={periodo.ate}
-              onChange={(iso) => iso && setPeriodo((p) => ({ ...p, ate: iso }))}
-              allowClear={false}
-              min={periodo.de || undefined}
-              triggerClassName="h-8"
-              className="w-32"
-            />
-          </div>
+          <FiltroPeriodo
+            rotulo="Período"
+            obrigatorio
+            de={periodo.de}
+            ate={periodo.ate}
+            onChange={(d, a) => setPeriodo((p) => ({ ...p, de: d, ate: a }))}
+            triggerClassName="h-8 text-xs"
+          />
         }
       />
 

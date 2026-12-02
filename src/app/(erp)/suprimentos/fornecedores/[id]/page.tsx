@@ -43,6 +43,7 @@ import { useTabTitle, useTabsContext } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import DatePicker from "@/components/shared/DatePicker";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 
 type FornecedorContato = {
   id: string;
@@ -1332,12 +1333,7 @@ function RazaoFornecedor({ fornecedorId }: { fornecedorId: string }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-        <div className="flex items-center gap-2">
-          <span className="text-muted-foreground">De</span>
-          <div className="w-36"><DatePicker value={de} onChange={(v) => v && setDe(v)} /></div>
-          <span className="text-muted-foreground">até</span>
-          <div className="w-36"><DatePicker value={ate} onChange={(v) => v && setAte(v)} /></div>
-        </div>
+        <FiltroPeriodo rotulo="Período" obrigatorio de={de} ate={ate} onChange={(d, a) => { setDe(d); setAte(a); }} />
         {r && <>
           <span className="text-muted-foreground">Conta <b className="text-foreground font-mono">{r.conta.codigo}</b> {r.conta.nome}</span>
           <span className="text-muted-foreground">Saldo inicial <b className="text-foreground tabular-nums">{fmtSaldo(r.saldoInicial)}</b></span>
@@ -1413,12 +1409,7 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
         <div className="inline-flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card text-sm">
           {chip("todos", "Todos")}{chip("aberto", "Em aberto")}{chip("vencido", "Vencidos")}{chip("parcial", "Parciais")}{chip("pago", "Pagos")}
         </div>
-        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <span>Vencimento</span>
-          <div className="w-36"><DatePicker value={de} onChange={(v) => setDe(v || "")} /></div>
-          <span>até</span>
-          <div className="w-36"><DatePicker value={ate} onChange={(v) => setAte(v || "")} /></div>
-        </div>
+        <FiltroPeriodo rotulo="Vencimento" de={de} ate={ate} onChange={(d, a) => { setDe(d); setAte(a); }} />
         {filtrando && (
           <button type="button" onClick={() => { setBusca(""); setSituacao("todos"); setDe(""); setAte(""); }} className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground">Limpar</button>
         )}

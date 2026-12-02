@@ -4,7 +4,7 @@ import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { Search, X, Loader2, Layers, Info, RefreshCw, Warehouse } from "lucide-react";
@@ -221,7 +221,7 @@ export default function CurvaAbcPage() {
                 <button key={k} onClick={() => setBase(k)} className={cn("px-3 rounded-md transition-colors", base === k ? "bg-blue-600 text-white font-medium" : "text-muted-foreground hover:text-foreground")}>{label}</button>
               ))}
             </div>
-            {!porEstoque && <DateRangePicker value={periodo} onChange={setPeriodo} />}
+            {!porEstoque && <FiltroPeriodo rotulo="Período" de={periodo.from} ate={periodo.to} onChange={(d, a) => setPeriodo({ from: d, to: a })} />}
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
               <input

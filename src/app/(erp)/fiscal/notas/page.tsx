@@ -16,7 +16,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { usePersistedState } from "@/lib/use-persisted-state";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
-import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, PeriodoCompacto, TotalCompacto, cnpjFmt, useSelecao } from "@/components/fiscal/arquivo";
+import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, TotalCompacto, cnpjFmt, useSelecao } from "@/components/fiscal/arquivo";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import { cn } from "@/lib/utils";
 import { Download, Eye, FileSearch, FileText, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 
@@ -98,7 +99,7 @@ export default function NotasEmitidasPage() {
           <BuscaConteudo campo={campo} onCampo={setCampo} q={busca} onQ={setBusca} placeholderPrincipal="Número, destinatário ou chave…" />
           <SelectMenu value={status} onChange={setStatus} className="w-48" options={[{ value: "", label: "Todas as situações" }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
           <Input value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} placeholder="Etiqueta…" className="w-32 h-9" />
-          <PeriodoCompacto de={de} ate={ate} onDe={setDe} onAte={setAte} />
+          <FiltroPeriodo rotulo="Emissão" de={de} ate={ate} onChange={(d, a) => { setDe(d); setAte(a); }} />
         </div>
         <BarraSelecao tipo="emitida" linhas={lista} selecionados={sel} onSelecionar={setSel} onAtualizar={carregar} nomeArquivo="notas-emitidas"
           xmlDe={(n) => n.temXml ? { nome: `NFe${n.chave ?? n.numero}.xml`, href: `/api/fiscal/notas/${n.id}/arquivo?tipo=xml` } : null}

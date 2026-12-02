@@ -19,7 +19,7 @@ import NovaContaButton from "@/components/financeiro/NovaContaButton";
 import EmpresaTag from "@/components/shared/EmpresaTag";
 import FilterSelect from "@/components/shared/FilterSelect";
 import CheckboxFilter from "@/components/shared/CheckboxFilter";
-import DateRangePicker, { type DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import TituloDetalhesDialog, { type TituloCampo, type TituloAcao } from "@/components/financeiro/TituloDetalhesDialog";
 import EditarTituloDialog from "@/components/financeiro/EditarTituloDialog";
@@ -746,7 +746,7 @@ export default function ContasReceberTable({ contas, resumo }: { contas: ContaRo
       ativo: Boolean(periodo.from || periodo.to),
       limpar: () => setPeriodo({ from: "", to: "" }),
       render: () => (
-        <DateRangePicker value={periodo} onChange={setPeriodo} placeholder="Período" triggerClassName={CHIP_TRIGGER} />
+        <FiltroPeriodo rotulo="Vencimento" de={periodo.from} ate={periodo.to} onChange={(d, a) => setPeriodo({ from: d, to: a })} triggerClassName={CHIP_TRIGGER} />
       ),
     },
     {

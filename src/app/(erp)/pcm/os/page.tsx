@@ -9,7 +9,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import DateRangePicker from "@/components/shared/DateRangePicker";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import SelectMenu from "@/components/shared/SelectMenu";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import EscClose from "@/components/shared/EscClose";
@@ -269,7 +269,7 @@ function QuadroOS() {
         <ChipLista icon={Users} label="Equipe" valor={nomeDe(lk.equipes, equipeId, (e) => e.nome)} onLimpar={() => setEquipeId("")}
           opcoes={lk.equipes.map((e) => ({ value: e.id, label: e.nome }))} onEscolher={setEquipeId} selecionado={equipeId} />
         <div className="shrink-0" title="Data (programação ou vencimento)">
-          <DateRangePicker value={periodo} onChange={setPeriodo} placeholder="Data" triggerClassName={cn(chipCls(!!(periodo.from || periodo.to)), "w-auto")} />
+          <FiltroPeriodo rotulo="Data" de={periodo.from} ate={periodo.to} onChange={(d, a) => setPeriodo({ from: d, to: a })} triggerClassName={cn(chipCls(!!(periodo.from || periodo.to)), "w-auto")} />
         </div>
         <ChipLista icon={MapPin} label="Ativo/Local" valor={nomeDe(lk.ativos, ativoFiltro, (a) => `${a.tag} ${a.nome}`)} onLimpar={() => setAtivoFiltro("")} largura="w-96"
           opcoes={lk.ativos.map((a) => ({ value: a.id, label: `${a.tag} — ${a.nome}`, sub: a.caminho }))} onEscolher={setAtivoFiltro} selecionado={ativoFiltro} />

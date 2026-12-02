@@ -4,7 +4,7 @@ import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { Search, X, Loader2, Package, Truck, AlertTriangle, Info, Layers, RefreshCw, Warehouse } from "lucide-react";
@@ -239,7 +239,7 @@ export default function ImdPage() {
             local e categoria viram chips na linha abaixo. ───────────────────── */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <DateRangePicker value={periodo} onChange={setPeriodo} />
+            <FiltroPeriodo rotulo="Período" de={periodo.from} ate={periodo.to} onChange={(d, a) => setPeriodo({ from: d, to: a })} />
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
               <input

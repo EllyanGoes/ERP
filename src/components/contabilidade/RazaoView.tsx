@@ -7,7 +7,7 @@ import { ExternalLink } from "lucide-react";
 import { linkOrigemLancamento } from "@/lib/origem-link";
 import { useSession } from "@/lib/session-context";
 import { gerarPdfContabil, type LinhaPdf } from "@/lib/pdf-contabil";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import ContaContabilCombobox from "@/components/contabilidade/ContaContabilCombobox";
 import RazaoLauncher from "@/components/contabilidade/RazaoLauncher";
 import BackfillConsistencia from "@/components/contabilidade/BackfillConsistencia";
@@ -150,7 +150,7 @@ export default function RazaoView({ contaId: contaIdProp }: { contaId?: string |
               />
             </div>
           )}
-          <DateRangePicker value={range} onChange={setRange} />
+          <FiltroPeriodo rotulo="Período" de={range.from} ate={range.to} onChange={(d, a) => setRange({ from: d, to: a })} />
           <div className="ml-auto flex items-center gap-2">
             <FormatoToggle modo={modo} onChange={setModo} />
             <button type="button" onClick={baixarPdf} disabled={!razao}

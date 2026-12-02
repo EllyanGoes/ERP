@@ -9,7 +9,7 @@ import MinutaCreateForm from "@/components/comercial/MinutaCreateForm";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import DatePicker from "@/components/shared/DatePicker";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import { formatDate, cn } from "@/lib/utils";
 import { useColumnOrder } from "@/lib/use-column-order";
 import { useColumnVisibility } from "@/lib/use-column-visibility";
@@ -740,22 +740,13 @@ export default function MinutasPage() {
         />
 
         {/* Date range */}
-        <div className="flex items-center gap-1.5">
-          <CalendarDays className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-          <DatePicker
-            value={filters.dateFrom}
-            onChange={(v) => updateFilters({ dateFrom: v })}
-            className="w-36"
-            triggerClassName="h-8"
-          />
-          <span className="text-muted-foreground/60 text-sm">—</span>
-          <DatePicker
-            value={filters.dateTo}
-            onChange={(v) => updateFilters({ dateTo: v })}
-            className="w-36"
-            triggerClassName="h-8"
-          />
-        </div>
+        <FiltroPeriodo
+          rotulo="Emissão"
+          de={filters.dateFrom}
+          ate={filters.dateTo}
+          onChange={(d, a) => updateFilters({ dateFrom: d, dateTo: a })}
+          triggerClassName="h-8 text-xs"
+        />
 
         {/* Venda à ordem (entrega por conta e ordem da empresa de origem) */}
         <button

@@ -1,42 +1,22 @@
 "use client";
 
 // Peças comuns das telas do arquivo fiscal (Notas Recebidas, Notas Emitidas,
-// CT-e) — padrões inspirados no Qive: faixa de período com o total, busca no
+// CT-e) — padrões inspirados no Qive: total do filtro, busca no
 // conteúdo da nota, seleção em lote (etiquetas, relatório, .zip dos XMLs) e
 // ações que aparecem ao passar o mouse na linha.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/lib/session-context";
 import * as XLSX from "xlsx";
 import { zipSync, strToU8 } from "fflate";
-import DatePicker from "@/components/shared/DatePicker";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { CalendarDays, ChevronDown, Copy, Download, FileSpreadsheet, HelpCircle, Loader2, Search, Tag, X } from "lucide-react";
+import { ChevronDown, Copy, Download, FileSpreadsheet, HelpCircle, Loader2, Search, Tag, X } from "lucide-react";
 
 export const fmtBRL = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const dataBr = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleDateString("pt-BR") : "—";
 export const cnpjFmt = (c: string | null | undefined) => !c ? "—" : c.length === 14 ? c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : c.length === 11 ? c.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : c;
-
-/** "Período de emissão: [de] a [até]" à esquerda, "Valor total das N notas: R$" à direita. */
-export function PeriodoTotal({ de, ate, onDe, onAte, quantidade, valor, rotulo = "notas" }: {
-  de: string; ate: string; onDe: (v: string) => void; onAte: (v: string) => void; quantidade: number | null; valor: number | null; rotulo?: string;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/60 px-4 py-2.5 text-sm">
-      <CalendarDays className="w-4 h-4 text-muted-foreground" />
-      <span className="text-muted-foreground">Período de emissão:</span>
-      <DatePicker value={de} onChange={(v) => onDe(v ?? "")} placeholder="início" className="w-36" />
-      <span className="text-muted-foreground">a</span>
-      <DatePicker value={ate} onChange={(v) => onAte(v ?? "")} placeholder="hoje" className="w-36" />
-      {(de || ate) && <button onClick={() => { onDe(""); onAte(""); }} className="text-xs text-info hover:underline">Todo o período</button>}
-      <span className="ml-auto text-muted-foreground">
-        Valor total das <b className="text-foreground">{quantidade ?? "…"}</b> {rotulo}: <b className="text-foreground">{valor == null ? "…" : fmtBRL(valor)}</b>
-      </span>
-    </div>
-  );
-}
 
 /** Busca com seletor "Dados principais" × "Conteúdo da nota" (itens, NCM, CFOP, observações). */
 export function BuscaConteudo({ campo, onCampo, q, onQ, placeholderPrincipal }: { campo: string; onCampo: (v: string) => void; q: string; onQ: (v: string) => void; placeholderPrincipal: string }) {
@@ -240,39 +220,7 @@ export function AcaoLinhaBtn({ onClick, children, title }: { onClick: () => void
 
 // ── Versões compactas do topo (menos espaço de tela) ─────────────────────────
 
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-function atalhosPeriodo(): { label: string; de: string; ate: string }[] {
-  const h = new Date();
-  const ini = (y: number, m: number) => new Date(y, m, 1), fim = (y: number, m: number) => new Date(y, m + 1, 0);
-  const menos = (dias: number) => { const d = new Date(h); d.setDate(d.getDate() - dias); return d; };
-  return [
-    { label: "Este mês", de: iso(ini(h.getFullYear(), h.getMonth())), ate: iso(fim(h.getFullYear(), h.getMonth())) },
-    { label: "Mês passado", de: iso(ini(h.getFullYear(), h.getMonth() - 1)), ate: iso(fim(h.getFullYear(), h.getMonth() - 1)) },
-    { label: "Últimos 30 dias", de: iso(menos(30)), ate: iso(h) },
-    { label: "Últimos 90 dias", de: iso(menos(90)), ate: iso(h) },
-    { label: "Este ano", de: `${h.getFullYear()}-01-01`, ate: `${h.getFullYear()}-12-31` },
-    { label: "Todo o período", de: "", ate: "" },
-  ];
-}
-
-/** Período em uma linha só: [data] – [data] + atalhos (este mês, 90 dias…). */
-export function PeriodoCompacto({ de, ate, onDe, onAte }: { de: string; ate: string; onDe: (v: string) => void; onAte: (v: string) => void }) {
-  return (
-    <div className="flex items-center gap-1">
-      <DatePicker value={de} onChange={(v) => onDe(v ?? "")} placeholder="Emissão de" className="w-[8.5rem]" />
-      <span className="text-muted-foreground text-xs">–</span>
-      <DatePicker value={ate} onChange={(v) => onAte(v ?? "")} placeholder="até" className="w-[8.5rem]" />
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<button className="h-9 px-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" title="Atalhos de período" />}>
-          <CalendarDays className="w-4 h-4" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {atalhosPeriodo().map((a) => <DropdownMenuItem key={a.label} onClick={() => { onDe(a.de); onAte(a.ate); }}>{a.label}</DropdownMenuItem>)}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
-}
+// Período: use o FiltroPeriodo compartilhado (@/components/shared/FiltroPeriodo).
 
 /** "N notas · R$ X" discreto, para ir à direita da barra de ações. */
 export function TotalCompacto({ quantidade, valor, rotulo = "notas" }: { quantidade: number | null; valor: number | null; rotulo?: string }) {

@@ -10,7 +10,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import { AlertTriangle, Loader2, Info } from "lucide-react";
 import PageHeader from "@/components/shared/PageHeader";
-import DateRangePicker from "@/components/shared/DateRangePicker";
+import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import SelectMenu from "@/components/shared/SelectMenu";
 import DataTable from "@/components/shared/DataTable";
 import CriticidadeBadge from "@/components/pcm/CriticidadeBadge";
@@ -97,7 +97,7 @@ function Indicadores() {
           <div>
             <Label className="text-xs">Período</Label>
             <div className="flex items-center gap-1">
-              <DateRangePicker value={periodo} onChange={(r) => r.from && r.to && setPeriodo({ from: r.from, to: r.to })} />
+              <FiltroPeriodo rotulo="Período" obrigatorio de={periodo.from} ate={periodo.to} onChange={(d, a) => setPeriodo({ from: d, to: a })} />
               {PRESETS.map((p) => (
                 <button key={p.label} onClick={() => setPeriodo({ from: iso(new Date(Date.now() - p.dias * 86_400_000)), to: iso(new Date()) })} className="text-xs px-2 py-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted">{p.label}</button>
               ))}

@@ -10,7 +10,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import EscClose from "@/components/shared/EscClose";
 import { useSession } from "@/lib/session-context";
 import FilterDropdown, { FilterOption } from "@/components/shared/FilterDropdown";
-import DateRangePicker, { DateRange } from "@/components/shared/DateRangePicker";
+import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -685,7 +685,7 @@ export default function MovimentacoesPage() {
       // O padrão da tela é 1º de janeiro → hoje (não "sem período").
       limpar: () => setDateRange(defaultRange),
       render: () => (
-        <DateRangePicker value={dateRange} onChange={setDateRange} placeholder="Período..." triggerClassName={CHIP_TRIGGER} />
+        <FiltroPeriodo rotulo="Data" de={dateRange.from} ate={dateRange.to} onChange={(d, a) => setDateRange({ from: d, to: a })} triggerClassName={CHIP_TRIGGER} />
       ),
     },
     {
