@@ -193,12 +193,21 @@ function loadTabs(): Tab[] {
     return data
       .map((t) => ({ ...t, href: t.href.split("?")[0] }))
       .filter((t) => t.href && t.href.startsWith("/"))
-      .map((t) => ({ ...t, title: guessTitle(t.href), icon: findRoute(t.href)?.icon }));
+      // Telas fixas pegam o nome atual do menu; abas de REGISTRO (fornecedor,
+      // compra, processo… — último trecho com id/número) mantêm o título salvo,
+      // senão voltavam como "Fornecedor" até a página recarregar o nome.
+      .map((t) => ({ ...t, title: abaDeRegistro(t.href) && t.title ? t.title : guessTitle(t.href), icon: findRoute(t.href)?.icon }));
   } catch {
     // Clear corrupted data
     try { localStorage.removeItem(TABS_STORAGE_KEY); } catch { /* ignore */ }
     return [];
   }
+}
+
+/** Aba de um registro específico (último trecho parece id/número): /fornecedores/cmxyz…, /compras/compra/PC-0430, /processos/123. */
+function abaDeRegistro(href: string): boolean {
+  const ult = href.split("/").filter(Boolean).pop() ?? "";
+  return /^c[a-z0-9]{18,}$/.test(ult) || /\d/.test(ult);
 }
 
 // ── Provider ─────────────────────────────────────────────────────────────────
@@ -211,6 +220,11 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
   // Href da aba ativa ANTES da navegação atual — para abrir a nova aba ao lado
   // dela (à direita), como no navegador, em vez de jogar pro fim.
   const prevActiveHrefRef = useRef<string | null>(null);
+  // Título dinâmico pedido pela página (useTabTitle) por href. O efeito da
+  // página roda ANTES do efeito do provider que cria a aba (filho antes do pai):
+  // sem guardar aqui, o título se perdia quando o registro carregava rápido e a
+  // aba ficava com o nome genérico até outra mudança.
+  const titulosRef = useRef(new Map<string, string>());
 
   // Restore tabs from localStorage on first mount (client only)
   useEffect(() => {
@@ -249,7 +263,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
       const newTab: Tab = {
         id,
         href: pathname,
-        title: guessTitle(pathname),
+        title: titulosRef.current.get(pathname) ?? guessTitle(pathname),
         icon: routeEntry?.icon,
         section: routeEntry?.section,
       };
@@ -263,6 +277,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   const setTabTitle = useCallback((title: string) => {
+    if (pathname) titulosRef.current.set(pathname, title);
     setTabs((prev) =>
       prev.map((t) => (t.href === pathname ? { ...t, title } : t))
     );
