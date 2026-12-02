@@ -67,6 +67,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       data: { status: "CONCLUIDA" },
     });
     if (claim.count === 0) throw new Error("Conferência já concluída");
+    // DIVERGENCIA também é estado PÓS-conclusão (concluída com quantidade
+    // diferente do pedido): reconcluir lançava o estoque DE NOVO (DE-0830 entrou
+    // 4×). Se a entrada já tem movimentação, não reprocessa — ajuste é pela
+    // edição do documento ou excluir e lançar de novo.
+    const jaMovimentou = await tx.movimentacaoEstoque.count({
+      where: { tipo: "ENTRADA", conferenciaItem: { conferenciaId: params.id } },
+    });
+    if (jaMovimentou > 0) throw new Error("Conferência já concluída");
 
     const conferencia = await tx.conferenciaCompra.findUnique({
       where: { id: params.id },
