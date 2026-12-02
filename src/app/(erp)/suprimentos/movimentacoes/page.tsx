@@ -774,6 +774,8 @@ export default function MovimentacoesPage() {
   const orderedMovCols = colOrder.map((id) => MOV_COLS.find((c) => c.id === id)).filter((c): c is ColDef<MovItem> => c !== undefined && colVis[c.id] !== false);
 
   const isAdmin = user?.perfil === "ADMIN";
+  const colsTabela = orderedMovCols.filter((c) => c.id !== "origem" && c.id !== "obs");
+  const formatBRLMov = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
@@ -800,21 +802,12 @@ export default function MovimentacoesPage() {
         }
       />
 
-      <div className="px-8 pb-8 space-y-5">
-        {/* Summary cards */}
-        <div className="grid grid-cols-3 gap-4 max-w-sm">
-          <div className="rounded-xl p-4 bg-muted text-foreground">
-            <p className="text-xs font-medium opacity-75">Total</p>
-            <p className="text-2xl font-bold mt-0.5">{lotes.length}</p>
-          </div>
-          <div className="rounded-xl p-4 bg-success/10 text-success">
-            <p className="text-xs font-medium opacity-75">Entradas</p>
-            <p className="text-2xl font-bold mt-0.5">{totalEntradas}</p>
-          </div>
-          <div className="rounded-xl p-4 bg-danger/10 text-danger">
-            <p className="text-xs font-medium opacity-75">Saídas</p>
-            <p className="text-2xl font-bold mt-0.5">{totalSaidas}</p>
-          </div>
+      <div className="px-8 pb-8 space-y-4">
+        {/* Resumo em uma linha (a tabela ganha a altura). */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+          <span className="text-muted-foreground">Documentos <b className="text-foreground tabular-nums">{lotes.length}</b></span>
+          <span className="text-muted-foreground">Entradas <b className="text-success tabular-nums">{totalEntradas}</b></span>
+          <span className="text-muted-foreground">Saídas <b className="text-danger tabular-nums">{totalSaidas}</b></span>
         </div>
 
         {/* Toolbar (estilo Notion): busca à esquerda; funil + colunas à direita.
@@ -863,165 +856,79 @@ export default function MovimentacoesPage() {
           </div>
         ) : (
           <div className="space-y-2">
-            {(agrupar === "dia" ? gruposDia : [{ dia: "", lotes: sortedFiltered, entradas: 0, saidas: 0, valorEnt: 0, valorSai: 0 }]).map((g) => (
-            <div key={g.dia || "todos"} className="space-y-2">
-            {g.dia && (
-              <button type="button" onClick={() => toggleDia(g.dia)}
-                className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-3 pb-1 text-left border-b border-border">
-                {diasFechados.includes(g.dia) ? <ChevronRight className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
-                <span className="text-sm font-semibold text-foreground capitalize">{rotuloDia(g.dia)}</span>
-                <span className="text-xs text-muted-foreground">{g.lotes.length} movimentaç{g.lotes.length === 1 ? "ão" : "ões"}</span>
-                {g.entradas > 0 && <span className="text-xs text-success">{g.entradas} entrada(s){g.valorEnt > 0 ? ` · ${g.valorEnt.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` : ""}</span>}
-                {g.saidas > 0 && <span className="text-xs text-danger">{g.saidas} saída(s){g.valorSai > 0 ? ` · ${g.valorSai.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` : ""}</span>}
-              </button>
-            )}
-            {!(g.dia && diasFechados.includes(g.dia)) && g.lotes.map((lote) => {
-              const isOpen  = expanded.has(lote.id);
-              const isEntra = lote.tipo === "ENTRADA";
-              const totalQtd   = lote.itens.reduce((s, i) => s + toNum(i.quantidade), 0);
-              const totalCusto = lote.itens.reduce((s, i) => {
-                const v = i.valorUnitario ? toNum(i.valorUnitario) : null;
-                return v !== null ? s + v * toNum(i.quantidade) : s;
-              }, 0);
-              const hasCusto = lote.itens.some(i => i.valorUnitario && toNum(i.valorUnitario) > 0);
-              const isFocus = lote.id === focusId;
-              return (
-                <div
-                  key={lote.id}
-                  ref={isFocus ? focusRef : undefined}
-                  className={cn(
-                    "bg-card rounded-xl border overflow-hidden transition-shadow",
-                    isFocus
-                      ? "border-blue-500 ring-2 ring-blue-400/60 shadow-md shadow-blue-500/10"
-                      : "border-border"
-                  )}
-                >
-                  {/* Header row */}
-                  <button
-                    onClick={() => toggleExpand(lote.id)}
-                    className={cn(
-                      "w-full flex items-center gap-3 px-4 py-3 transition-colors text-left",
-                      isFocus ? "bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/20" : "hover:bg-muted"
-                    )}
-                  >
-                    {isOpen
-                      ? <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-                      : <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
-
-                    {/* Tipo badge */}
-                    <span className={cn(
-                      "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0",
-                      isEntra ? "bg-success/15 text-success" : "bg-danger/15 text-danger"
-                    )}>
-                      {isEntra ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                      {isEntra ? "Entrada" : "Saída"}
-                    </span>
-
-                    {/* Origem badge */}
-                    {loteOrigem(lote.itens) === "automatica" ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 shrink-0">
-                        <RefreshCw className="w-3 h-3" /> Auto
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-muted text-muted-foreground shrink-0">
-                        Manual
-                      </span>
-                    )}
-
-                    {/* Número */}
-                    <span className="font-mono text-xs font-semibold text-foreground shrink-0">{lote.numero}</span>
-
-                    {/* Documento */}
-                    {lote.documento && (
-                      <span className="text-xs text-muted-foreground shrink-0">· {lote.documento}</span>
-                    )}
-
-                    {/* Item count pill */}
-                    <span className="ml-1 bg-muted text-muted-foreground text-xs px-2 py-0.5 rounded-full shrink-0">
-                      {lote.itens.length} {lote.itens.length === 1 ? "item" : "itens"}
-                    </span>
-
-                    {/* Total qty */}
-                    <span className="text-xs text-muted-foreground shrink-0">
-                      total: {totalQtd.toLocaleString("pt-BR", { maximumFractionDigits: 3 })}
-                    </span>
-
-                    {/* Total custo */}
-                    {hasCusto && (
-                      <span className="text-xs font-medium text-muted-foreground shrink-0">
-                        · {totalCusto.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
-                      </span>
-                    )}
-
-                    {/* Spacer */}
-                    <span className="flex-1" />
-
-                    {/* Observações (truncated) */}
-                    {lote.observacoes && (
-                      <span className="text-xs text-muted-foreground truncate max-w-[200px]">{lote.observacoes}</span>
-                    )}
-
-                    {/* Data de negócio (ex.: dt. emissão do documento) */}
-                    <span className="text-xs text-muted-foreground shrink-0 ml-2">{formatDate(lote.data ?? lote.createdAt)}</span>
-                  </button>
-
-                  {/* Expanded items */}
-                  {isOpen && (
-                    <div className="border-t border-border">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="bg-muted text-xs text-muted-foreground uppercase tracking-wide">
-                            {orderedMovCols
-                              .filter((col) => (col.id !== "custoUnit" && col.id !== "custoTotal") || isEntra)
-                              .map((col) => (
-                                <th key={col.id} className={col.thClass}>{col.label}</th>
-                              ))}
-                            <th className="w-16" />
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50">
-                          {lote.itens.map((it) => {
-                            _movIsEntrada = isEntra;
-                            return (
-                              <tr key={it.id} className="group/row hover:bg-muted">
-                                {orderedMovCols
-                                  .filter((col) => (col.id !== "custoUnit" && col.id !== "custoTotal") || isEntra)
-                                  .map((col) => (
-                                    <td key={col.id} className={col.tdClass}>{col.render(it)}</td>
-                                  ))}
-                                <td className="px-3 py-2.5">
+            {/* Tabela plana (mesmo padrão da aba Movimentações do local): uma
+                linha por movimento; "Por dia" insere o cabeçalho de cada dia. */}
+            <div className="border border-border rounded-xl overflow-auto bg-card">
+              <table className="w-full text-sm">
+                <thead className="bg-muted text-xs text-muted-foreground uppercase tracking-wide">
+                  <tr>
+                    <th className="text-left px-4 py-2.5 font-medium">Data</th>
+                    <th className="text-left px-4 py-2.5 font-medium">Tipo</th>
+                    <th className="text-left px-4 py-2.5 font-medium">Documento</th>
+                    {colsTabela.map((col) => <th key={col.id} className={col.thClass}>{col.label}</th>)}
+                    <th className="w-16" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {(agrupar === "dia" ? gruposDia : [{ dia: "", lotes: sortedFiltered, entradas: 0, saidas: 0, valorEnt: 0, valorSai: 0 }]).map((g) => {
+                    const fechado = !!g.dia && diasFechados.includes(g.dia);
+                    return [
+                      g.dia ? (
+                        <tr key={`h-${g.dia}`} className="bg-muted/50">
+                          <td colSpan={colsTabela.length + 4} className="px-3 py-1.5">
+                            <button type="button" onClick={() => toggleDia(g.dia)} className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 text-left">
+                              {fechado ? <ChevronRight className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+                              <span className="text-sm font-semibold text-foreground capitalize">{rotuloDia(g.dia)}</span>
+                              <span className="text-xs text-muted-foreground">{g.lotes.reduce((n, l) => n + l.itens.length, 0)} movimentação(ões)</span>
+                              {g.entradas > 0 && <span className="text-xs text-success">{g.entradas} entrada(s){g.valorEnt > 0 ? ` · ${formatBRLMov(g.valorEnt)}` : ""}</span>}
+                              {g.saidas > 0 && <span className="text-xs text-danger">{g.saidas} saída(s){g.valorSai > 0 ? ` · ${formatBRLMov(g.valorSai)}` : ""}</span>}
+                            </button>
+                          </td>
+                        </tr>
+                      ) : null,
+                      ...(fechado ? [] : g.lotes.flatMap((lote) => {
+                        const isEntra = lote.tipo === "ENTRADA";
+                        const isFocus = lote.id === focusId;
+                        return lote.itens.map((it, idx) => {
+                          _movIsEntrada = isEntra;
+                          const auto = loteOrigem([it]) === "automatica";
+                          const sub = it.observacoes ?? lote.observacoes ?? (lote.documento && lote.documento !== lote.numero ? lote.documento : null);
+                          return (
+                            <tr
+                              key={it.id}
+                              ref={isFocus && idx === 0 ? (focusRef as unknown as React.Ref<HTMLTableRowElement>) : undefined}
+                              className={cn("group/row", isFocus ? "bg-blue-50 dark:bg-blue-500/15" : "hover:bg-muted/40")}
+                            >
+                              <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{formatDate(lote.data ?? lote.createdAt)}</td>
+                              <td className="px-4 py-2 whitespace-nowrap">
+                                <span className={cn("text-xs font-semibold rounded-full px-2 py-0.5", isEntra ? "bg-success/15 text-success" : "bg-danger/15 text-danger")}>{isEntra ? "Entrada" : "Saída"}</span>
+                                {auto && <span className="ml-1 text-[10px] text-purple-600 dark:text-purple-300">auto</span>}
+                              </td>
+                              <td className="px-4 py-2 text-xs">
+                                <span className="font-mono">{lote.numero}</span>
+                                {sub && <span className="block text-muted-foreground truncate max-w-[18rem]" title={sub}>{sub}</span>}
+                              </td>
+                              {colsTabela.map((col) => <td key={col.id} className={(col.tdClass ?? "").replace("py-2.5", "py-2")}>{col.render(it)}</td>)}
+                              <td className="px-3 py-2">
+                                {(
                                   <div className="flex items-center justify-end gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity">
-                                    <button
-                                      onClick={() => openEditMov(it)}
-                                      className="p-1.5 rounded-lg text-muted-foreground hover:text-info hover:bg-info/10 transition-colors"
-                                      title="Editar"
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      onClick={() => { setDeleteMov(it); setDeleteMovError(""); }}
-                                      className="p-1.5 rounded-lg text-muted-foreground hover:text-danger hover:bg-danger/10 transition-colors"
-                                      title="Excluir"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
+                                    <button onClick={() => openEditMov(it)} className="p-1.5 rounded-lg text-muted-foreground hover:text-info hover:bg-info/10 transition-colors" title="Editar"><Pencil className="w-3.5 h-3.5" /></button>
+                                    <button onClick={() => { setDeleteMov(it); setDeleteMovError(""); }} className="p-1.5 rounded-lg text-muted-foreground hover:text-danger hover:bg-danger/10 transition-colors" title="Excluir"><Trash2 className="w-3.5 h-3.5" /></button>
                                   </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })),
+                    ];
+                  })}
+                </tbody>
+              </table>
             </div>
-            ))}
 
             <p className="text-xs text-muted-foreground text-right pt-1">
-              {sortedFiltered.length} movimentaç{sortedFiltered.length === 1 ? "ão" : "ões"} · mais recente primeiro
+              {sortedFiltered.reduce((n, l) => n + l.itens.length, 0)} movimentação(ões) · mais recente primeiro
             </p>
           </div>
         )}
