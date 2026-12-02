@@ -1191,7 +1191,7 @@ export default function FornecedorDetailPage() {
         {activeTab === "razao" && <RazaoFornecedor fornecedorId={fornecedor.id} />}
 
         {activeTab === "contas" && (
-          <div className="max-w-5xl">
+          <div className="w-full">
             <Card>
               <CardContent className="p-0">
                 {!fornecedor.contasPagar?.length ? (
