@@ -682,7 +682,7 @@ model ConferenciaCompraItem {
   observacao              String?
   // Campos NF item
   localEstoqueId          String?
-  vlrUnitario             Decimal?                @db.Decimal(15, 2)
+  vlrUnitario             Decimal?                @db.Decimal(15, 6)
   vlrTotal                Decimal?                @db.Decimal(15, 2)
   vlrIPI                  Decimal?                @db.Decimal(15, 2)
   vlrICMS                 Decimal?                @db.Decimal(15, 2)
@@ -1707,7 +1707,7 @@ model CotacaoFornecedorItem {
   cotacaoFornecedorId String
   itemId              String
   quantidade          Decimal           @db.Decimal(15, 3)
-  precoUnitario       Decimal?          @db.Decimal(15, 2)
+  precoUnitario       Decimal?          @db.Decimal(15, 6)
   subtotal            Decimal?          @db.Decimal(15, 2)
   disponivel          Boolean           @default(true)
   qtdDisponivel       Decimal?          @db.Decimal(15, 3)
@@ -2482,7 +2482,7 @@ model PedidoCompraItem {
   // é aplicada ao dar entrada (concluir conferência).
   unidadeId     String?
   quantidade    Decimal       @db.Decimal(15, 3)
-  precoUnitario Decimal       @db.Decimal(15, 2)
+  precoUnitario Decimal       @db.Decimal(15, 6)
   valorTotal    Decimal       @db.Decimal(15, 2)
   situacao      String?       @default("CONSIDERA")
   desconto      Decimal?      @db.Decimal(15, 4)
