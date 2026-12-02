@@ -73,6 +73,7 @@ function toNum(v: unknown) {
 const TABS = [
   { key: "estoque",   label: "Estoque" },
   { key: "enderecos", label: "Endereçamentos" },
+  { key: "movimentacoes", label: "Movimentações" },
 ];
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -477,35 +478,15 @@ export default function LocalEstoqueDetailPage() {
         </div>
       </div>
 
-      <div className="px-8 pb-8 space-y-6">
-        {/* Summary bar */}
-        <div className="inline-flex items-stretch rounded-xl border border-border bg-card shadow-sm divide-x divide-border overflow-hidden">
-          <div className="px-5 py-3">
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Produtos</p>
-            <p className="text-2xl font-bold text-info mt-0.5 tabular-nums">{local.estoqueItens.length}</p>
-          </div>
-          <div className="px-5 py-3">
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Custo Total</p>
-            <p className="text-xl font-bold text-violet-700 dark:text-violet-300 mt-0.5 tabular-nums leading-tight">
-              {custoTotal !== 0 ? formatBRL(custoTotal) : <span className="text-muted-foreground/60">—</span>}
-            </p>
-          </div>
+      <div className="px-8 pb-8 space-y-4">
+        {/* Indicadores em uma linha (compacto — a tabela ganha espaço). */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm -mt-2">
+          <span className="text-muted-foreground">Produtos <b className="text-info tabular-nums">{local.estoqueItens.length}</b></span>
+          <span className="text-muted-foreground">Custo total <b className="text-violet-700 dark:text-violet-300 tabular-nums">{custoTotal !== 0 ? formatBRL(custoTotal) : "—"}</b></span>
           {abaixoMinimo > 0 ? (
-            <div className="px-5 py-3 bg-danger/10 flex items-center gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
-              <div>
-                <p className="text-xs text-danger font-medium uppercase tracking-wide">Abaixo do mínimo</p>
-                <p className="text-2xl font-bold text-danger mt-0.5 tabular-nums">{abaixoMinimo} produto{abaixoMinimo > 1 ? "s" : ""}</p>
-              </div>
-            </div>
+            <span className="inline-flex items-center gap-1 text-danger font-medium"><AlertTriangle className="w-3.5 h-3.5" />{abaixoMinimo} abaixo do mínimo</span>
           ) : (
-            <div className="px-5 py-3 bg-success/10 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-              <div>
-                <p className="text-xs text-success font-medium uppercase tracking-wide">Situação</p>
-                <p className="text-sm font-semibold text-success mt-0.5">Tudo normal</p>
-              </div>
-            </div>
+            <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="w-3.5 h-3.5" />Tudo normal</span>
           )}
         </div>
 
@@ -639,6 +620,9 @@ export default function LocalEstoqueDetailPage() {
             </div>
           )
         )}
+
+        {/* ── Tab: Movimentações do local ───────────────────────────────────── */}
+        {activeTab === "movimentacoes" && <MovimentacoesDoLocal localId={local.id} />}
 
         {/* ── Tab: Endereçamentos ────────────────────────────────────────────── */}
         {activeTab === "enderecos" && (
@@ -874,6 +858,63 @@ export default function LocalEstoqueDetailPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+type MovLocal = { id: string; tipo: "ENTRADA" | "SAIDA"; data: string; documento: string | null; observacoes: string | null; quantidade: number; valorUnitario: number | null; item: { id: string; codigo: string; descricao: string; unidade: string }; automatica: boolean };
+
+// Movimentações (entradas/saídas) deste local, mais recentes primeiro.
+function MovimentacoesDoLocal({ localId }: { localId: string }) {
+  const [movs, setMovs] = useState<MovLocal[] | null>(null);
+  const [busca, setBusca] = useState("");
+  const [tipo, setTipo] = useState<"" | "ENTRADA" | "SAIDA">("");
+  useEffect(() => {
+    setMovs(null);
+    fetch(`/api/suprimentos/movimentacoes?localEstoqueId=${localId}&flat=1&take=1000`).then((r) => r.json()).then((j) => setMovs(j.data ?? [])).catch(() => setMovs([]));
+  }, [localId]);
+  const q = busca.trim().toLowerCase();
+  const lista = (movs ?? []).filter((m) => (!tipo || m.tipo === tipo) && (!q || `${m.item.codigo} ${m.item.descricao} ${m.documento ?? ""} ${m.observacoes ?? ""}`.toLowerCase().includes(q)));
+  const fmtQ = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto, documento ou observação…" className="h-9 w-72 px-3 text-sm border border-border rounded-lg bg-card focus:outline-none focus:ring-2 focus:ring-info/40" />
+        <div className="inline-flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card text-sm">
+          {([["", "Todas"], ["ENTRADA", "Entradas"], ["SAIDA", "Saídas"]] as const).map(([v, r]) => (
+            <button key={r} type="button" onClick={() => setTipo(v)} className={cn("h-full px-2.5 rounded-md", tipo === v ? "bg-muted text-foreground font-medium" : "text-muted-foreground hover:text-foreground")}>{r}</button>
+          ))}
+        </div>
+        <span className="ml-auto text-xs text-muted-foreground">{lista.length} movimentação(ões){movs && movs.length >= 1000 ? " · últimas 1000" : ""}</span>
+      </div>
+      <div className="border border-border rounded-xl overflow-auto bg-card">
+        <table className="w-full text-sm">
+          <thead className="bg-muted text-xs text-muted-foreground uppercase tracking-wide">
+            <tr>
+              <th className="text-left px-4 py-2.5">Data</th><th className="text-left px-4 py-2.5">Tipo</th><th className="text-left px-4 py-2.5">Documento</th>
+              <th className="text-left px-4 py-2.5">Produto</th><th className="text-right px-4 py-2.5">Quantidade</th><th className="text-right px-4 py-2.5">Valor unit.</th><th className="text-right px-4 py-2.5">Total</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {!movs && <tr><td colSpan={7} className="py-10 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
+            {movs && lista.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">Nenhuma movimentação.</td></tr>}
+            {lista.map((m) => {
+              const entra = m.tipo === "ENTRADA";
+              return (
+                <tr key={m.id} className="hover:bg-muted/40">
+                  <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{new Date(m.data).toLocaleDateString("pt-BR")}</td>
+                  <td className="px-4 py-2"><span className={cn("text-xs font-semibold rounded-full px-2 py-0.5", entra ? "bg-success/15 text-success" : "bg-danger/15 text-danger")}>{entra ? "Entrada" : "Saída"}</span>{m.automatica && <span className="ml-1 text-[10px] text-purple-600 dark:text-purple-300">auto</span>}</td>
+                  <td className="px-4 py-2 text-xs"><span className="font-mono">{m.documento ?? "—"}</span>{m.observacoes && <span className="block text-muted-foreground truncate max-w-[16rem]" title={m.observacoes}>{m.observacoes}</span>}</td>
+                  <td className="px-4 py-2"><Link href={`/suprimentos/produtos/${m.item.id}`} className="font-mono text-xs text-info hover:underline">{m.item.codigo}</Link> <span className="text-foreground">{m.item.descricao}</span></td>
+                  <td className={cn("px-4 py-2 text-right tabular-nums whitespace-nowrap font-medium", entra ? "text-success" : "text-danger")}>{entra ? "+" : "−"}{fmtQ(m.quantidade)} <span className="text-xs text-muted-foreground font-normal">{m.item.unidade}</span></td>
+                  <td className="px-4 py-2 text-right tabular-nums text-muted-foreground">{m.valorUnitario != null ? formatBRL(m.valorUnitario) : "—"}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{m.valorUnitario != null ? formatBRL(m.valorUnitario * m.quantidade) : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -337,6 +337,9 @@ export async function GET(req: NextRequest) {
 
   const where: Record<string, unknown> = {};
   if (tipo) where.tipo = tipo as "ENTRADA" | "SAIDA";
+  // Movimentações de um local (aba "Movimentações" do local de estoque).
+  const localEstoqueId = searchParams.get("localEstoqueId");
+  if (localEstoqueId) where.localEstoqueId = localEstoqueId;
   if (dateFrom || dateTo) {
     where.createdAt = {
       ...(dateFrom ? { gte: new Date(dateFrom) }                   : {}),
@@ -361,6 +364,19 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: "desc" },
       take,
     });
+
+    // Lista plana (uma linha por movimento) — usada na aba do local de estoque.
+    if (searchParams.get("flat") === "1") {
+      return NextResponse.json({
+        data: movs.map((m) => ({
+          id: m.id, tipo: m.tipo, data: (m.data ?? m.lote?.dataMovimentacao ?? m.createdAt).toISOString(),
+          documento: m.lote?.numero ?? m.documento ?? null, observacoes: m.observacoes ?? m.lote?.observacoes ?? null,
+          quantidade: Number(m.quantidade), valorUnitario: m.valorUnitario != null ? Number(m.valorUnitario) : null,
+          item: { id: m.item.id, codigo: m.item.codigo, descricao: m.item.descricao, unidade: m.unidade?.sigla ?? m.item.unidade?.sigla ?? String(m.item.unidadeMedida) },
+          automatica: !!(m.pedidoVendaItem || m.conferenciaItem || m.vendaOrdem),
+        })),
+      });
+    }
 
     // ── Group by loteId ──────────────────────────────────────────────────────
     // Lote-based: collapse multiple movements under one header.
