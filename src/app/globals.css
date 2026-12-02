@@ -110,6 +110,25 @@ html[data-tabelas="compacta"] :is(td, th):not([data-tabela-livre] *) {
 html[data-tabelas="compacta"] th:not([data-tabela-livre] *) {
   height: auto;
 }
+/* Conteúdo que esticava a linha no modo compacto (padrão do sistema):
+   botões de ação 32–36px viram 24px; códigos (mono) e células curtas com
+   ícone não quebram linha; números "text-base/lg" voltam ao corpo normal. */
+html[data-tabelas="compacta"] td:not([data-tabela-livre] *) :is(button, a).h-8,
+html[data-tabelas="compacta"] td:not([data-tabela-livre] *) :is(button, a).h-9 {
+  height: 1.5rem;
+}
+html[data-tabelas="compacta"] td:not([data-tabela-livre] *) :is(button, a).w-8,
+html[data-tabelas="compacta"] td:not([data-tabela-livre] *) :is(button, a).w-9 {
+  width: 1.5rem;
+}
+html[data-tabelas="compacta"] td:not([data-tabela-livre] *) .font-mono,
+html[data-tabelas="compacta"] td:not([data-tabela-livre] *) > .inline-flex {
+  white-space: nowrap;
+}
+html[data-tabelas="compacta"] td:not([data-tabela-livre] *) :is(.text-base, .text-lg) {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
 /* Linhas de "tabela" montadas com div (árvores da contabilidade: balancete,
    balanço, plano de contas…) — marcadas com data-linha. */
 html[data-tabelas="compacta"] [data-linha]:not([data-tabela-livre] *) {
