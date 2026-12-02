@@ -3,6 +3,7 @@
 // Popup de resumo do produto: clique no código/linha abre um resumo rápido
 // (cadastro, custo, saldo por local, últimas movimentações, fornecedores) com
 // o botão "Abrir em aba" para a ficha completa. ⌘/Ctrl+clique vai direto à aba.
+import { buscarJsonComCache } from "@/lib/cache-json";
 import { useEffect, useState, type ReactNode, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -34,9 +35,8 @@ export function ProdutoResumoDialog({ itemId, onClose }: { itemId: string | null
   useEffect(() => {
     if (!itemId) return;
     setP(null); setErro(null);
-    fetch(`/api/suprimentos/produtos/${itemId}`).then((r) => r.json()).then((j) => {
-      if (j.data) setP(j.data); else setErro(j.error ?? "Produto não encontrado.");
-    }).catch(() => setErro("Falha ao carregar o produto."));
+    buscarJsonComCache<{ data?: Produto }>(`/api/suprimentos/produtos/${itemId}`, (j) => { if (j.data) setP(j.data); })
+      .then((v) => { if (!v?.data) setP((atual) => { if (!atual) setErro("Produto não encontrado."); return atual; }); });
   }, [itemId]);
 
   const un = p?.unidade?.sigla ?? p?.unidadeMedida ?? "";

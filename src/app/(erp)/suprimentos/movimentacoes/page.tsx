@@ -1,5 +1,6 @@
 "use client";
 
+import { buscarJsonComCache } from "@/lib/cache-json";
 import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
@@ -378,19 +379,13 @@ export default function MovimentacoesPage() {
 
   // ── Data loading ────────────────────────────────────────────────────────────
   const load = useCallback(async () => {
-    setLoading(true);
     setLoadError("");
-    try {
-      const res    = await fetch("/api/suprimentos/movimentacoes?take=500");
-      const result = await res.json();
-      if (!res.ok) { setLoadError(result.error || "Erro ao carregar"); setLotes([]); return; }
+    const v = await buscarJsonComCache<{ data?: Lote[] }>("/api/suprimentos/movimentacoes?take=500", (result) => {
       setLotes(result.data ?? []);
-    } catch {
-      setLoadError("Erro de conexão");
-      setLotes([]);
-    } finally {
       setLoading(false);
-    }
+    });
+    if (v === null) setLoadError((e) => e || "Erro ao carregar");
+    setLoading(false);
   }, []);
 
   useEffect(() => { load(); }, [load]);

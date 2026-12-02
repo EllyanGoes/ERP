@@ -1,5 +1,6 @@
 "use client";
 
+import { buscarJsonComCache } from "@/lib/cache-json";
 import { ProdutoLink } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -121,12 +122,11 @@ export default function LocalEstoqueDetailPage() {
 
   // ── Load local ───────────────────────────────────────────────────────────────
   const load = useCallback(async () => {
-    setLoading(true);
-    const res = await fetch(`/api/suprimentos/locais-estoque/${id}`);
-    if (!res.ok) { setLoading(false); return; }
-    const data: Local = await res.json();
-    setLocal(data);
-    setForm({ nome: data.nome, descricao: data.descricao ?? "", ativo: data.ativo, filialId: data.filialId ?? "" });
+    await buscarJsonComCache<Local>(`/api/suprimentos/locais-estoque/${id}`, (data) => {
+      setLocal(data);
+      setForm({ nome: data.nome, descricao: data.descricao ?? "", ativo: data.ativo, filialId: data.filialId ?? "" });
+      setLoading(false);
+    });
     setLoading(false);
   }, [id]);
 
@@ -874,7 +874,8 @@ function MovimentacoesDoLocal({ localId }: { localId: string }) {
   const [tipo, setTipo] = useState<"" | "ENTRADA" | "SAIDA">("");
   useEffect(() => {
     setMovs(null);
-    fetch(`/api/suprimentos/movimentacoes?localEstoqueId=${localId}&flat=1&take=1000`).then((r) => r.json()).then((j) => setMovs(j.data ?? [])).catch(() => setMovs([]));
+    buscarJsonComCache<{ data?: MovLocal[] }>(`/api/suprimentos/movimentacoes?localEstoqueId=${localId}&flat=1&take=1000`, (j) => setMovs(j.data ?? []))
+      .then((v) => { if (v === null) setMovs((m) => m ?? []); });
   }, [localId]);
   const q = busca.trim().toLowerCase();
   const lista = (movs ?? []).filter((m) => (!tipo || m.tipo === tipo) && (!q || `${m.item.codigo} ${m.item.descricao} ${m.documento ?? ""} ${m.observacoes ?? ""}`.toLowerCase().includes(q)));

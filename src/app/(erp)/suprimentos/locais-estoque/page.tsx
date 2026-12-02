@@ -1,5 +1,6 @@
 "use client";
 
+import { buscarJsonComCache } from "@/lib/cache-json";
 import { useTabelaCompacta } from "@/lib/ui-prefs";
 import { useState, useEffect, useCallback, Fragment } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -118,13 +119,15 @@ export default function LocaisEstoquePage() {
   const [deleteError, setDeleteError] = useState("");
 
   const load = useCallback(async () => {
-    setLoading(true);
     const params = new URLSearchParams();
     if (filialFiltro) params.set("filialId", filialFiltro);
-    const res = await fetch(`/api/suprimentos/locais-estoque?${params}`);
-    const json = await res.json();
-    setLocais(Array.isArray(json) ? json : []);
-    setLoading(false);
+    let temCache = false;
+    await buscarJsonComCache<unknown>(`/api/suprimentos/locais-estoque?${params}`, (json, doCache) => {
+      if (doCache) temCache = true;
+      setLocais(Array.isArray(json) ? json : []);
+      setLoading(false);
+    });
+    if (!temCache) setLoading(false);
   }, [filialFiltro]);
 
   useEffect(() => {

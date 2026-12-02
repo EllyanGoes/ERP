@@ -1,5 +1,6 @@
 "use client";
 
+import { buscarJsonComCache } from "@/lib/cache-json";
 import { ProdutoResumoDialog } from "@/components/suprimentos/ProdutoResumo";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -155,14 +156,14 @@ export default function ProdutosPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const load = useCallback(async (q: string, cat: string, at: AtivoFilter) => {
-    setLoading(true);
     const params = new URLSearchParams();
     if (q.trim())       params.set("q", q.trim());
     if (cat !== "todos") params.set("categoria", cat);
     if (at !== "todos") params.set("ativo", at === "ativos" ? "true" : "false");
-    const res  = await fetch(`/api/suprimentos/produtos?${params}`);
-    const json = await res.json();
-    setItems(json.data ?? []);
+    await buscarJsonComCache<{ data?: Produto[] }>(`/api/suprimentos/produtos?${params}`, (json) => {
+      setItems(json.data ?? []);
+      setLoading(false);
+    });
     setLoading(false);
   }, []);
 
