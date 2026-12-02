@@ -1,5 +1,4 @@
 import { Prisma } from "@prisma/client";
-import { proximaSequenciaDaEmpresa } from "@/lib/empresa";
 import { generateSimpleDocNumber } from "@/lib/utils";
 import { detalheItens } from "@/lib/detalhe-itens";
 import { calcularParcelas, type CondicaoParcelas, type Parcela } from "@/lib/parcelas";
@@ -139,7 +138,16 @@ export async function gerarContasPagarDoDocumento(
 
   const parcelas = doc.parcelasProntas ?? calcularParcelas(condicao, doc.valorTotal, doc.dataBase);
   for (const p of parcelas) {
-    const numero = generateSimpleDocNumber("CP", await proximaSequenciaDaEmpresa(doc.empresaId, "CP"));
+    // Sequência DENTRO da transação: pegar o número por outra conexão
+    // (proximaSequenciaDaEmpresa) travava quando a própria transação já tinha
+    // reservado o CP — ex.: DE com entrada paga + duplicatas (espera mútua até
+    // o timeout, conclusão dava 500).
+    const seq = await tx.sequencia.upsert({
+      where: { empresaId_prefixo: { empresaId: doc.empresaId, prefixo: "CP" } },
+      create: { empresaId: doc.empresaId, prefixo: "CP", ultimo: 1 },
+      update: { ultimo: { increment: 1 } },
+    });
+    const numero = generateSimpleDocNumber("CP", seq.ultimo);
     const cp = await tx.contaPagar.create({
       data: {
         empresaId: doc.empresaId,
