@@ -243,7 +243,9 @@ export default function PagamentoTituloForm({
   }, [formas, contas]);
   const [valor, setValor] = useState(() => (saldo > 0 && !valorVazio ? fmtBR(saldo) : ""));
   const [tipoAcrescimo, setTipoAcrescimo] = useState<"juros" | "multa">("juros");
-  const [tipoFalta, setTipoFalta] = useState<"parcial" | "desconto">("parcial");
+  // null = automático: diferença PEQUENA a menor vira desconto (quita o título);
+  // grande fica como pagamento parcial. O usuário pode trocar.
+  const [tipoFaltaEscolhido, setTipoFalta] = useState<"parcial" | "desconto" | null>(null);
 
   // ── Mais opções: taxa retida + dividir em várias formas ───────────────────
   const iniciaDividido = !!linhasIniciais && linhasIniciais.length > 0;
@@ -283,6 +285,8 @@ export default function PagamentoTituloForm({
   const vJuros = acrescimo > 0 && tipoAcrescimo === "juros" ? acrescimo : 0;
   const vMulta = acrescimo > 0 && tipoAcrescimo === "multa" ? acrescimo : 0;
   const descontoDisponivel = !!descontoNatureza;
+  const faltaPequena = falta > 0 && falta <= Math.max(1, saldo * 0.05);
+  const tipoFalta: "parcial" | "desconto" = tipoFaltaEscolhido ?? (faltaPequena && descontoDisponivel ? "desconto" : "parcial");
   const vDesconto = falta > 0 && tipoFalta === "desconto" && descontoDisponivel ? falta : 0;
   const encargosTotal = r2(vJuros + vMulta + vTaxa + vDesconto);
 
@@ -536,6 +540,9 @@ export default function PagamentoTituloForm({
             <button type="button" className={toggleCls(tipoAcrescimo === "multa")} onClick={() => setTipoAcrescimo("multa")}>Multa</button>
           </div>
           <span className="ml-auto text-xs text-muted-foreground">Título {formatBRL(saldo)} + {tipoAcrescimo} {formatBRL(acrescimo)}</span>
+          <p className="basis-full text-xs text-warning">
+            ⚠ O valor {receber ? "recebido" : "pago"} é <b>maior</b> que o título: a diferença de {formatBRL(acrescimo)} será lançada como <b>{tipoAcrescimo}</b> ({receber ? "receita" : "despesa"} financeira) e o título fica quitado.
+          </p>
         </div>
       )}
       {falta > 0 && (
@@ -560,6 +567,11 @@ export default function PagamentoTituloForm({
               ? <>Quita o título · desconto {receber ? "concedido" : "obtido"} {formatBRL(vDesconto)}</>
               : <>Título fica parcial · saldo {formatBRL(falta)}</>}
           </span>
+          <p className="basis-full text-xs text-info">
+            {tipoFalta === "desconto" && vDesconto > 0
+              ? <>⚠ O valor {receber ? "recebido" : "pago"} é <b>menor</b> que o título: a diferença de {formatBRL(vDesconto)} será lançada como <b>desconto {receber ? "concedido" : "obtido"}</b> e o título fica quitado.{tipoFaltaEscolhido === null && " Se foi um pagamento parcial, troque acima."}</>
+              : <>⚠ O valor {receber ? "recebido" : "pago"} é <b>menor</b> que o título: ele fica <b>parcial</b> com saldo de {formatBRL(falta)}.{descontoDisponivel ? " Se a diferença foi desconto, troque acima." : ""}</>}
+          </p>
         </div>
       )}
 
