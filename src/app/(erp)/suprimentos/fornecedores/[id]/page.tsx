@@ -1,4 +1,5 @@
 "use client";
+import AvisoDuplicidadeFornecedor, { useDuplicidadeFornecedor } from "@/components/suprimentos/AvisoDuplicidadeFornecedor";
 
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
@@ -582,6 +583,7 @@ export default function FornecedorDetailPage() {
                         maxLength={editForm.tipoPessoa === "FISICA" ? 14 : 18}
                       />
                     </div>
+                    <div className="md:col-span-2"><AvisoEdicao doc={editForm.cpfCnpj ?? ""} nome={editForm.razaoSocial ?? ""} id={fornecedor.id} /></div>
                     <div className="space-y-1.5 md:col-span-2">
                       <Label>Razão Social <span className="text-red-500">*</span></Label>
                       <Input value={editForm.razaoSocial ?? ""} onChange={(e) => setField("razaoSocial", e.target.value)} />
@@ -1340,4 +1342,9 @@ function ResumoFornecedor({ f, onCompletado, irPara }: { f: Fornecedor; onComple
       </CardContent>
     </Card>
   );
+}
+
+function AvisoEdicao({ doc, nome, id }: { doc: string; nome: string; id: string }) {
+  const { aviso } = useDuplicidadeFornecedor(doc, nome, id);
+  return <AvisoDuplicidadeFornecedor aviso={aviso} />;
 }

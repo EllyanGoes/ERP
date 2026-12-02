@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { garantirContaContabilFornecedor } from "@/lib/conta-contabil";
+import { documentoValido, formatarDocumento, soDigitos } from "@/lib/cpf-cnpj";
+import { fornecedorPorDocumento } from "@/lib/fornecedor-duplicidade";
 import { z } from "zod";
 
 const schema = z.object({
@@ -41,6 +43,9 @@ export async function GET(req: NextRequest) {
   // batia, então chamadas com ?ativo=1 (financeiro) caíam em ativo=false e a
   // lista vinha vazia.
   if (ativo !== null) where.ativo = ativo === "true" || ativo === "1";
+  // Cadastros unificados são só rastro: fora das listas/seletores, a não ser
+  // quando se pede os inativos explicitamente.
+  else where.NOT = { razaoSocial: { contains: "(unificado" } };
 
   const data = await prisma.fornecedor.findMany({
     where,
@@ -56,8 +61,13 @@ export async function POST(req: NextRequest) {
 
   const body = schema.safeParse(await req.json());
   if (!body.success) return NextResponse.json({ error: body.error.issues[0]?.message ?? "Dados inválidos" }, { status: 400 });
-  // Normalize empty/blank CNPJ: omit the field so Prisma stores NULL without type conflict
-  const cpfCnpjValue = body.data.cpfCnpj?.trim() || undefined;
+  // CPF/CNPJ é obrigatório no cadastro novo: é ele que impede fornecedor duplicado.
+  const docDigitos = soDigitos(body.data.cpfCnpj);
+  if (!docDigitos) return NextResponse.json({ error: "Informe o CPF ou CNPJ — é ele que impede cadastrar o mesmo fornecedor duas vezes." }, { status: 400 });
+  if (!documentoValido(docDigitos)) return NextResponse.json({ error: "CPF/CNPJ inválido (dígitos verificadores não conferem)." }, { status: 400 });
+  const existente = await fornecedorPorDocumento(docDigitos);
+  if (existente) return NextResponse.json({ error: `Já existe o fornecedor "${existente.razaoSocial}" com este CPF/CNPJ${existente.ativo ? "" : " (inativo — reative-o)"}.`, existenteId: existente.id }, { status: 409 });
+  const cpfCnpjValue = formatarDocumento(docDigitos);
   const { cpfCnpj: _ignored, ...rest } = body.data;
   const data = cpfCnpjValue ? { ...rest, cpfCnpj: cpfCnpjValue } : rest;
   try {

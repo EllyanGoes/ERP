@@ -21,6 +21,7 @@ function maskCpfCnpj(value: string, tipo: "JURIDICA" | "FISICA"): string {
   }
 }
 import PageHeader from "@/components/shared/PageHeader";
+import AvisoDuplicidadeFornecedor, { useDuplicidadeFornecedor } from "@/components/suprimentos/AvisoDuplicidadeFornecedor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -140,9 +141,12 @@ export default function NovoFornecedorPage() {
     const newErrors: Partial<Record<keyof FormData, string>> = {};
     if (!form.tipoPessoa) newErrors.tipoPessoa = "Tipo de pessoa é obrigatório";
     if (!form.razaoSocial.trim()) newErrors.razaoSocial = "Razão social é obrigatória";
+    if (!form.cpfCnpj.replace(/\D/g, "")) newErrors.cpfCnpj = "CPF/CNPJ é obrigatório (evita fornecedor duplicado)";
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   }
+
+  const dup = useDuplicidadeFornecedor(form.cpfCnpj, form.razaoSocial);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -229,7 +233,7 @@ export default function NovoFornecedorPage() {
 
             <div className="space-y-1.5">
               <Label>
-                {form.tipoPessoa === "JURIDICA" ? "CNPJ" : "CPF"}
+                {form.tipoPessoa === "JURIDICA" ? "CNPJ" : "CPF"} <span className="text-red-500">*</span>
               </Label>
               <Input
                 value={form.cpfCnpj}
@@ -238,7 +242,9 @@ export default function NovoFornecedorPage() {
                 placeholder={form.tipoPessoa === "JURIDICA" ? "00.000.000/0000-00" : "000.000.000-00"}
                 maxLength={form.tipoPessoa === "JURIDICA" ? 18 : 14}
               />
+              {errors.cpfCnpj && <p className="text-xs text-danger">{errors.cpfCnpj}</p>}
             </div>
+            <div className="md:col-span-2"><AvisoDuplicidadeFornecedor aviso={dup.aviso} /></div>
 
             <div className="space-y-1.5 md:col-span-2">
               <Label>
@@ -352,7 +358,7 @@ export default function NovoFornecedorPage() {
         </Card>
 
         <div className="flex gap-3">
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saving || dup.bloqueia}>
             {saving ? "Salvando..." : "Salvar Fornecedor"}
           </Button>
           <Button type="button" variant="outline" onClick={() => router.back()}>

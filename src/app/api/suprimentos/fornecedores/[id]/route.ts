@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
+import { documentoValido, formatarDocumento, soDigitos } from "@/lib/cpf-cnpj";
+import { fornecedorPorDocumento } from "@/lib/fornecedor-duplicidade";
 import { requireModulo } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
@@ -134,7 +136,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   const body = schema.safeParse(await req.json());
   if (!body.success) return NextResponse.json({ error: body.error.issues[0]?.message ?? "Dados inválidos" }, { status: 400 });
-  const data = { ...body.data, ...(body.data.cpfCnpj !== undefined ? { cpfCnpj: body.data.cpfCnpj?.trim() || null } : {}) };
+  // CPF/CNPJ: valida e barra duplicidade por dígitos (qualquer formatação).
+  let docNovo: string | null | undefined = undefined;
+  if (body.data.cpfCnpj !== undefined) {
+    const d = soDigitos(body.data.cpfCnpj);
+    if (d) {
+      if (!documentoValido(d)) return NextResponse.json({ error: "CPF/CNPJ inválido (dígitos verificadores não conferem)." }, { status: 400 });
+      const outro = await fornecedorPorDocumento(d, params.id);
+      if (outro) return NextResponse.json({ error: `O fornecedor "${outro.razaoSocial}" já tem este CPF/CNPJ — unifique os cadastros em vez de repetir o documento.`, existenteId: outro.id }, { status: 409 });
+      docNovo = formatarDocumento(d);
+    } else docNovo = null;
+  }
+  const data = { ...body.data, ...(docNovo !== undefined ? { cpfCnpj: docNovo } : {}) };
   try {
     const record = await prisma.fornecedor.update({ where: { id: params.id }, data });
     return NextResponse.json(record);
