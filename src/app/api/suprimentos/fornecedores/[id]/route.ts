@@ -40,7 +40,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
       contasPagar: {
         where: { status: { not: "CANCELADA" } },
         orderBy: { dataVencimento: "asc" },
-        take: 50,
+        take: 1000,
         select: {
           id: true, numero: true, descricao: true, status: true,
           dataVencimento: true, valorOriginal: true, valorPago: true, parcelaNumero: true, parcelaTotal: true,

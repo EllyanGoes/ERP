@@ -1,4 +1,6 @@
 "use client";
+import { usePersistedState } from "@/lib/use-persisted-state";
+import { buscarJsonComCache } from "@/lib/cache-json";
 import AvisoDuplicidadeFornecedor, { useDuplicidadeFornecedor } from "@/components/suprimentos/AvisoDuplicidadeFornecedor";
 
 import { useState, useEffect, useCallback } from "react";
@@ -180,7 +182,7 @@ const CONTA_STATUS_COLOR: Record<string, string> = {
   PARCIAL:   "bg-warning/15 text-warning",
 };
 
-type PageTab = "dados" | "produtos" | "compras" | "notas" | "contatos" | "contas" | "arquivos" | "contratos";
+type PageTab = "dados" | "produtos" | "compras" | "notas" | "contatos" | "contas" | "razao" | "arquivos" | "contratos";
 
 // Situação da compra (pedido do processo SC→CT→PC→DE).
 const COMPRA_STATUS: Record<string, { label: string; cls: string }> = {
@@ -451,6 +453,7 @@ export default function FornecedorDetailPage() {
     { key: "compras",   label: "Compras", count: fornecedor.compras?.length ?? 0 },
     { key: "notas",     label: "Notas fiscais", count: fornecedor.notas?.length ?? 0 },
     { key: "contas",    label: "Contas a Pagar", count: fornecedor.contasPagar?.length ?? 0 },
+    { key: "razao",     label: "Conta razão" },
     { key: "arquivos",  label: "Documentos (GED)" },
     { key: "contratos", label: "Contratos" },
   ];
@@ -743,7 +746,7 @@ export default function FornecedorDetailPage() {
 
         {/* ── Contatos ─────────────────────────────────────────────────── */}
         {activeTab === "contatos" && (
-          <div className="max-w-5xl space-y-4">
+          <div className="space-y-4">
             <div className="flex justify-end">
               <Button
                 size="sm"
@@ -1063,7 +1066,7 @@ export default function FornecedorDetailPage() {
                         <tr key={p.id} className="hover:bg-muted">
                           <td className="px-4 py-3">
                             <div className="font-mono text-xs text-info">{p.item.codigo}</div>
-                            <div className="text-foreground max-w-[320px] truncate" title={p.item.descricao}>{p.item.descricao}{p.especificacao ? <span className="text-muted-foreground text-xs"> · {p.especificacao}</span> : null}</div>
+                            <div className="text-foreground truncate" title={p.item.descricao}>{p.item.descricao}{p.especificacao ? <span className="text-muted-foreground text-xs"> · {p.especificacao}</span> : null}</div>
                           </td>
                           <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{p.codigoFornecedor || "—"}</td>
                           <td className="px-4 py-2 text-muted-foreground">{p.unidade || "—"}</td>
@@ -1102,7 +1105,7 @@ export default function FornecedorDetailPage() {
 
         {/* ── Compras (processo SC→CT→PC→DE) ───────────────────────────── */}
         {activeTab === "compras" && (
-          <div className="max-w-6xl">
+          <div className="w-full">
             <Card>
               <CardContent className="p-0 overflow-x-auto">
                 {!fornecedor.compras?.length ? (
@@ -1141,7 +1144,7 @@ export default function FornecedorDetailPage() {
 
         {/* ── Notas fiscais (arquivo fiscal) ───────────────────────────── */}
         {activeTab === "notas" && (
-          <div className="max-w-6xl">
+          <div className="w-full">
             <Card>
               <CardContent className="p-0 overflow-x-auto">
                 {!fornecedor.notas?.length ? (
@@ -1185,6 +1188,8 @@ export default function FornecedorDetailPage() {
           <ContratosDaEntidade id={fornecedor.id} />
         )}
 
+        {activeTab === "razao" && <RazaoFornecedor fornecedorId={fornecedor.id} />}
+
         {activeTab === "contas" && (
           <div className="max-w-5xl">
             <Card>
@@ -1210,7 +1215,7 @@ export default function FornecedorDetailPage() {
                       {fornecedor.contasPagar.map((c) => (
                         <tr key={c.id} className="hover:bg-muted cursor-pointer" title="Abrir o título no Contas a Pagar" onClick={() => router.push(`/contas-pagar?abrir=${c.id}`)}>
                           <td className="px-4 py-3 font-mono text-xs font-semibold text-info">{c.numero}</td>
-                          <td className="px-4 py-3 text-foreground max-w-[240px] truncate" title={c.descricao}>{c.descricao}</td>
+                          <td className="px-4 py-3 text-foreground max-w-0 w-full truncate" title={c.descricao}>{c.descricao}</td>
                           <td className="px-4 py-3 text-center text-muted-foreground tabular-nums whitespace-nowrap">{c.parcelaNumero && c.parcelaTotal ? `${c.parcelaNumero}/${c.parcelaTotal}` : "—"}</td>
                           <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                             {c.dataVencimento ? formatDate(c.dataVencimento) : <span className="text-muted-foreground/60">—</span>}
@@ -1347,4 +1352,71 @@ function ResumoFornecedor({ f, onCompletado, irPara }: { f: Fornecedor; onComple
 function AvisoEdicao({ doc, nome, id }: { doc: string; nome: string; id: string }) {
   const { aviso } = useDuplicidadeFornecedor(doc, nome, id);
   return <AvisoDuplicidadeFornecedor aviso={aviso} />;
+}
+
+type MovRazao = { lancamentoId: string; numero: string; data: string; historico: string; origemTipo: string | null; contrapartidas: { codigo: string; nome: string }[]; debito: number; credito: number; saldo: number };
+type Razao = { conta: { codigo: string; nome: string; natureza: string }; saldoInicial: number; saldoFinal: number; movimentos: MovRazao[]; from: string; to: string };
+
+// Razão da conta contábil do fornecedor (Fornecedores a Pagar → analítica dele).
+function RazaoFornecedor({ fornecedorId }: { fornecedorId: string }) {
+  const ano = new Date().getFullYear();
+  const [de, setDe] = usePersistedState<string>(`fornecedor:razao:de`, `${ano}-01-01`);
+  const [ate, setAte] = usePersistedState<string>(`fornecedor:razao:ate`, new Date().toISOString().slice(0, 10));
+  const [r, setR] = useState<Razao | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  useEffect(() => {
+    setCarregando(true); setAviso(null);
+    buscarJsonComCache<{ data: Razao | null; aviso?: string }>(`/api/suprimentos/fornecedores/${fornecedorId}/razao?from=${de}&to=${ate}`, (j) => {
+      setR(j.data); setAviso(j.aviso ?? null); setCarregando(false);
+    }).then(() => setCarregando(false));
+  }, [fornecedorId, de, ate]);
+  const totD = r?.movimentos.reduce((s, m) => s + m.debito, 0) ?? 0;
+  const totC = r?.movimentos.reduce((s, m) => s + m.credito, 0) ?? 0;
+  const fmtSaldo = (v: number) => `${formatBRL(Math.abs(v))} ${v >= 0 ? (r?.conta.natureza === "DEVEDORA" ? "D" : "C") : (r?.conta.natureza === "DEVEDORA" ? "C" : "D")}`;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground">De</span>
+          <div className="w-36"><DatePicker value={de} onChange={(v) => v && setDe(v)} /></div>
+          <span className="text-muted-foreground">até</span>
+          <div className="w-36"><DatePicker value={ate} onChange={(v) => v && setAte(v)} /></div>
+        </div>
+        {r && <>
+          <span className="text-muted-foreground">Conta <b className="text-foreground font-mono">{r.conta.codigo}</b> {r.conta.nome}</span>
+          <span className="text-muted-foreground">Saldo inicial <b className="text-foreground tabular-nums">{fmtSaldo(r.saldoInicial)}</b></span>
+          <span className="text-muted-foreground">Débitos <b className="text-foreground tabular-nums">{formatBRL(totD)}</b></span>
+          <span className="text-muted-foreground">Créditos <b className="text-foreground tabular-nums">{formatBRL(totC)}</b></span>
+          <span className="text-muted-foreground">Saldo final <b className="text-violet-700 dark:text-violet-300 tabular-nums">{fmtSaldo(r.saldoFinal)}</b></span>
+        </>}
+      </div>
+      {aviso && <p className="text-sm text-muted-foreground">{aviso}</p>}
+      <div className="border border-border rounded-xl overflow-auto bg-card">
+        <table className="w-full text-sm">
+          <thead className="bg-muted text-xs text-muted-foreground uppercase tracking-wide">
+            <tr>
+              <th className="text-left px-4 py-2.5">Data</th><th className="text-left px-4 py-2.5">Lançamento</th><th className="text-left px-4 py-2.5">Histórico</th>
+              <th className="text-left px-4 py-2.5">Contrapartida</th><th className="text-right px-4 py-2.5">Débito</th><th className="text-right px-4 py-2.5">Crédito</th><th className="text-right px-4 py-2.5">Saldo</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {carregando && !r && <tr><td colSpan={7} className="py-10 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
+            {r && r.movimentos.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">Sem movimentos no período.</td></tr>}
+            {r?.movimentos.map((m, i) => (
+              <tr key={m.lancamentoId + i} className="hover:bg-muted/40">
+                <td className="px-4 py-2 whitespace-nowrap text-muted-foreground">{new Date(m.data).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</td>
+                <td className="px-4 py-2 font-mono text-xs whitespace-nowrap">{m.numero}</td>
+                <td className="px-4 py-2 max-w-0 w-full truncate" title={m.historico}>{m.historico}</td>
+                <td className="px-4 py-2 text-xs text-muted-foreground whitespace-nowrap">{m.contrapartidas.map((c) => c.nome).join(", ") || "—"}</td>
+                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap">{m.debito ? formatBRL(m.debito) : ""}</td>
+                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap">{m.credito ? formatBRL(m.credito) : ""}</td>
+                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap font-medium">{fmtSaldo(m.saldo)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
