@@ -813,7 +813,7 @@ export default function FornecedorDetailPage() {
               document.body
             )}
 
-            <Card>
+            <Card className="py-0 gap-0">
               <CardContent className="p-0">
                 {!fornecedor.contatos?.length ? (
                   <div className="text-center py-16 text-muted-foreground text-sm">
@@ -1041,7 +1041,7 @@ export default function FornecedorDetailPage() {
               document.body
             )}
 
-            <Card>
+            <Card className="py-0 gap-0">
               <CardContent className="p-0 overflow-x-auto">
                 {!fornecedor.produtos?.length ? (
                   <div className="text-center py-16 text-muted-foreground text-sm">
@@ -1106,7 +1106,7 @@ export default function FornecedorDetailPage() {
         {/* ── Compras (processo SC→CT→PC→DE) ───────────────────────────── */}
         {activeTab === "compras" && (
           <div className="w-full">
-            <Card>
+            <Card className="py-0 gap-0">
               <CardContent className="p-0 overflow-x-auto">
                 {!fornecedor.compras?.length ? (
                   <div className="text-center py-16 text-muted-foreground text-sm">Nenhuma compra com este fornecedor</div>
@@ -1145,7 +1145,7 @@ export default function FornecedorDetailPage() {
         {/* ── Notas fiscais (arquivo fiscal) ───────────────────────────── */}
         {activeTab === "notas" && (
           <div className="w-full">
-            <Card>
+            <Card className="py-0 gap-0">
               <CardContent className="p-0 overflow-x-auto">
                 {!fornecedor.notas?.length ? (
                   <div className="text-center py-16 text-muted-foreground text-sm">
@@ -1192,7 +1192,7 @@ export default function FornecedorDetailPage() {
 
         {activeTab === "contas" && (
           <div className="w-full">
-            <Card>
+            <Card className="py-0 gap-0">
               <CardContent className="p-0">
                 {!fornecedor.contasPagar?.length ? (
                   <div className="text-center py-16 text-muted-foreground text-sm">
