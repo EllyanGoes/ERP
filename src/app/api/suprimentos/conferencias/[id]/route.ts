@@ -356,12 +356,22 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
 
   // Contas a Pagar geradas por esta entrada (as do pedido, exceto as ANTECIPADAS
   // — o PA nasce no pedido, não na entrada): com baixa → 409; ABERTAS → excluir.
+  // Pedido com VÁRIAS entradas (NF dividida / entrega parcial): só os títulos
+  // DESTA entrada (conferenciaId). Títulos antigos sem conferenciaId só contam
+  // quando esta é a única entrada do pedido — antes, excluir a 2ª entrada
+  // esbarrava no título pago da 1ª (ou apagava o título aberto dela).
+  const outrasEntradas = current.pedidoId
+    ? await prisma.conferenciaCompra.count({ where: { pedidoId: current.pedidoId, id: { not: params.id } } })
+    : 0;
+  const escopoCps = (pedidoId: string) => ({
+    pedidoCompraId: pedidoId,
+    antecipado: false,
+    OR: [{ conferenciaId: params.id }, ...(outrasEntradas === 0 ? [{ conferenciaId: null }] : [])],
+  });
   if (current.pedidoId) {
     const cpsComBaixa = await prisma.contaPagar.findMany({
       where: {
-        pedidoCompraId: current.pedidoId,
-        antecipado: false,
-        OR: [{ status: { in: ["PAGA", "PARCIAL"] } }, { valorPago: { gt: 0 } }],
+        AND: [escopoCps(current.pedidoId), { OR: [{ status: { in: ["PAGA", "PARCIAL"] } }, { valorPago: { gt: 0 } }] }],
       },
       select: { numero: true },
     });
@@ -432,7 +442,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
     // existir) e recomputa o statusFinanceiro.
     if (current.pedidoId) {
       const cps = await tx.contaPagar.findMany({
-        where: { pedidoCompraId: current.pedidoId, antecipado: false },
+        where: escopoCps(current.pedidoId),
         select: { id: true },
       });
       if (cps.length > 0) {
@@ -440,7 +450,8 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
         await apagarLancamentosContabeis({ origemTipo: { in: ["COMPRA", "PAGAMENTO"] }, origemId: { in: cpIds } }, tx);
         await tx.contaPagar.deleteMany({ where: { id: { in: cpIds } } });
       }
-      if (current.pedido?.status === "RECEBIDO") {
+      // Com outra entrada ainda de pé o pedido continua recebido.
+      if (current.pedido?.status === "RECEBIDO" && outrasEntradas === 0) {
         await tx.pedidoCompra.update({ where: { id: current.pedidoId }, data: { status: "EM_TRANSITO" } });
       }
       await recomputarStatusFinanceiroCompra(tx, current.pedidoId);
