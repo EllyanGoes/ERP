@@ -16,10 +16,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import DatePicker from "@/components/shared/DatePicker";
+import IconeAcao from "@/components/shared/IconeAcao";
 import CorrigirPorXmlDialog from "@/components/suprimentos/CorrigirPorXmlDialog";
 import { useSession } from "@/lib/session-context";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, ExternalLink, FileCode2, FileText, Link2, Loader2, Paperclip, Radar, Search, Unlink } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, ExternalLink, FileCode2, FileText, Link2, Loader2, Paperclip, Radar, Search, Unlink } from "lucide-react";
 
 type NfInfo = {
   pedido: { id: string; numero: string; empresaId: string };
@@ -104,18 +105,16 @@ export default function NfCompra({ pedidoId, aba, onAlterado }: { pedidoId: stri
             {info.radar && info.radar.vinculadaAqui && !info.radar.temXml && <span className="text-xs text-warning">só o resumo da SEFAZ por enquanto</span>}
             {!info.de && <span className="text-xs text-muted-foreground">a NF será usada ao criar a entrada</span>}
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
-              {nf.anexoUrl && <a href={nf.anexoUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 h-7 px-2 rounded-lg text-xs hover:bg-muted" title={nf.anexoNome ?? "Anexo"}><Paperclip className="w-3.5 h-3.5" /> DANFE</a>}
+              {nf.anexoUrl && <IconeAcao label={`DANFE${nf.anexoNome ? ` — ${nf.anexoNome}` : ""}`} href={nf.anexoUrl} externo><Paperclip /></IconeAcao>}
               {fiscal && (nf.chave || info.radar) && (
-                <Link href={`/fiscal/entrada?chave=${nf.chave ?? info.radar?.chave}`} className="flex items-center gap-1 h-7 px-2 rounded-lg text-xs hover:bg-muted"><ExternalLink className="w-3.5 h-3.5" /> Ver no fiscal</Link>
+                <IconeAcao label="Ver no fiscal" href={`/fiscal/entrada?chave=${nf.chave ?? info.radar?.chave}`}><ExternalLink /></IconeAcao>
               )}
               {podeConferir && (
-                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={abrirConferencia} title="Compara a NF (XML do radar fiscal) com o Documento de Entrada e corrige número, chave e contas a pagar">
-                  <FileCode2 className="w-3.5 h-3.5 mr-1" /> Conferir pelo XML
-                </Button>
+                <IconeAcao label="Conferir e corrigir pelo XML da NF" disabled={busy} onClick={abrirConferencia}><FileCode2 /></IconeAcao>
               )}
               {info.podeEditar && <>
-                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setAberto(true)}>Trocar</Button>
-                <Button size="sm" variant="ghost" className="h-7 text-xs text-danger" disabled={busy} onClick={desvincular}><Unlink className="w-3.5 h-3.5 mr-1" /> Desvincular</Button>
+                <IconeAcao label="Trocar NF" onClick={() => setAberto(true)}><ArrowLeftRight /></IconeAcao>
+                <IconeAcao label="Desvincular NF" variante="perigo" disabled={busy} onClick={desvincular}><Unlink /></IconeAcao>
               </>}
             </span>
           </>

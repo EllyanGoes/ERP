@@ -26,7 +26,7 @@ export type TituloKanban = {
   selecionavel?: boolean;
 };
 
-type Coluna = "sem_vencimento" | "a_vencer" | "vencido" | "parcial" | "pago";
+type Coluna = "sem_vencimento" | "a_vencer" | "vencido" | "aberta" | "parcial" | "pago";
 
 const COLUNAS: { id: Coluna; label: string; cor: string }[] = [
   { id: "sem_vencimento", label: "Sem vencimento", cor: "#8b5cf6" },
@@ -35,6 +35,12 @@ const COLUNAS: { id: Coluna; label: string; cor: string }[] = [
   { id: "parcial",        label: "Parcial",        cor: "#f59e0b" },
   { id: "pago",           label: "Pago",           cor: "#22c55e" },
 ];
+// Agrupado pelos STATUS do título (os mesmos da tabela): Aberta / Parcial / Paga.
+const COLUNAS_STATUS: { id: Coluna; label: string; cor: string }[] = [
+  { id: "aberta",  label: "Aberta",  cor: "#3b82f6" },
+  { id: "parcial", label: "Parcial", cor: "#f59e0b" },
+  { id: "pago",    label: "Paga",    cor: "#22c55e" },
+];
 
 // Vencimento é data pura gravada em UTC 00:00 — compara pelo "AAAA-MM-DD"
 // (new Date() < hoje local jogaria o título que vence HOJE em "Vencido").
@@ -42,15 +48,22 @@ function diaISO(d: string | Date): string {
   return (typeof d === "string" ? d : d.toISOString()).slice(0, 10);
 }
 
-function colunaDo(t: TituloKanban, hoje: string): Coluna | null {
+function colunaDo(t: TituloKanban, hoje: string, porStatus: boolean): Coluna | null {
   if (t.status === "CANCELADA") return null;
   if (t.status === "PAGA") return "pago";
   if (t.status === "PARCIAL") return "parcial";
+  if (porStatus) return "aberta";
   if (!t.vencimento) return "sem_vencimento";
   return diaISO(t.vencimento) < hoje ? "vencido" : "a_vencer";
 }
 
-export default function TitulosKanban({ tipo = "pagar", itens, onAbrir, selecionados, onToggleSelecao, onSoltarBaixa }: {
+export default function TitulosKanban({ tipo = "pagar", itens, onAbrir, selecionados, onToggleSelecao, onSoltarBaixa, agrupar = "vencimento", mostrarParceiro = true }: {
+  /** Colunas: "vencimento" (sem venc./a vencer/vencido/parcial/pago) ou
+   *  "status" (Aberta/Parcial/Paga — os status da tabela). */
+  agrupar?: "vencimento" | "status";
+  /** false = tela já é de um parceiro (ex.: ficha do fornecedor): o cartão
+   *  abre pela descrição em vez de repetir o nome. */
+  mostrarParceiro?: boolean;
   /** Lado: pagar (default) ou receber — muda rótulos e o ícone da origem. */
   tipo?: "pagar" | "receber";
   itens: TituloKanban[];
@@ -89,9 +102,11 @@ export default function TitulosKanban({ tipo = "pagar", itens, onAbrir, selecion
   }, []);
   const agora = new Date();
   const hoje = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}-${String(agora.getDate()).padStart(2, "0")}`;
-  const porColuna: Record<Coluna, TituloKanban[]> = { sem_vencimento: [], a_vencer: [], vencido: [], parcial: [], pago: [] };
+  const porStatus = agrupar === "status";
+  const colunas = porStatus ? COLUNAS_STATUS : COLUNAS;
+  const porColuna: Record<Coluna, TituloKanban[]> = { sem_vencimento: [], a_vencer: [], vencido: [], aberta: [], parcial: [], pago: [] };
   for (const t of itens) {
-    const c = colunaDo(t, hoje);
+    const c = colunaDo(t, hoje, porStatus);
     if (c) porColuna[c].push(t);
   }
   // Vencimento mais próximo primeiro (vencidos: o mais antigo no topo).
@@ -105,7 +120,7 @@ export default function TitulosKanban({ tipo = "pagar", itens, onAbrir, selecion
       className={cn("flex items-start gap-3 overflow-x-auto pb-1 min-h-[420px]", altura == null && "h-[calc(100vh-200px)]")}
       style={altura != null ? { height: altura } : undefined}
     >
-      {COLUNAS.map((col) => {
+      {colunas.map((col) => {
         const lista = porColuna[col.id];
         const total = lista.reduce((s, t) => s + (col.id === "pago" ? t.valor : t.saldo), 0);
         return (
@@ -147,7 +162,7 @@ export default function TitulosKanban({ tipo = "pagar", itens, onAbrir, selecion
             <div className="px-2 pb-2 space-y-2 overflow-y-auto flex-1 min-h-[6px]">
               {lista.length === 0 && <p className="text-xs text-muted-foreground/70 text-center py-4">Nenhum título</p>}
               {lista.map((t) => {
-                const vencido = col.id === "vencido";
+                const vencido = col.id === "vencido" || ((col.id === "aberta" || col.id === "parcial") && !!t.vencimento && diaISO(t.vencimento) < hoje);
                 const marcado = !!selecionados?.includes(t.id);
                 const comCheck = !!onToggleSelecao && !!t.selecionavel;
                 return (
@@ -184,8 +199,12 @@ export default function TitulosKanban({ tipo = "pagar", itens, onAbrir, selecion
                       marcado ? "border-blue-500 ring-1 ring-blue-500" : "border-border",
                     )}
                   >
-                    <p className={cn("text-sm text-foreground truncate", comCheck && "pr-5")} title={t.fornecedor ?? undefined}>{t.fornecedor ?? (receber ? "Sem cliente" : "Sem fornecedor")}</p>
-                    {t.descricao && <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2" title={t.descricao}>{t.descricao}</p>}
+                    {mostrarParceiro ? <>
+                      <p className={cn("text-sm text-foreground truncate", comCheck && "pr-5")} title={t.fornecedor ?? undefined}>{t.fornecedor ?? (receber ? "Sem cliente" : "Sem fornecedor")}</p>
+                      {t.descricao && <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2" title={t.descricao}>{t.descricao}</p>}
+                    </> : (
+                      <p className={cn("text-xs text-foreground line-clamp-2", comCheck && "pr-5")} title={t.descricao ?? undefined}>{t.descricao ?? "—"}</p>
+                    )}
                     {/* Rodapé: números nunca quebram por dentro (nowrap); se não
                         couber, quebra em 2 linhas organizadas — número + origem
                         em cima, vencimento + valor embaixo. */}

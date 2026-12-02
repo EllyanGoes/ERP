@@ -8,6 +8,8 @@ import EscClose from "@/components/shared/EscClose";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import IconeAcao from "@/components/shared/IconeAcao";
+import PrecoPedidoDialog, { type PrecoPergunta } from "@/components/suprimentos/PrecoPedidoDialog";
 import { EtapaLayout, EtapaSecao, ForaDaCompra, tabela } from "@/components/compras/etapa/EtapaUI";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { Autoria } from "@/components/shared/Autoria";
@@ -134,7 +136,7 @@ type Conferencia = {
     intragrupo: boolean | null;
     fornecedor: FornecedorInfo;
     contasPagar?: TituloResumo[];
-    itens?: { valorTotal: unknown }[];
+    itens?: { valorTotal: unknown; itemId?: string; precoUnitario?: unknown; unidadeId?: string | null }[];
   } | null;
   fornecedor: FornecedorInfo | null;
   itens: ConferenciaItem[];
@@ -305,6 +307,10 @@ export default function DocumentoEntradaDetailPage() {
   const [showAddRow, setShowAddRow] = useState(false);
 
   const [corrigirXml, setCorrigirXml] = useState(false);
+  // Preço da entrada ≠ preço do pedido: pergunta ao usuário (ao sair do campo e
+  // ao salvar). `precoConfirmado[linha]` = valor que ele confirmou manter.
+  const [precoConfirmado, setPrecoConfirmado] = useState<Record<string, string>>({});
+  const [precoPergunta, setPrecoPergunta] = useState<PrecoPergunta | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -657,8 +663,33 @@ export default function DocumentoEntradaDetailPage() {
 
   // Retorna true quando salvou com sucesso — a conclusão depende disso para não
   // concluir com dados desatualizados (ex.: condição de pagamento não persistida).
+  // Linhas cujo preço digitado diverge do preço do pedido (mesma unidade) e
+  // ainda não foram confirmadas pelo usuário.
+  function divergenciaPreco(id: string): Omit<PrecoPergunta, "id"> | null {
+    const ci = conferencia?.itens.find((i) => i.id === id);
+    const ei = editItems.find((e) => e.id === id);
+    if (!ci || !ei || ci.paiId) return null;
+    const pi = conferencia?.pedido?.itens?.find((p) => p.itemId === ci.item.id && (p.unidadeId ?? "") === (ei.unidadeId ?? ""));
+    const pedido = pi ? decimalToNumber(pi.precoUnitario) : 0;
+    const novo = parseFloat(ei.vlrUnitario) || 0;
+    if (!(pedido > 0) || !(novo > 0) || Math.abs(novo - pedido) <= 0.000001) return null;
+    if (precoConfirmado[id] === ei.vlrUnitario) return null;
+    return { descricao: ci.item.descricao, novo, pedido, quantidade: parseFloat(ei.quantidadeRecebida) || 0 };
+  }
+  function perguntarPreco(id: string): boolean {
+    const d = divergenciaPreco(id);
+    if (d) setPrecoPergunta({ id, ...d });
+    return !!d;
+  }
+
   async function salvarConferencia(): Promise<boolean> {
     setValidationError("");
+    const pendente = editItems.find((e) => divergenciaPreco(e.id));
+    if (pendente) {
+      perguntarPreco(pendente.id);
+      setValidationError("Há preço diferente do pedido sem confirmação — confirme ou volte ao preço do pedido.");
+      return false;
+    }
     if (!fornecedorId) { setValidationError("Fornecedor é obrigatório."); return false; }
     if (!tipoNota)     { setValidationError("Tipo é obrigatório."); return false; }
     if (!dtEmissao)    { setValidationError("DT Emissão é obrigatória."); return false; }
@@ -1202,6 +1233,17 @@ export default function DocumentoEntradaDetailPage() {
         );
       })()}
 
+      <PrecoPedidoDialog
+        pergunta={precoPergunta}
+        onFechar={() => setPrecoPergunta(null)}
+        onVoltar={(p) => { updateItemAndCalc(p.id, "vlrUnitario", String(p.pedido)); setPrecoPergunta(null); }}
+        onManter={(p) => {
+          const v = editItems.find((e) => e.id === p.id)?.vlrUnitario ?? "";
+          setPrecoConfirmado((m) => ({ ...m, [p.id]: v }));
+          setValidationError("");
+          setPrecoPergunta(null);
+        }}
+      />
       <CorrigirPorXmlDialog conferenciaId={conferencia.id} open={corrigirXml} onOpenChange={setCorrigirXml} onAplicado={() => load()} />
       <PageHeader
         title={conferencia.numeroCompra ? `Compra ${conferencia.numeroCompra} · Documento de Entrada` : `Documento de Entrada ${conferencia.numero}`}
@@ -1214,14 +1256,13 @@ export default function DocumentoEntradaDetailPage() {
           <div className="flex items-center gap-2">
             <StatusBadge status={conferencia.status} />
             {!modoEdicao && (
-              <Button size="sm" variant="outline" onClick={() => setCorrigirXml(true)} title="Conferir e corrigir os dados da nota e o contas a pagar pelo XML da NF-e">
-                <FileCode2 className="w-4 h-4 mr-1.5" />Corrigir pela NF (XML)
-              </Button>
+              // Dentro da compra a barra da NF já tem "Conferir pelo XML" (mesmo diálogo).
+              <ForaDaCompra>
+                <IconeAcao label="Corrigir pela NF (XML)" onClick={() => setCorrigirXml(true)}><FileCode2 /></IconeAcao>
+              </ForaDaCompra>
             )}
             {canEditStatus && !modoEdicao && (
-              <Button size="sm" onClick={() => setModoEdicao(true)}>
-                <Pencil className="w-4 h-4 mr-1.5" />Editar
-              </Button>
+              <IconeAcao label="Editar" variante="primario" onClick={() => setModoEdicao(true)}><Pencil /></IconeAcao>
             )}
             {modoEdicao && (
               <>
@@ -1242,16 +1283,7 @@ export default function DocumentoEntradaDetailPage() {
               </>
             )}
             {!confirmDelete ? (
-              <Button
-                size="sm"
-                variant="outline"
-                className="text-danger border-danger/30 hover:bg-danger/10 hover:text-danger"
-                onClick={() => setConfirmDelete(true)}
-                disabled={deleting}
-              >
-                <Trash2 className="w-4 h-4 mr-1.5" />
-                Excluir
-              </Button>
+              <IconeAcao label="Excluir" variante="perigo" onClick={() => setConfirmDelete(true)} disabled={deleting}><Trash2 /></IconeAcao>
             ) : (
               <div className="flex items-center gap-1.5 bg-danger/10 border border-danger/30 rounded-lg px-3 py-1.5">
                 <span className="text-xs text-danger font-medium">Confirmar exclusão?</span>
@@ -1282,7 +1314,7 @@ export default function DocumentoEntradaDetailPage() {
         )}
 
         {/* ── Banner: modo edição administrativa ───────────────────────────── */}
-        {isConcluded && isAdmin && (
+        {isConcluded && isAdmin && modoEdicao && (
           <div className="flex items-center gap-2 bg-warning/10 border border-warning/30 text-warning px-4 py-2.5 rounded-xl text-sm">
             <ShieldAlert className="w-4 h-4 text-warning shrink-0" />
             <span className="font-medium">Modo edição administrativa</span>
@@ -1290,9 +1322,10 @@ export default function DocumentoEntradaDetailPage() {
           </div>
         )}
 
-        {/* ── Seção 1: Dados do Documento ───────────────────────────────────── */}
+        {/* ── Dados da nota (esquerda) + Fornecedor (direita) ───────────────── */}
+        <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <EtapaSecao titulo="Dados da nota">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4 gap-x-6 gap-y-4">
 
             {/* Tipo de Documento */}
             <div className="space-y-1.5">
@@ -1438,8 +1471,8 @@ export default function DocumentoEntradaDetailPage() {
             </ForaDaCompra>
           )}
         >
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-x-6 gap-y-4">
-              <div className="space-y-1.5 md:col-span-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+              <div className="space-y-1.5 sm:col-span-2">
                 <Label className={ROTULO}>
                   Fornecedor <span className="text-red-500">*</span>
                 </Label>
@@ -1487,6 +1520,7 @@ export default function DocumentoEntradaDetailPage() {
               )}
             </div>
         </EtapaSecao>
+        </div>
 
         {/* ── Itens ────────────────────────────────────────────────────────── */}
         <EtapaSecao
@@ -1889,6 +1923,7 @@ export default function DocumentoEntradaDetailPage() {
                                 className="w-24 text-right h-7 text-xs"
                                 value={ei.vlrUnitario}
                                 onChange={(e) => updateItemAndCalc(item.id, "vlrUnitario", e.target.value)}
+                                onBlur={() => perguntarPreco(item.id)}
                               />
                               {(() => {
                                 const u = ei.unidades.find((x) => x.unidadeId === ei.unidadeId);

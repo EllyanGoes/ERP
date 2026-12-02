@@ -19,6 +19,7 @@ import InfoHint from "@/components/shared/InfoHint";
 import { cn } from "@/lib/utils";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import DatePicker from "@/components/shared/DatePicker";
+import PrecoPedidoDialog, { type PrecoPergunta } from "@/components/suprimentos/PrecoPedidoDialog";
 import ModoToggle from "@/components/suprimentos/ModoToggle";
 import DuplicatasTab from "@/components/suprimentos/DuplicatasTab";
 import NaturezaCombobox, { type NaturezaOpt } from "@/components/financeiro/NaturezaCombobox";
@@ -310,6 +311,10 @@ export default function NovoDocumentoEntradaPage() {
 
   // Pedido vinculado — button in header
   const [vinculadoPedido, setVinculadoPedido] = useState<PedidoOption | null>(null);
+  // Preço da entrada ≠ preço do pedido: pergunta ao usuário (ao sair do campo
+  // e ao gravar). `precoConfirmado[_key]` = valor que ele confirmou manter.
+  const [precoConfirmado, setPrecoConfirmado] = useState<Record<string, string>>({});
+  const [precoPergunta, setPrecoPergunta] = useState<PrecoPergunta | null>(null);
   const [pcPopoverOpen, setPcPopoverOpen]     = useState(false);
   const [pedidoSearch, setPedidoSearch]       = useState("");
   const [pedidoOptions, setPedidoOptions]     = useState<PedidoOption[]>([]);
@@ -982,8 +987,30 @@ export default function NovoDocumentoEntradaPage() {
   const condicaoNomeAtual = condicoes.find((c) => c.id === condicaoPagamentoId)?.nome
     ?? duplicatasPreview.condicao?.nome ?? null;
 
+  function divergenciaPreco(r: ItemRow): Omit<PrecoPergunta, "id"> | null {
+    if (!vinculadoPedido || r.paiKey || !r.itemId) return null;
+    const pi = vinculadoPedido.itens.find((p) => p.item.id === r.itemId && (p.unidadeId ?? "") === (r.unidadeId ?? ""));
+    const pedido = pi ? decimalToNumber(pi.precoUnitario) : 0;
+    const novo = parseFloat(r.vlrUnitario) || 0;
+    if (!(pedido > 0) || !(novo > 0) || Math.abs(novo - pedido) <= 0.000001) return null;
+    if (precoConfirmado[r._key] === r.vlrUnitario) return null;
+    return { descricao: r.descricao, novo, pedido, quantidade: parseFloat(r.quantidadeRecebida) || 0 };
+  }
+  function perguntarPreco(key: string): boolean {
+    const r = itens.find((x) => x._key === key);
+    const d = r ? divergenciaPreco(r) : null;
+    if (d) setPrecoPergunta({ id: key, ...d });
+    return !!d;
+  }
+
   async function handleSubmit() {
     setError("");
+    const pendentePreco = itens.find((r) => divergenciaPreco(r));
+    if (pendentePreco) {
+      perguntarPreco(pendentePreco._key);
+      setError("Há preço diferente do pedido sem confirmação — confirme ou volte ao preço do pedido.");
+      return;
+    }
 
     if (!fornecedorId) {
       setError("Selecione um fornecedor.");
@@ -1107,6 +1134,17 @@ export default function NovoDocumentoEntradaPage() {
 
   return (
     <div>
+      <PrecoPedidoDialog
+        pergunta={precoPergunta}
+        onFechar={() => setPrecoPergunta(null)}
+        onVoltar={(p) => { updateItemAndCalc(p.id, "vlrUnitario", String(p.pedido)); setPrecoPergunta(null); }}
+        onManter={(p) => {
+          const v = itens.find((r) => r._key === p.id)?.vlrUnitario ?? "";
+          setPrecoConfirmado((m) => ({ ...m, [p.id]: v }));
+          setError("");
+          setPrecoPergunta(null);
+        }}
+      />
       <PageHeader
         title="Novo Documento de Entrada"
         breadcrumbs={[
@@ -1760,6 +1798,7 @@ export default function NovoDocumentoEntradaPage() {
                             min="0"
                             value={row.vlrUnitario}
                             onChange={(e) => updateItemAndCalc(row._key, "vlrUnitario", e.target.value)}
+                            onBlur={() => perguntarPreco(row._key)}
                             className="w-24 ml-auto text-right h-7 text-xs"
                           />
                         </td>

@@ -1446,7 +1446,7 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
     if (de && (!venc || venc < de)) return false;
     if (ate && (!venc || venc > ate)) return false;
     const aberto = c.status === "ABERTA" || c.status === "PARCIAL";
-    if (situacao === "aberto" && !aberto) return false;
+    if (situacao === "aberto" && c.status !== "ABERTA") return false;
     if (situacao === "vencido" && !(aberto && venc && venc < hoje)) return false;
     if (situacao === "parcial" && c.status !== "PARCIAL") return false;
     if (situacao === "pago" && c.status !== "PAGA") return false;
@@ -1463,7 +1463,7 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
       <div className="flex flex-wrap items-center gap-2">
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nº, PC ou produto…" className="h-9 w-64 px-3 text-sm border border-border rounded-lg bg-card focus:outline-none focus:ring-2 focus:ring-info/40" />
         <div className="inline-flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card text-sm">
-          {chip("todos", "Todos")}{chip("aberto", "Em aberto")}{chip("vencido", "Vencidos")}{chip("parcial", "Parciais")}{chip("pago", "Pagos")}
+          {chip("todos", "Todos")}{chip("aberto", "Aberta")}{chip("parcial", "Parcial")}{chip("pago", "Paga")}{chip("vencido", "Vencidos")}
         </div>
         <FiltroPeriodo rotulo="Vencimento" de={de} ate={ate} onChange={(d, a) => { setDe(d); setAte(a); }} />
         {filtrando && (
@@ -1488,6 +1488,8 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
       ) : view === "kanban" ? (
         <TitulosKanban
           tipo="pagar"
+          agrupar="status"
+          mostrarParceiro={false}
           onAbrir={abrir}
           itens={lista.map((c) => ({
             id: c.id, numero: c.numero, fornecedor: null, descricao: c.descricao,

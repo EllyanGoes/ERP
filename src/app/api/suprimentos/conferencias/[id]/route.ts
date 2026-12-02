@@ -38,7 +38,8 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
             orderBy: [{ dataVencimento: "asc" }, { numero: "asc" }],
           },
           // Subtotal do pedido p/ o rateio de encargos na prévia das duplicatas.
-          itens: { select: { valorTotal: true } },
+          // + preço por item: a tela pergunta quando a entrada diverge do pedido.
+          itens: { select: { valorTotal: true, itemId: true, precoUnitario: true, unidadeId: true } },
         },
       },
       fornecedor: {
