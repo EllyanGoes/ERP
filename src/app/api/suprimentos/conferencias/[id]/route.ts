@@ -429,6 +429,11 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
     if (movs.length) {
       await tx.movimentacaoEstoque.deleteMany({ where: { id: { in: movs.map((m) => m.id) } } });
     }
+    // Títulos desta entrada ANTES de apagá-la: a FK ContaPagar.conferenciaId é
+    // SET NULL — depois do delete o filtro por conferenciaId não acha mais nada.
+    const cpsDaEntrada = current.pedidoId
+      ? await tx.contaPagar.findMany({ where: escopoCps(current.pedidoId), select: { id: true } })
+      : [];
     // 3) Conferência (cascade nos itens).
     await tx.conferenciaCompra.delete({ where: { id: params.id } });
 
@@ -441,10 +446,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
     // seus lançamentos, volta o status RECEBIDO→EM_TRANSITO (a entrada deixou de
     // existir) e recomputa o statusFinanceiro.
     if (current.pedidoId) {
-      const cps = await tx.contaPagar.findMany({
-        where: escopoCps(current.pedidoId),
-        select: { id: true },
-      });
+      const cps = cpsDaEntrada;
       if (cps.length > 0) {
         const cpIds = cps.map((c) => c.id);
         await apagarLancamentosContabeis({ origemTipo: { in: ["COMPRA", "PAGAMENTO"] }, origemId: { in: cpIds } }, tx);
