@@ -106,6 +106,28 @@ export default function ColumnResizer() {
     try { localStorage.setItem(lsKey(table), JSON.stringify(w)); } catch { /* storage cheio */ }
   }, [lsKey]);
 
+  // "Restaurar padrão" (menu Colunas do DataTable): apaga as larguras salvas da
+  // tela e devolve as tabelas ao layout automático.
+  useEffect(() => {
+    function reset() {
+      const prefixo = `erp:colw:${uid}:${pathname}#`;
+      try {
+        Object.keys(localStorage).filter((k) => k.startsWith(prefixo)).forEach((k) => localStorage.removeItem(k));
+      } catch { /* ignore */ }
+      const root = document.getElementById("erp-main") || document.body;
+      root.querySelectorAll("table").forEach((t) => {
+        const table = t as HTMLTableElement;
+        if (table.dataset.colw !== "1") return;
+        table.style.tableLayout = ""; table.style.width = ""; table.style.minWidth = "";
+        headerCells(table).forEach((th) => { th.style.width = ""; });
+        delete table.dataset.colw;
+      });
+      setHandles([]);
+    }
+    window.addEventListener("erp:colw-reset", reset);
+    return () => window.removeEventListener("erp:colw-reset", reset);
+  }, [uid, pathname]);
+
   // ── Reaplica larguras salvas às tabelas da tela (e quando o React re-renderiza)
   const applyStored = useCallback(() => {
     const root = document.getElementById("erp-main") || document.body;

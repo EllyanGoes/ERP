@@ -656,7 +656,8 @@ export default function ContasPagarTable({ contas, resumo, soDetalhe }: {
   };
 
   const columns = useMemo<ColumnDef<ContaRow>[]>(() => [
-    { accessorKey: "numero", header: "Número", meta: { className: "whitespace-nowrap" }, cell: ({ row }) => (
+    // w-px: a coluna encolhe ao conteúdo; a folga vai para a Descrição.
+    { accessorKey: "numero", header: "Número", meta: { className: "w-px whitespace-nowrap" }, cell: ({ row }) => (
       <span className="inline-flex items-center gap-1.5">
         {/* Seleção p/ pagamento em lote (o DataTable ignora clique em input). */}
         {podeSelecionar(row.original) ? (
@@ -740,7 +741,7 @@ export default function ContasPagarTable({ contas, resumo, soDetalhe }: {
         return <span className={vencida ? "text-danger font-medium" : "text-muted-foreground"}>{formatDate(row.original.dataVencimento)}</span>;
       },
     },
-    { accessorKey: "valorOriginal", header: "Valor", meta: { className: "whitespace-nowrap", sortTipo: "numero" }, cell: ({ row }) => <span className="font-medium">{formatBRL(decimalToNumber(row.original.valorOriginal))}</span> },
+    { accessorKey: "valorOriginal", header: "Valor", meta: { className: "text-right whitespace-nowrap tabular-nums", sortTipo: "numero" }, cell: ({ row }) => <span className="font-medium">{formatBRL(decimalToNumber(row.original.valorOriginal))}</span> },
     { accessorKey: "status", header: "Status", meta: { className: "whitespace-nowrap" }, cell: ({ row }) => {
       // Status colorido pela MESMA categoria dos blocos de totais: título ABERTO
       // vira Sem vencimento (violeta) / Vencida (vermelho) / A vencer (azul).
@@ -1058,6 +1059,9 @@ export default function ContasPagarTable({ contas, resumo, soDetalhe }: {
         groupBy={groupByFn}
         renderGroupHeader={renderGrupoHeader}
         stickyFirstColumn
+        // v2 (03/12/2026): Número compacto e Valor à direita — descarta o
+        // layout salvo antes p/ todos verem o padrão novo.
+        layoutVersao={2}
       />
       )}
       {/* Barra de seleção (pagamento em lote) — fixa no rodapé enquanto há seleção. */}

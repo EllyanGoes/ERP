@@ -53,11 +53,13 @@ interface Props {
   onVisibilityChange?: (id: string, visible: boolean) => void;
   /** Called when user clicks "Mostrar tudo" */
   onShowAll?: () => void;
+  /** "Restaurar padrão": ordem, visibilidade e larguras originais da tela. */
+  onRestaurar?: () => void;
 }
 
 export default function ColumnConfigurator({
   columns, order, onOrderChange,
-  visibility = {}, onVisibilityChange, onShowAll,
+  visibility = {}, onVisibilityChange, onShowAll, onRestaurar,
 }: Props) {
   const [open, setOpen] = useState(false);
   // Busca (estilo Notion: "Procurar uma propriedade…") — filtra as duas listas.
@@ -253,8 +255,18 @@ export default function ColumnConfigurator({
             </div>
 
             {/* Footer */}
-            <div className="px-3 py-2 border-t border-border bg-muted">
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-border bg-muted">
               <p className="text-[11px] text-muted-foreground">Arraste para reordenar · clique no olho para ocultar</p>
+              {onRestaurar && (
+                <button
+                  type="button"
+                  onClick={() => { onRestaurar(); setOpen(false); }}
+                  title="Volta a ordem, as colunas visíveis e as larguras ao padrão da tela"
+                  className="shrink-0 text-[11px] font-medium text-info hover:underline"
+                >
+                  Restaurar padrão
+                </button>
+              )}
             </div>
           </div>
         </>

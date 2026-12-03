@@ -56,6 +56,9 @@ interface DataTableProps<T> {
   // das ações ⋮): fundo opaco p/ o conteúdo não vazar por baixo + sombra sutil.
   // Opt-in — vale para a 1ª coluna VISÍVEL (a de identificação da linha).
   stickyFirstColumn?: boolean;
+  // Versão do layout padrão: incremente quando o padrão da tela mudar para
+  // descartar ordem/visibilidade salvas antes (o usuário vê o padrão novo).
+  layoutVersao?: number;
 }
 
 export type GroupInfo = { key: string; label: string; ordem?: number | string };
@@ -81,7 +84,7 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-export default function DataTable<T>({ data, columns, searchPlaceholder = "Buscar...", isLoading, onRowClick, globalFilterFn, focusId, getRowId, hideSearch, containerClassName, headerClassName, columnConfig, itemLabel = "registro", toolbarLeft, groupBy, renderGroupHeader, stickyFirstColumn }: DataTableProps<T>) {
+export default function DataTable<T>({ data, columns, searchPlaceholder = "Buscar...", isLoading, onRowClick, globalFilterFn, focusId, getRowId, hideSearch, containerClassName, headerClassName, columnConfig, itemLabel = "registro", toolbarLeft, groupBy, renderGroupHeader, stickyFirstColumn, layoutVersao }: DataTableProps<T>) {
   const pathname = usePathname();
   // Densidade das linhas: preferência da conta (Minha Conta › Tabelas).
   const [compacta] = useTabelaCompacta();
@@ -99,8 +102,16 @@ export default function DataTable<T>({ data, columns, searchPlaceholder = "Busca
   const configuraveis = columns.filter((c) => colId(c) && typeof c.header === "string" && c.header);
   const fixas = columns.filter((c) => !configuraveis.includes(c));
   const allColIds = configuraveis.map(colId);
-  const [colOrder, setColOrder] = usePersistedState<string[]>(`datatable:${pathname}:col-ordem`, allColIds);
-  const [colVis, setColVis] = usePersistedState<Record<string, boolean>>(`datatable:${pathname}:col-vis`, {});
+  const vLayout = layoutVersao ? `:v${layoutVersao}` : "";
+  const [colOrder, setColOrder] = usePersistedState<string[]>(`datatable:${pathname}${vLayout}:col-ordem`, allColIds);
+  const [colVis, setColVis] = usePersistedState<Record<string, boolean>>(`datatable:${pathname}${vLayout}:col-vis`, {});
+  // "Restaurar padrão" do menu Colunas: ordem/visibilidade originais + larguras
+  // (as do ColumnResizer, que escuta o evento).
+  const restaurarLayout = () => {
+    setColOrder(allColIds);
+    setColVis({});
+    window.dispatchEvent(new CustomEvent("erp:colw-reset"));
+  };
   // Ordem efetiva: a persistida (só ids que ainda existem) + colunas novas no fim.
   const ordemEfetiva = [
     ...colOrder.filter((id) => allColIds.includes(id)),
@@ -324,6 +335,7 @@ export default function DataTable<T>({ data, columns, searchPlaceholder = "Busca
               visibility={colVis}
               onVisibilityChange={(id, visible) => setColVis((prev) => ({ ...prev, [id]: visible }))}
               onShowAll={() => setColVis({})}
+              onRestaurar={restaurarLayout}
             />
           )}
         </div>
@@ -357,13 +369,15 @@ export default function DataTable<T>({ data, columns, searchPlaceholder = "Busca
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
-                            <button className="flex items-center gap-1 hover:text-foreground transition-colors" />
+                            // inline-flex: respeita o text-align do TH (colunas numéricas à direita).
+                            <button className="group/th inline-flex items-center gap-1 hover:text-foreground transition-colors" />
                           }
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
                           {header.column.getIsSorted() === "asc" ? <ArrowUp className="h-3 w-3 text-info" />
                             : header.column.getIsSorted() === "desc" ? <ArrowDown className="h-3 w-3 text-info" />
-                            : header.column.getCanSort() ? <ArrowUpDown className="h-3 w-3 text-muted-foreground/50" /> : null}
+                            // Sem ordenação: o ícone só aparece no hover (cabeçalho mais limpo).
+                            : header.column.getCanSort() ? <ArrowUpDown className="h-3 w-3 text-muted-foreground/50 opacity-0 group-hover/th:opacity-100 transition-opacity" /> : null}
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start" className="w-auto min-w-44">
                           {header.column.getCanSort() && (
@@ -436,8 +450,8 @@ export default function DataTable<T>({ data, columns, searchPlaceholder = "Busca
         </Table>
       </div>
       {/* Pagination */}
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>{table.getFilteredRowModel().rows.length} registros</span>
+      {/* A contagem já está na barra superior — o rodapé fica só com a paginação. */}
+      <div className="flex items-center justify-end text-sm text-muted-foreground">
         <div className="flex items-center gap-1">
           <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => table.setPageIndex(0)} disabled={!table.getCanPreviousPage()}>
             <ChevronsLeft className="h-4 w-4" />
