@@ -2,8 +2,9 @@
 
 // Comprovante do Documento de Entrada: foto/scan do cupom, NF em papel,
 // orçamento ou recibo. Obrigatório para concluir quando a entrada não tem o
-// XML da NF-e (regra em lib/comprovante-entrada). No celular, "Tirar foto" abre
-// a câmera; fotos são reduzidas no navegador antes de subir (limite da Vercel).
+// XML da NF-e (regra em lib/comprovante-entrada). No computador: arrastar e
+// soltar (PDF da scaneadora) ou "Enviar arquivo"; "Tirar foto" só aparece em
+// celular/tablet. Fotos são reduzidas no navegador antes de subir (limite da Vercel).
 import { useEffect, useRef, useState } from "react";
 import { Camera, FileText, Loader2, Paperclip, Trash2, CheckCircle2, AlertTriangle } from "lucide-react";
 import SelectMenu from "@/components/shared/SelectMenu";
@@ -45,6 +46,10 @@ export default function ComprovantesEntrada({ conferenciaId, temXml, editavel = 
   const [tipoDoc, setTipoDoc] = useState("CUPOM");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
+  const [arrastando, setArrastando] = useState(false);
+  // Câmera só faz sentido em aparelho de toque (celular/tablet).
+  const [toque, setToque] = useState(false);
+  useEffect(() => { setToque(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches); }, []);
   const fotoRef = useRef<HTMLInputElement>(null);
   const arqRef = useRef<HTMLInputElement>(null);
   const base = `/api/suprimentos/conferencias/${conferenciaId}/anexos`;
@@ -93,18 +98,27 @@ export default function ComprovantesEntrada({ conferenciaId, temXml, editavel = 
       </div>
 
       {editavel && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          onDragOver={(e) => { e.preventDefault(); setArrastando(true); }}
+          onDragLeave={() => setArrastando(false)}
+          onDrop={(e) => { e.preventDefault(); setArrastando(false); enviar(e.dataTransfer.files); }}
+          className={cn("flex flex-wrap items-center gap-2 rounded-lg border-2 border-dashed px-3 py-2.5 transition-colors",
+            arrastando ? "border-info bg-info/5" : "border-border")}
+        >
           <div className="w-52"><SelectMenu value={tipoDoc} options={TIPOS} onChange={setTipoDoc} /></div>
           <input ref={fotoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => enviar(e.target.files)} />
           <input ref={arqRef} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => enviar(e.target.files)} />
-          <button type="button" disabled={enviando} onClick={() => fotoRef.current?.click()}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-card text-sm hover:bg-muted disabled:opacity-50">
-            <Camera className="w-4 h-4" /> Tirar foto
-          </button>
+          {toque && (
+            <button type="button" disabled={enviando} onClick={() => fotoRef.current?.click()}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-card text-sm hover:bg-muted disabled:opacity-50">
+              <Camera className="w-4 h-4" /> Tirar foto
+            </button>
+          )}
           <button type="button" disabled={enviando} onClick={() => arqRef.current?.click()}
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-card text-sm hover:bg-muted disabled:opacity-50">
             <Paperclip className="w-4 h-4" /> Enviar arquivo
           </button>
+          {!toque && !enviando && <span className="text-xs text-muted-foreground">ou arraste o PDF/imagem do scanner para cá</span>}
           {enviando && <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Enviando…</span>}
         </div>
       )}

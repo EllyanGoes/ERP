@@ -11,7 +11,7 @@ import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, ArrowLeft, CalendarClock, CheckCircle2, ClipboardList, FileText, GanttChart, Loader2,
-  ExternalLink, PackageCheck, RefreshCw, ShoppingCart, Wallet, XCircle,
+  ExternalLink, PackageCheck, Paperclip, RefreshCw, ShoppingCart, Wallet, XCircle,
 } from "lucide-react";
 import StatusBadge from "@/components/shared/StatusBadge";
 import EmpresaTag from "@/components/shared/EmpresaTag";
@@ -28,6 +28,7 @@ import EditarPedidoTela from "@/app/(erp)/suprimentos/pedidos-compra/[id]/editar
 import AnaliseCotacaoTela from "@/app/(erp)/suprimentos/cotacoes/[id]/analise/page";
 import CancelarCompraDialog from "@/components/compras/CancelarCompraDialog";
 import NfCompra from "@/components/compras/NfCompra";
+import ComprovantesEntrada from "@/components/suprimentos/ComprovantesEntrada";
 import { EtapaSecao, tabela } from "@/components/compras/etapa/EtapaUI";
 
 type Doc = { id: string; numero: string; status: string; numeroNF?: string | null; pedidoId?: string | null };
@@ -50,6 +51,8 @@ type Compra = {
   docAtual: Record<EtapaCompra, string | null>;
   nfs?: { pedidoId: string | null; numero: string; serie: string | null; origem: string | null }[];
   documentos: Record<EtapaCompra, Doc[]>;
+  comprovantes?: { id: string; numero: string; status: string; temXml: boolean; anexos: number; falta: boolean }[];
+  arquivos?: { id: string; origem: "NF" | "COTACAO" | "TITULO"; ref: string; nome: string; url: string; tipo: string; em: string | null }[];
   pagamentos: {
     id: string; numero: string; descricao: string; status: string; antecipado: boolean; parcela: string | null;
     vencimento: string | null; pagoEm: string | null; valor: number; pago: number; forma: string | null;
@@ -62,8 +65,8 @@ type Compra = {
   fases: { etapa: EtapaCompra; inicio: string; fim: string | null; emAndamento: boolean }[];
 };
 
-type Aba = EtapaCompra | "pagamentos" | "timeline";
-const ABAS_EXTRAS: Aba[] = ["pagamentos", "timeline"];
+type Aba = EtapaCompra | "pagamentos" | "arquivos" | "timeline";
+const ABAS_EXTRAS: Aba[] = ["pagamentos", "arquivos", "timeline"];
 
 const ETAPAS: { etapa: EtapaCompra; label: string; sigla: string; icon: typeof ClipboardList }[] = [
   { etapa: "solicitacao", label: "Solicitação", sigla: "SC", icon: ClipboardList },
@@ -249,6 +252,59 @@ function Pagamentos({ compra }: { compra: Compra }) {
           </tbody>
         </table>
       </EtapaSecao>
+    </div>
+  );
+}
+
+// ── Arquivos: comprovante da entrada (obrigatório sem XML) + anexos do processo ─
+const ORIGEM_ARQUIVO: Record<string, string> = { NF: "Nota fiscal", COTACAO: "Proposta da cotação", TITULO: "Título a pagar" };
+
+function Arquivos({ compra, onMudou }: { compra: Compra; onMudou: () => void }) {
+  const comps = compra.comprovantes ?? [];
+  const outros = compra.arquivos ?? [];
+  return (
+    <div className="mx-8 my-6 space-y-5">
+      {comps.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-card py-10 text-center text-sm text-muted-foreground">
+          O comprovante da compra (cupom, nota em papel, orçamento ou recibo) é anexado aqui quando a entrada for criada.
+        </div>
+      ) : comps.map((c) => (
+        <EtapaSecao
+          key={c.id}
+          titulo={<>Comprovante da entrada{comps.length > 1 ? <span className="ml-1.5 font-mono text-xs text-muted-foreground">{c.numero}</span> : null}</>}
+          icone={<Paperclip className="w-4 h-4" />}
+        >
+          <ComprovantesEntrada conferenciaId={c.id} temXml={c.temXml} onMudou={(n) => { if ((n > 0) === c.falta) onMudou(); }} />
+        </EtapaSecao>
+      ))}
+      {outros.length > 0 && (
+        <EtapaSecao titulo="Outros arquivos da compra" semPadding>
+          <table className={tabela.table}>
+            <thead className={tabela.thead}>
+              <tr>
+                <th className={tabela.th}>Origem</th>
+                <th className={tabela.th}>Referência</th>
+                <th className={tabela.th}>Arquivo</th>
+                <th className={tabela.th}>Data</th>
+              </tr>
+            </thead>
+            <tbody>
+              {outros.map((a) => (
+                <tr key={a.id} className={tabela.tr}>
+                  <td className={tabela.td}>{ORIGEM_ARQUIVO[a.origem] ?? a.origem}</td>
+                  <td className={cn(tabela.td, "whitespace-nowrap")}>{a.ref}</td>
+                  <td className={tabela.td}>
+                    <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-info hover:underline">
+                      <Paperclip className="w-3.5 h-3.5" />{a.nome}
+                    </a>
+                  </td>
+                  <td className={cn(tabela.td, "whitespace-nowrap text-muted-foreground")}>{a.em ? formatDate(a.em) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </EtapaSecao>
+      )}
     </div>
   );
 }
@@ -461,6 +517,9 @@ export default function CompraDetalhe({
     : etapaDaAba === "entrada" ? compra.documentos.entrada.find((d) => d.id === docId)?.pedidoId ?? null
     : null;
   const nfsCabecalho = compra.nfs ?? [];
+  const faltaComprovante = (compra.comprovantes ?? []).some((c) => c.falta);
+  const qtdArquivos = (compra.comprovantes ?? []).reduce((s, c) => s + c.anexos, 0) + (compra.arquivos ?? []).filter((a) => a.origem !== "NF").length;
+  const comprovanteDaAba = etapaDaAba === "entrada" ? (compra.comprovantes ?? []).find((c) => c.id === docId) : undefined;
 
   return (
     <div>
@@ -610,6 +669,19 @@ export default function CompraDetalhe({
           </button>
           <button
             type="button"
+            onClick={() => irPara("arquivos")}
+            className={cn(
+              "flex items-center gap-2 px-3.5 py-2 text-sm border-b-2 -mb-px transition-colors",
+              aba === "arquivos" ? "border-primary text-foreground font-semibold" : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+            title={faltaComprovante ? "Falta o comprovante da entrada" : undefined}
+          >
+            <Paperclip className="w-4 h-4" /> Arquivos
+            {qtdArquivos > 0 && <span className="text-xs text-muted-foreground">{qtdArquivos}</span>}
+            {faltaComprovante && <span className="w-1.5 h-1.5 rounded-full bg-danger" />}
+          </button>
+          <button
+            type="button"
             onClick={() => irPara("timeline")}
             className={cn(
               "flex items-center gap-2 px-3.5 py-2 text-sm border-b-2 -mb-px transition-colors",
@@ -661,12 +733,23 @@ export default function CompraDetalhe({
         </>
       ) : aba === "pagamentos" ? (
         <Pagamentos compra={compra} />
+      ) : aba === "arquivos" ? (
+        <Arquivos compra={compra} onMudou={load} />
       ) : aba === "timeline" ? (
         <Timeline compra={compra} />
       ) : docId && Tela ? (
         <>
           {pedidoDaNf && (etapaDaAba === "pedido" || etapaDaAba === "entrada") && (
             <NfCompra key={`${pedidoDaNf}:${etapaDaAba}`} pedidoId={pedidoDaNf} aba={etapaDaAba} onAlterado={() => { setVersaoNf((v) => v + 1); load(); }} />
+          )}
+          {comprovanteDaAba?.falta && (
+            <div className="mx-8 mt-4 flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm text-warning">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>Falta o comprovante (cupom, nota em papel, orçamento ou recibo) — sem ele a entrada não conclui.</span>
+              <button type="button" onClick={() => irPara("arquivos")} className="ml-auto inline-flex items-center gap-1 font-medium hover:underline">
+                <Paperclip className="w-4 h-4" /> Anexar em Arquivos
+              </button>
+            </div>
           )}
           <CompraEmbutidaProvider key={`${docId}:${versaoNf}`} docId={docId} abrir={abrir}>
             <Tela />

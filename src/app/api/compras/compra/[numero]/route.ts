@@ -67,7 +67,7 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
       select: {
         id: true, numero: true, numeroAntigo: true, status: true, valorTotal: true, descricao: true, createdAt: true, updatedAt: true,
         dataEntregaPrevista: true, fornecedor: FORNECEDOR, itens: ITENS,
-        nfOrigem: true, nfNumero: true, nfSerie: true,
+        nfOrigem: true, nfNumero: true, nfSerie: true, nfChave: true, nfAnexoUrl: true, nfAnexoNome: true, nfVinculadaEm: true,
         conferencia: { select: { id: true, status: true } },
         aprovacoes: { select: { createdAt: true, respondidoEm: true, status: true, observacao: true, aprovador: { select: { nome: true } } }, orderBy: { createdAt: "asc" } },
       },
@@ -77,8 +77,9 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
       orderBy: { createdAt: "asc" },
       select: {
         id: true, numero: true, status: true, pedidoId: true, numeroNF: true, vrTotal: true, createdAt: true,
-        dataConferencia: true, dtEmissao: true,
+        dataConferencia: true, dtEmissao: true, chaveNFe: true,
         fornecedor: FORNECEDOR, itens: ITENS,
+        anexos: { orderBy: { createdAt: "asc" }, select: { id: true } },
       },
     }),
   ]);
@@ -116,6 +117,45 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
         },
       })
     : [];
+
+  // ── Arquivos da compra (aba Arquivos) ─────────────────────────────────────
+  // Comprovante por entrada (obrigatório sem XML da NF-e) + demais anexos do
+  // processo, só leitura aqui: NF vinculada no pedido, propostas da cotação e
+  // anexos dos títulos a pagar.
+  const xml = (c: string | null | undefined) => (c ?? "").replace(/\D/g, "").length === 44;
+  const [anexosCotacao, anexosTitulos] = await Promise.all([
+    cts.length
+      ? prisma.anexoCotacaoFornecedor.findMany({
+          where: { cotacaoFornecedor: { cotacaoId: { in: cts.map((c) => c.id) } } },
+          select: { id: true, nome: true, url: true, tipo: true, createdAt: true, cotacaoFornecedor: { select: { fornecedor: FORNECEDOR } } },
+        })
+      : Promise.resolve([]),
+    titulos.length
+      ? prisma.anexoTitulo.findMany({
+          where: { contaPagarId: { in: titulos.map((t) => t.id) } },
+          select: { id: true, nome: true, url: true, tipo: true, createdAt: true, contaPagar: { select: { numero: true } } },
+        })
+      : Promise.resolve([]),
+  ]);
+  const comprovantes = des.map((d) => {
+    const pc = pcs.find((p) => p.id === d.pedidoId);
+    const temXml = xml(d.chaveNFe) || (pc?.nfOrigem !== "PAPEL" && xml(pc?.nfChave));
+    const anexos = d.anexos.length + (pc?.nfAnexoUrl ? 1 : 0);
+    return { id: d.id, numero: d.numero, status: d.status, temXml, anexos, falta: !temXml && anexos === 0 };
+  });
+  const arquivos = [
+    ...pcs.filter((p) => p.nfAnexoUrl).map((p) => ({
+      id: `nf:${p.id}`, origem: "NF", ref: p.nfNumero ? `NF ${p.nfNumero}` : p.numero, nome: p.nfAnexoNome ?? "Anexo da NF",
+      url: p.nfAnexoUrl!, tipo: "", em: p.nfVinculadaEm?.toISOString() ?? null,
+    })),
+    ...anexosCotacao.map((a) => ({
+      id: a.id, origem: "COTACAO", ref: nomeFornecedor(a.cotacaoFornecedor.fornecedor) ?? "Cotação", nome: a.nome,
+      url: a.url, tipo: a.tipo, em: a.createdAt.toISOString(),
+    })),
+    ...anexosTitulos.map((a) => ({
+      id: a.id, origem: "TITULO", ref: a.contaPagar?.numero ?? "Título", nome: a.nome, url: a.url, tipo: a.tipo, em: a.createdAt.toISOString(),
+    })),
+  ];
 
   const ids = [...scs, ...cts, ...pcs, ...des].map((d) => d.id);
   // `numero` aqui é o que a Timeline mostra: só o do pedido, e só quando
@@ -265,6 +305,8 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
       ...pcs.filter((p) => p.nfNumero).map((p) => ({ pedidoId: p.id as string | null, numero: p.nfNumero!, serie: p.nfSerie, origem: p.nfOrigem })),
       ...des.filter((d) => d.numeroNF && !pcs.some((p) => p.id === d.pedidoId && p.nfNumero)).map((d) => ({ pedidoId: d.pedidoId, numero: d.numeroNF!, serie: null as string | null, origem: "DE" as string | null })),
     ],
+    comprovantes,
+    arquivos,
     pagamentos: titulos.map((t) => ({
       id: t.id, numero: t.numero, descricao: t.descricao, status: t.status, antecipado: t.antecipado,
       parcela: t.parcelaTotal ? `${t.parcelaNumero}/${t.parcelaTotal}` : null,

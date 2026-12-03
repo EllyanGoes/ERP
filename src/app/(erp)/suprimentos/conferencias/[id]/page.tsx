@@ -1525,12 +1525,15 @@ export default function DocumentoEntradaDetailPage() {
         </div>
 
         {/* ── Comprovante (foto/scan) — obrigatório sem XML da NF-e ───────── */}
-        <EtapaSecao titulo="Comprovante">
-          <ComprovantesEntrada
-            conferenciaId={conferencia.id}
-            temXml={(conferencia.chaveNFe ?? "").replace(/\D/g, "").length === 44}
-          />
-        </EtapaSecao>
+        {/* Dentro da compra o comprovante fica na aba Arquivos. */}
+        <ForaDaCompra>
+          <EtapaSecao titulo="Comprovante">
+            <ComprovantesEntrada
+              conferenciaId={conferencia.id}
+              temXml={(conferencia.chaveNFe ?? "").replace(/\D/g, "").length === 44}
+            />
+          </EtapaSecao>
+        </ForaDaCompra>
 
         {/* ── Itens ────────────────────────────────────────────────────────── */}
         <EtapaSecao
