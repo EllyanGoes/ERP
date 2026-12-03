@@ -5111,6 +5111,7 @@ model Documento {
   acessos         DocumentoAcesso[]
   logs            DocumentoLog[]
   favoritos       DocumentoFavorito[]
+  mapaAreas       MapaArea[]
 
   contratoId String?
   contrato   Contrato? @relation(fields: [contratoId], references: [id])
@@ -6150,6 +6151,7 @@ model Contrato {
   aditivos             ContratoAditivo[]
   eventos              ContratoEvento[]
   documentos           Documento[]
+  mapaAreas            MapaArea[]
 
   @@unique([empresaId, numero])
   @@index([empresaId, status, fim])
@@ -6824,6 +6826,8 @@ model Processo {
   acessosExternos        ProcessoAcessoExterno[]
   // §8.3 — destino dos depósitos judiciais (levantado / convertido em pagamento)
   depositoDestinos       ProcessoDepositoDestino[]
+  // Mapa de Áreas — polígonos (imóvel, jazida, APP…) ligados ao processo
+  mapaAreas              MapaArea[]
 
   @@unique([empresaId, codigo])
   @@index([empresaId, situacao])
@@ -7048,4 +7052,55 @@ model FiscalComentario {
   createdAt DateTime @default(now())
 
   @@index([empresaId, chave])
+}
+
+// ── Mapa de Áreas ────────────────────────────────────────────────────────────
+// Camadas agrupam os polígonos (Imóveis, Jazidas, APP/Reserva legal, Fábrica…).
+model MapaCamada {
+  id            String     @id @default(cuid())
+  empresaId     String
+  nome          String
+  cor           String     @default("#f97316") // hex
+  ordem         Int        @default(0)
+  visivelPadrao Boolean    @default(true)
+  criadoPor     String?
+  atualizadoPor String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  areas         MapaArea[]
+
+  @@index([empresaId])
+}
+
+// Polígono (Polygon/MultiPolygon, WGS84) guardado como GeoJSON Feature.
+// areaHa/perimetroM/centro são recalculados no servidor (turf) a cada gravação.
+model MapaArea {
+  id                String      @id @default(cuid())
+  empresaId         String
+  camadaId          String?
+  nome              String
+  descricao         String?
+  geojson           Json
+  areaHa            Decimal     @db.Decimal(14, 4)
+  perimetroM        Decimal     @db.Decimal(14, 2)
+  centroLat         Float
+  centroLng         Float
+  cor               String?
+  tags              String[]    @default([])
+  processoId        String?
+  contratoId        String?
+  documentoOrigemId String? // arquivo original (KML/SHP…) no GED
+  criadoPor         String?
+  atualizadoPor     String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  camada            MapaCamada? @relation(fields: [camadaId], references: [id], onDelete: SetNull)
+  processo          Processo?   @relation(fields: [processoId], references: [id], onDelete: SetNull)
+  contrato          Contrato?   @relation(fields: [contratoId], references: [id], onDelete: SetNull)
+  documentoOrigem   Documento?  @relation(fields: [documentoOrigemId], references: [id], onDelete: SetNull)
+
+  @@index([empresaId])
+  @@index([camadaId])
+  @@index([processoId])
+  @@index([contratoId])
 }

@@ -25,7 +25,9 @@ export type TipoLixeira =
   // Manutenção: OS excluída (motivo na descrição)
   | "ORDEM_MANUTENCAO"
   // Processos externos (docs/processos-prd.md)
-  | "PROCESSO";
+  | "PROCESSO"
+  // Mapa de Áreas: polígono excluído (GeoJSON no snapshot)
+  | "MAPA_AREA";
 
 type Db = Pick<Prisma.TransactionClient, "lixeira">;
 

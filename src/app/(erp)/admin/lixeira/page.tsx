@@ -52,6 +52,7 @@ const TIPO_LABEL: Record<string, string> = {
   EVENTO_COLABORADOR: "Evento do colaborador",
   ORDEM_MANUTENCAO: "OS de manutenção",
   PROCESSO: "Processo externo",
+  MAPA_AREA: "Área do mapa (polígono)",
 };
 
 const TIPOS = Object.keys(TIPO_LABEL);

@@ -270,6 +270,16 @@ export const MODULOS: ModuloDef[] = [
     ],
   },
   {
+    // Mapa de Áreas — visão satélite/relevo e polígonos (imóveis, jazidas, APP…).
+    key: "mapa",
+    label: "Mapa de Áreas",
+    group: "Documentos",
+    recursos: [
+      { key: "areas",   label: "Áreas (polígonos)", acoes: ["ver", "inserir", "editar", "excluir"] },
+      { key: "camadas", label: "Camadas",           acoes: ["ver", "inserir", "editar", "excluir"] },
+    ],
+  },
+  {
     key: "documentos",
     label: "Documentos",
     group: "Documentos",

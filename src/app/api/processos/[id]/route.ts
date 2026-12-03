@@ -21,7 +21,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       prazos: { orderBy: [{ status: "asc" }, { vence: "asc" }], include: { contaPagar: { select: { id: true, numero: true, status: true, valorOriginal: true, valorPago: true } } } },
       partes: { orderBy: { papel: "asc" } },
       bens: { orderBy: { createdAt: "asc" }, select: { id: true, observacao: true, imobilizado: { select: { id: true, descricao: true, status: true, dataAquisicao: true } } } },
-      _count: { select: { credenciais: true, contasPagar: true, contasReceber: true, acessosExternos: { where: { revogadoEm: null } } } },
+      _count: { select: { credenciais: true, contasPagar: true, contasReceber: true, acessosExternos: { where: { revogadoEm: null } }, mapaAreas: true } },
       documentos: {
         orderBy: { createdAt: "desc" },
         select: { id: true, titulo: true, numero: true, emissao: true, confidencial: true, createdAt: true, categoria: { select: { nome: true } }, versaoVigente: { select: { nome: true, tamanho: true } } },

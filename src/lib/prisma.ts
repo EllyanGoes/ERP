@@ -82,6 +82,8 @@ const MODELOS_ESCOPADOS = new Set<string>([
   "ManutAtivo", "ManutSolicitacao", "ManutOrdem", "ManutPlano",
   // Processos externos — docs/processos-prd.md (andamentos/prazos/partes escopam via pai)
   "Processo",
+  // Mapa de Áreas (camadas e polígonos por empresa)
+  "MapaCamada", "MapaArea",
 ])
 
 // Mapas montados uma vez a partir do dmmf:

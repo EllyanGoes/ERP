@@ -20,7 +20,7 @@ const AREA_DO_MODULO: Record<string, keyof typeof AREAS> = {
   almoxarifado: "suprimentos", compras: "suprimentos",
   financeiro: "financeiro", contabilidade: "financeiro", fiscal: "financeiro",
   rh: "pessoas", sst: "pessoas",
-  pcm: "operacao", pcp: "operacao", processos: "operacao",
+  pcm: "operacao", pcp: "operacao", processos: "operacao", mapa: "operacao",
   contratos: "gestao", projetos: "gestao", documentos: "gestao", investimentos: "gestao",
   configuracoes: "cadastros",
 };

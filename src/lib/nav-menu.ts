@@ -72,6 +72,7 @@ import {
   Filter,
   UserPlus,
   Globe,
+  Globe2,
   FolderKanban,
   Kanban,
   ListTodo,
@@ -470,6 +471,22 @@ export const mainModules: Module[] = [
         kind: "Relatórios",
         items: [
           { href: "/processos/relatorios/provisoes", label: "Provisões (CPC 25)", icon: FileBarChart2 },
+        ],
+      },
+    ],
+  },
+  {
+    // Mapa de Áreas: satélite/relevo 3D + polígonos (imóveis, jazidas, APP…).
+    // Módulo próprio (não dentro de Processos): as áreas servem a processos,
+    // contratos, jazidas/licenças e fábrica — permissão "mapa" em modules.ts.
+    id: "mapa",
+    label: "Mapa de Áreas",
+    icon: Globe2,
+    sections: [
+      {
+        kind: "Geral",
+        items: [
+          { href: "/mapa", label: "Mapa de Áreas", icon: Globe2, exact: true },
         ],
       },
     ],

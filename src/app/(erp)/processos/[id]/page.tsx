@@ -26,6 +26,7 @@ import DocumentoProcessoDialog from "@/components/processos/DocumentoProcessoDia
 import AbaAcesso from "@/components/processos/AbaAcesso";
 import AbaFinanceiro from "@/components/processos/AbaFinanceiro";
 import AbaExterno from "@/components/processos/AbaExterno";
+import AbaMapa from "@/components/processos/AbaMapa";
 import BensProcesso, { type BemLigado } from "@/components/processos/BensProcesso";
 import { calcularVencimento, descreverContagem } from "@/lib/dias-uteis";
 import { fmtCampoBR } from "@/components/financeiro/PagamentoTituloForm";
@@ -48,7 +49,7 @@ type Processo = {
   abertoEm: string | null; encerradoEm: string | null; responsavelId: string | null; responsavel: { id: string; nome: string } | null; advogado: string | null;
   valorCausa: string | null; riscoPerda: string | null; confidencial: boolean; imovel: string | null; tags: string[]; observacoes: string | null; diasSemAndamentoAlerta: number;
   andamentos: Andamento[]; prazos: Prazo[]; partes: Parte[]; documentos: Doc[]; pendencias: Pendencia[]; bens: BemLigado[];
-  _count: { credenciais: number; contasPagar: number; contasReceber: number; acessosExternos: number };
+  _count: { credenciais: number; contasPagar: number; contasReceber: number; acessosExternos: number; mapaAreas?: number };
   datajudAtivo: boolean; datajudTribunal: string | null; datajudUltimaConsulta: string | null; datajudUltimoErro: string | null; datajudClasse: string | null; datajudOrgaoJulgador: string | null;
 };
 const SELO_IMPORTANCIA: Record<string, { label: string; cls: string }> = {
@@ -66,7 +67,7 @@ function haQuanto(iso: string) {
   const d = Math.round(h / 24);
   return d === 1 ? "há 1 dia" : `há ${d} dias`;
 }
-const ABAS = ["linha", "prazos", "documentos", "partes", "acesso", "financeiro", "externo", "dados"] as const;
+const ABAS = ["linha", "prazos", "documentos", "partes", "mapa", "acesso", "financeiro", "externo", "dados"] as const;
 type Aba = (typeof ABAS)[number];
 const dia = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 
@@ -207,6 +208,7 @@ export default function ProcessoPage() {
   const abas: { id: Aba; label: string; n?: number }[] = [
     { id: "linha", label: "Linha do tempo", n: p.andamentos.length }, { id: "prazos", label: "Prazos", n: pendentes.length },
     { id: "documentos", label: "Documentos", n: p.documentos.length }, { id: "partes", label: "Partes e bens", n: p.partes.length + p.bens.length },
+    { id: "mapa", label: "Mapa", n: p._count.mapaAreas },
     { id: "acesso", label: "Acesso", n: p._count.credenciais }, { id: "financeiro", label: "Financeiro", n: p._count.contasPagar + p._count.contasReceber },
     { id: "externo", label: "Acesso externo", n: p._count.acessosExternos }, { id: "dados", label: "Dados" },
   ];
@@ -378,6 +380,7 @@ export default function ProcessoPage() {
           </div>
         )}
 
+        {aba === "mapa" && <AbaMapa processoId={p.id} />}
         {aba === "acesso" && <AbaAcesso processoId={p.id} />}
         {aba === "financeiro" && <AbaFinanceiro processo={{ id: p.id, codigo: p.codigo }} />}
         {aba === "externo" && <AbaExterno processo={{ id: p.id, codigo: p.codigo, titulo: p.titulo }} documentos={p.documentos.map((d) => ({ id: d.id, titulo: d.titulo }))} pode={pode} onMudou={load} />}

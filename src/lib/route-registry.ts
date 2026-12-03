@@ -29,7 +29,7 @@ import {
   Landmark, Wallet, FolderTree, Repeat, CalendarClock, FileCheck2,
   Megaphone, Target, Map as MapIcon,
   Receipt, Hash, Scale,
-  Filter, UserPlus, Globe, LineChart,
+  Filter, UserPlus, Globe, Globe2, LineChart,
   QrCode,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -178,6 +178,9 @@ const ROTAS_MANUAIS: RouteEntry[] = [
   { href: "/projetos/minhas-tarefas",              label: "Minhas Tarefas",          group: "Projetos",       section: "Geral",            icon: ListTodo, keywords: "minhas tarefas pendentes atrasadas prazo hoje semana projeto kanban" },
   { href: "/projetos/agenda",                      label: "Agenda",                  group: "Projetos",       section: "Geral",            icon: CalendarDays, keywords: "agenda prazos datas finais calendario mac google ics assinar feed" },
   { href: "/investimentos",                        label: "Carteira B3",             group: "Investimentos",  section: "Geral",            icon: LineChart, keywords: "investimentos carteira b3 ações fii bolsa cotações proventos dividendos" },
+
+  // ── Mapa de Áreas ──
+  { href: "/mapa",                                 label: "Mapa de Áreas",           group: "Mapa de Áreas",  section: "Geral",            icon: Globe2, keywords: "mapa satélite google earth polígono área hectare ha imóvel fazenda terreno jazida argila licença app reserva legal sigef incra car kml kmz shapefile geojson relevo 3d medir régua" },
 
   // ── Documentos ──
   { href: "/documentos",                           label: "Documentos (Acervo)",     group: "Documentos",     section: "Geral",            icon: FileArchive, keywords: "documentos ged certidão licença alvará contrato apólice seguro procuração drive arquivo acervo pastas enviar upload" },
