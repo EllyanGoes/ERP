@@ -63,7 +63,7 @@ export default function AbastecimentoForm({ onCriado, onCancelar }: { onCriado: 
   async function salvar() {
     setErro("");
     if (!ativoId && !veiculo.trim()) return setErro("Informe o veículo/máquina (da lista ou digitado).");
-    if (origem === "POSTO" && !fornecedorId) return setErro("Informe o posto.");
+    if (origem === "POSTO" && !fornecedorId && pagamento === "FATURA") return setErro("Informe o posto do abastecimento faturado.");
     if (origem === "POSTO" && !(v && v > 0)) return setErro("Informe o valor.");
     if (origem === "TANQUE" && !(l && l > 0)) return setErro("Informe os litros.");
     if (origem === "TANQUE" && !centroCustoId) return setErro("Informe o centro de custo.");
@@ -97,7 +97,7 @@ export default function AbastecimentoForm({ onCriado, onCancelar }: { onCriado: 
         <div className="space-y-1"><Label className={ROT}>Data</Label><DatePicker value={data} onChange={(x) => setData(x || hoje())} /></div>
         {origem === "POSTO" ? (
           <div className="space-y-1"><Label className={ROT}>Posto</Label>
-            <ComboboxWithCreate options={fd.postos.map((p) => ({ value: p.id, label: p.nome }))} value={fornecedorId} onChange={setFornecedorId} allowNone={false} placeholder="Selecionar posto…" createHref="/suprimentos/fornecedores/novo" createLabel="fornecedor" />
+            <ComboboxWithCreate options={fd.postos.map((p) => ({ value: p.id, label: p.nome }))} value={fornecedorId} onChange={setFornecedorId} noneLabel="— não identificado —" placeholder="Selecionar posto…" createHref="/suprimentos/fornecedores/novo" createLabel="fornecedor" />
           </div>
         ) : (
           <div className="space-y-1"><Label className={ROT}>Tanque</Label>

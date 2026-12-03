@@ -73,14 +73,14 @@ function rotuloVeiculo(a: { veiculo?: string | null }, ativo?: { tag: string; no
 
 /** Cria o título a pagar (aberto) de um ou mais abastecimentos. */
 async function criarTitulo(tx: Prisma.TransactionClient, opts: {
-  empresaId: string; fornecedorId: string; valor: number; venc: Date; descricao: string;
+  empresaId: string; fornecedorId: string | null; valor: number; venc: Date; descricao: string;
   centroCustoId: string | null; documento: string | null; usuario: string | null;
 }) {
   const natureza = await naturezaCombustivel(opts.empresaId);
   const numero = await proximoNumero(tx, opts.empresaId, "CP");
   return tx.contaPagar.create({
     data: {
-      empresaId: opts.empresaId, numero, fornecedorId: opts.fornecedorId, beneficiarioTipo: "FORNECEDOR",
+      empresaId: opts.empresaId, numero, fornecedorId: opts.fornecedorId, beneficiarioTipo: opts.fornecedorId ? "FORNECEDOR" : null,
       descricao: opts.descricao, valorOriginal: r2(opts.valor), dataVencimento: opts.venc, dataCompetencia: opts.venc,
       naturezaFinanceiraId: natureza, centroCustoId: opts.centroCustoId, notaFiscal: opts.documento,
       status: "ABERTA", criadoPor: opts.usuario,
@@ -146,10 +146,12 @@ export async function criarAbastecimento(
   }
 
   // ── POSTO ──
-  if (!a.fornecedorId) throw new ErroAbastecimento("Informe o posto (fornecedor).");
   const valor = r2(num(a.valor));
   if (!(valor > 0)) throw new ErroAbastecimento("Informe o valor do abastecimento.");
   const pagamento = a.pagamento === "FATURA" ? "FATURA" : "AVISTA";
+  // Faturado exige o posto (a fatura é dele); à vista o posto pode ficar em branco
+  // (recibo sem identificação) — o título nasce sem fornecedor, pela natureza.
+  if (!a.fornecedorId && pagamento === "FATURA") throw new ErroAbastecimento("Informe o posto (fornecedor) do abastecimento faturado.");
   const ativo = a.ativoId ? await prismaSemEscopo.manutAtivo.findUnique({ where: { id: a.ativoId }, select: { tag: true, nome: true } }) : null;
 
   const res = await prismaSemEscopo.$transaction(async (tx) => {
@@ -157,7 +159,7 @@ export async function criarAbastecimento(
     let contaPagarId: string | null = null;
     if (pagamento === "AVISTA") {
       const cp = await criarTitulo(tx, {
-        empresaId, fornecedorId: a.fornecedorId!, valor, venc: data, centroCustoId: a.centroCustoId || null,
+        empresaId, fornecedorId: a.fornecedorId || null, valor, venc: data, centroCustoId: a.centroCustoId || null,
         documento: a.documento?.trim() || null, usuario,
         descricao: `Abastecimento ${numero} — ${rotuloVeiculo(a, ativo)}${litros ? ` · ${litros.toLocaleString("pt-BR")} L` : ""}`,
       });
@@ -172,7 +174,7 @@ export async function criarAbastecimento(
     }
     return tx.abastecimento.create({
       data: {
-        empresaId, numero, data, origem: "POSTO", fornecedorId: a.fornecedorId, ativoId: a.ativoId || null,
+        empresaId, numero, data, origem: "POSTO", fornecedorId: a.fornecedorId || null, ativoId: a.ativoId || null,
         veiculo: a.veiculo?.trim() || null, itemId: a.itemId || null, combustivel: a.combustivel || null,
         litros, valor, leitura: a.leitura ?? null, motorista: a.motorista?.trim() || null,
         centroCustoId: a.centroCustoId || null, documento: a.documento?.trim() || null, pagamento, contaPagarId,
