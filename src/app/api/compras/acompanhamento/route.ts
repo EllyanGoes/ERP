@@ -209,7 +209,15 @@ function montarCartao(p: Processo, corte: Date, vencido: Vencido): Cartao | null
         venc: t.dataVencimento,
       });
     }
-    const lista = Array.from(titulos.values());
+    // Pedido aguardando pagamento ANTECIPADO ainda sem título: a compra está,
+    // sim, com pagamento pendente (o filtro "Pagamento pendente" não pode
+    // escondê-lo). Entra pelo valor do pedido, sem vencimento.
+    for (const pc of vivos) {
+      if (pc.status === "AGUARDANDO_PAGAMENTO" && pc.contasPagar.length === 0) {
+        titulos.set(`pa:${pc.id}`, { status: "ABERTA", valor: Number(pc.valorTotal ?? 0), pago: 0, venc: null });
+      }
+    }
+    const lista = Array.from(titulos.values()).filter((t) => t.status !== "CANCELADA");
     const abertos = lista.filter((t) => t.status !== "PAGA");
     return {
       pagamento: (lista.length === 0 ? "sem_titulo" : abertos.length === 0 ? "pago" : "pendente") as Cartao["pagamento"],

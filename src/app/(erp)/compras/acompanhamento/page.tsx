@@ -78,7 +78,7 @@ const OPCOES_PAGAMENTO = [
   { value: "pendente",   label: "Pagamento pendente" },
   { value: "vencido",    label: "Pagamento vencido" },
   { value: "pago",       label: "Pagos" },
-  { value: "sem_titulo", label: "Sem título a pagar" },
+  { value: "sem_titulo", label: "Ainda sem título (em andamento)" },
 ];
 
 function SeloPagamento({ c }: { c: { pagamento: string; aPagar: number; pagamentoVencido: boolean } }) {
@@ -92,12 +92,12 @@ function SeloPagamento({ c }: { c: { pagamento: string; aPagar: number; pagament
 }
 
 // No cartão, só um ícone (sem poluir): cor = situação; detalhe no tooltip.
-function IconePagamento({ c }: { c: { pagamento: string; aPagar: number; pagamentoVencido: boolean } }) {
+function IconePagamento({ c }: { c: { pagamento: string; aPagar: number; pagamentoVencido: boolean; status?: string } }) {
   const [cor, titulo] =
     c.pagamento === "pago" ? ["text-success", "Pagamento: pago"]
     : c.pagamento === "sem_titulo" ? ["text-muted-foreground/50", "Sem título a pagar"]
     : c.pagamentoVencido ? ["text-danger", `Pagamento vencido · ${formatBRL(c.aPagar)} em aberto`]
-    : ["text-warning", `A pagar · ${formatBRL(c.aPagar)}`];
+    : ["text-warning", `A pagar · ${formatBRL(c.aPagar)}${c.status === "AGUARDANDO_PAGAMENTO" ? " (pagamento antecipado)" : ""}`];
   return <Wallet className={cn("w-3.5 h-3.5 shrink-0", cor)} aria-label={titulo}><title>{titulo}</title></Wallet>;
 }
 
