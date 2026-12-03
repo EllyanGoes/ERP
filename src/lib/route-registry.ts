@@ -31,6 +31,7 @@ import {
   Receipt, Hash, Scale,
   Filter, UserPlus, Globe, Globe2, LineChart,
   QrCode,
+  Fuel,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { allModules } from "@/lib/nav-menu";
@@ -122,6 +123,7 @@ const ROTAS_MANUAIS: RouteEntry[] = [
   { href: "/suprimentos/movimentacoes",            label: "Movimentações",           group: "Almoxarifado",   section: "Estoque",          icon: ArrowLeftRight },
   { href: "/suprimentos/estoque-terceiros",        label: "Estoque de Terceiros",    group: "Almoxarifado",   section: "Estoque",          icon: PackageSearch,  keywords: "terceiros guarda armazenagem cliente dono proprietario" },
   { href: "/suprimentos/requisicoes-materiais",    label: "Req/Dev de Materiais",    group: "Almoxarifado",   section: "Estoque",          icon: ClipboardList,  keywords: "requisição devolução materiais" },
+  { href: "/suprimentos/combustivel",              label: "Combustível",             group: "Almoxarifado",   section: "Estoque",          icon: Fuel,           keywords: "combustível diesel gasolina abastecimento posto tanque frota consumo km litro" },
   { href: "/suprimentos/inventarios-materiais",    label: "Inventário",              group: "Almoxarifado",   section: "Estoque",          icon: ClipboardCheck },
 
   { href: "/suprimentos/relatorios/movimentacoes",  label: "Entradas e Saídas",       group: "Almoxarifado",   section: "Relatórios",       icon: FileBarChart2 },

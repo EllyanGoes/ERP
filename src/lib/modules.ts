@@ -88,6 +88,7 @@ export const MODULOS: ModuloDef[] = [
       { key: "estoque",             label: "Posição de Estoque",    acoes: ["ver"] },
       { key: "movimentacoes",       label: "Movimentações",         acoes: ["ver", "inserir"] },
       { key: "requisicoes",         label: "Req/Dev de Materiais",  acoes: ["ver", "inserir", "editar", "excluir"] },
+      { key: "combustivel",         label: "Combustível",           acoes: ["ver", "inserir", "excluir"] },
       { key: "inventarios",         label: "Inventário",            acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "estoque-terceiros",   label: "Estoque de Terceiros",  acoes: ["ver"] },
       { key: "relatorios",          label: "Relatórios de Estoque", acoes: ["ver"] },

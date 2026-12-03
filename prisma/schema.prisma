@@ -35,6 +35,49 @@ model AnexoConferencia {
   @@index([conferenciaId])
 }
 
+// Gestão de combustível: cada abastecimento de veículo/máquina, no POSTO
+// (pago à vista → título próprio; faturado → entra numa fatura = 1 título) ou
+// no TANQUE próprio (sai do "Estoque de combustível" por uma requisição atendida).
+model Abastecimento {
+  id               String              @id @default(cuid())
+  empresaId        String              @default("emp_tramontin")
+  numero           String
+  data             DateTime
+  origem           String              @default("POSTO") // POSTO | TANQUE
+  fornecedorId     String?
+  ativoId          String?
+  veiculo          String?
+  itemId           String?
+  combustivel      String?
+  litros           Decimal?            @db.Decimal(12, 3)
+  valor            Decimal             @db.Decimal(15, 2)
+  leitura          Decimal?            @db.Decimal(15, 2)
+  motorista        String?
+  centroCustoId    String?
+  documento        String?
+  pagamento        String              @default("AVISTA") // AVISTA | FATURA
+  contaPagarId     String?
+  requisicaoId     String?
+  dexionLancamento Int?
+  observacoes      String?
+  criadoPor        String?
+  atualizadoPor    String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  fornecedor       Fornecedor?         @relation(fields: [fornecedorId], references: [id], onDelete: SetNull)
+  ativo            ManutAtivo?         @relation(fields: [ativoId], references: [id], onDelete: SetNull)
+  item             Item?               @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  centroCusto      CentroCusto?        @relation(fields: [centroCustoId], references: [id], onDelete: SetNull)
+  contaPagar       ContaPagar?         @relation(fields: [contaPagarId], references: [id], onDelete: SetNull)
+  requisicao       RequisicaoMaterial? @relation(fields: [requisicaoId], references: [id], onDelete: SetNull)
+
+  @@unique([empresaId, numero])
+  @@unique([empresaId, dexionLancamento])
+  @@index([empresaId, data])
+  @@index([contaPagarId])
+  @@index([ativoId])
+}
+
 model AprovacaoEtapa {
   id            String         @id @default(cuid())
   fluxoId       String
@@ -133,6 +176,7 @@ model Notificacao {
 }
 
 model CentroCusto {
+  abastecimentos   Abastecimento[]
   id                     String                   @id @default(cuid())
   // Cadastro POR EMPRESA: cada empresa tem sua própria lista de centros de
   // custo (o código repete entre empresas — unique composto empresaId+codigo).
@@ -831,6 +875,7 @@ model AnexoTitulo {
 }
 
 model ContaPagar {
+  abastecimentos           Abastecimento[]
   id                       String                    @id @default(cuid())
   empresaId                String                    @default("emp_tramontin")
   numero                   String
@@ -1952,6 +1997,7 @@ model FormaPagamento {
 }
 
 model Fornecedor {
+  abastecimentos                Abastecimento[]
   id                  String                   @id @default(cuid())
   tipoPessoa          TipoPessoa               @default(JURIDICA)
   razaoSocial         String
@@ -2036,6 +2082,7 @@ enum DestinoConsumo {
 }
 
 model Item {
+  abastecimentos                Abastecimento[]
   sstEpis                   SstEpi[]
   sstEpiTamanhos            SstEpiItem[]               @relation("SstEpiItemTamanho")
   id                        String                     @id @default(cuid())
@@ -3809,6 +3856,7 @@ enum UnidadeMedida {
 // ── Req/Dev de Materiais ──────────────────────────────────────────────────────
 
 model RequisicaoMaterial {
+  abastecimentos   Abastecimento[]
   id                   String                   @id @default(cuid())
   empresaId            String                   @default("emp_tramontin")
   numero               String
@@ -6237,6 +6285,7 @@ model ManutFamilia {
 }
 
 model ManutAtivo {
+  abastecimentos   Abastecimento[]
   id               String                 @id @default(cuid())
   // A/B/C e regime (h/dia) — eram AtivoCriticidade/AtivoRegime (por codApl), migrados p/ cá na fase 4
   criticidade      Criticidade?
