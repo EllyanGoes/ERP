@@ -12,6 +12,7 @@
 
 import {
   LayoutDashboard,
+  HardDrive,
   FolderKanban, Kanban, ListTodo, FileArchive,
   GitBranch, UserCheck, Layers, Users,
   Package, Tag, Ruler, MapPin,
@@ -188,6 +189,7 @@ const ROTAS_MANUAIS: RouteEntry[] = [
   { href: "/admin/perfis",                         label: "Perfis de Acesso",        group: "Administração",  section: "Sistema",          icon: ShieldCheck },
   { href: "/admin/empresas",                       label: "Empresas do Grupo",       group: "Administração",  section: "Sistema",          icon: Building2,      keywords: "empresas grupo multiempresa cadastro cnpj" },
   { href: "/admin/consolidado",                    label: "Consolidado do Grupo",    group: "Administração",  section: "Sistema",          icon: Building2,      keywords: "consolidado grupo multiempresa empresas intragrupo" },
+  { href: "/admin/armazenamento",                  label: "Armazenamento",           group: "Administração",  section: "Sistema",          icon: HardDrive,      keywords: "armazenamento espaço disco tamanho banco de dados arquivos blob drive backup storage" },
 
   { href: "/pcm",                                  label: "Painel da Manutenção",    group: "Manutenção",     section: "Processos",        icon: Wrench,         keywords: "pcm manutenção painel dashboard parados backlog aderência disponibilidade custo" },
   { href: "/pcm/mapa",                             label: "Mapa da planta",          group: "Manutenção",     section: "Processos",        icon: MapIcon,        keywords: "mapa planta fábrica áreas equipamentos status parado em manutenção atenção layout ladrilho" },
