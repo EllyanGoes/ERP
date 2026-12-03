@@ -4,7 +4,8 @@ import type { Prisma } from "@prisma/client";
 import { requireModulo } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
-  SC_ATIVAS, colunaDoCartao, cotacaoAberta, entradaAberta, entradaNaColuna, faseDoProcesso, pedidoAberto, pedidoVivo,
+  SC_ATIVAS, EXIGE_ARQUIVO_DESDE, colunaDoCartao, cotacaoAberta, entradaAberta, entradaNaColuna, entradaTemArquivo, exigeArquivo,
+  faseDoProcesso, pedidoAberto, pedidoVivo,
   type ColunaCompra, type EtapaCompra as Etapa,
 } from "@/lib/compras-processo";
 
@@ -40,6 +41,8 @@ type Cartao = {
   prazoLabel: string | null;
   atrasado: boolean;
   concluido: boolean;
+  /** Entrada concluída sem XML nem comprovante: a compra fica no Documento de Entrada. */
+  faltaArquivo: boolean;
   prioridade: number | null;
   /** O que está sendo comprado (título do cartão). */
   assunto: string;
@@ -55,7 +58,9 @@ const ITENS = { select: { item: { select: { descricao: true } } } } as const;
 
 const DE_SELECT = {
   id: true, numero: true, numeroCompra: true, empresaId: true, status: true, createdAt: true, updatedAt: true,
-  numeroNF: true, vrTotal: true, dataConferencia: true,
+  numeroNF: true, vrTotal: true, dataConferencia: true, chaveNFe: true,
+  // Arquivo da nota (comprovante): sem XML nem anexo a compra não conclui.
+  _count: { select: { anexos: true } },
   fornecedor: FORNECEDOR,
   itens: ITENS,
   // Títulos a pagar (pagamento da compra); cancelados não contam.
@@ -67,7 +72,7 @@ const DE_SELECT = {
 
 const PC_SELECT = {
   id: true, numero: true, numeroCompra: true, empresaId: true, status: true, createdAt: true, updatedAt: true,
-  valorTotal: true, dataEntregaPrevista: true, descricao: true,
+  valorTotal: true, dataEntregaPrevista: true, descricao: true, nfOrigem: true, nfChave: true, nfAnexoUrl: true,
   fornecedor: FORNECEDOR,
   itens: ITENS,
   conferencia: { select: DE_SELECT },
@@ -191,6 +196,24 @@ function faceDE(de: DE, pc: PC | null): Face {
   };
 }
 
+// Situação de entrada/pedido p/ a fase: depois do corte (EXIGE_ARQUIVO_DESDE),
+// entrada concluída sem XML nem comprovante e pedido "Recebido" sem DE não
+// concluem a compra.
+function statusEntrada(de: DE, pc: PC | null) {
+  return {
+    status: de.status,
+    semArquivo: de.status === "CONCLUIDA" && exigeArquivo(de.dataConferencia ?? de.createdAt) &&
+      !entradaTemArquivo({ chaveNFe: de.chaveNFe, anexos: de._count.anexos, pedido: pc }),
+  };
+}
+function statusPedido(pc: PC) {
+  return {
+    status: pc.status,
+    entrada: pc.conferencia ? statusEntrada(pc.conferencia, pc) : null,
+    exigeEntrada: pc.status === "RECEBIDO" && exigeArquivo(pc.updatedAt),
+  };
+}
+
 function montarCartao(p: Processo, corte: Date, vencido: Vencido): Cartao | null {
   const vivos = p.pcs.filter(pedidoVivo);
   // Situação do pagamento: títulos do pedido (antecipado) e da entrada — um
@@ -232,9 +255,10 @@ function montarCartao(p: Processo, corte: Date, vencido: Vencido): Cartao | null
   const { etapa, concluido } = faseDoProcesso({
     sc: p.sc,
     cotacoes: p.cts,
-    pedidos: p.pcs.map((pc) => ({ status: pc.status, entrada: pc.conferencia })),
-    entradasAvulsas: p.avulsa ? [p.avulsa] : [],
+    pedidos: p.pcs.map(statusPedido),
+    entradasAvulsas: p.avulsa ? [statusEntrada(p.avulsa, null)] : [],
   });
+  const faltaArquivo = entradas.some((e) => statusEntrada(e.de, e.pc).semArquivo);
 
   // Concluído só fica no quadro dentro da janela escolhida. SC parada em EM_PEDIDO
   // com tudo já recebido há tempo sai por aqui.
@@ -245,10 +269,10 @@ function montarCartao(p: Processo, corte: Date, vencido: Vencido): Cartao | null
     const ct = p.cts.find(cotacaoAberta) ?? p.cts[p.cts.length - 1];
     if (ct) face = faceCT(ct, vencido);
   } else if (etapa === "pedido") {
-    const pc = vivos.find((x) => pedidoAberto({ status: x.status, entrada: x.conferencia })) ?? vivos[vivos.length - 1];
+    const pc = vivos.find((x) => pedidoAberto(statusPedido(x))) ?? vivos[vivos.length - 1];
     if (pc) face = facePC(pc, vencido);
   } else if (etapa === "entrada") {
-    const e = entradas.find((x) => entradaAberta(x.de)) ?? entradas[entradas.length - 1];
+    const e = entradas.find((x) => entradaAberta(statusEntrada(x.de, x.pc))) ?? entradas[entradas.length - 1];
     if (e) face = faceDE(e.de, e.pc);
   }
   if (!face) return null;
@@ -284,6 +308,7 @@ function montarCartao(p: Processo, corte: Date, vencido: Vencido): Cartao | null
       vivos.find((d) => d.numeroCompra)?.numeroCompra ?? entradas.find(({ de }) => de.numeroCompra)?.de.numeroCompra ??
       documentos[0].numero,
     concluido,
+    faltaArquivo,
     ...situacaoPagamento(),
     prioridade: p.sc?.prioridade ?? null,
     assunto:
@@ -321,8 +346,23 @@ export async function GET(req: NextRequest) {
   const corte = concluidosDias === -1 ? new Date(0) : new Date(agora.getTime() - concluidosDias * 86_400_000);
   const vencido: Vencido = (d) => !!d && d < hoje;
 
-  const pedidoEmAberto: Prisma.PedidoCompraWhereInput = { status: { notIn: ["CANCELADO", "RECEBIDO"] }, conferencia: { is: null } };
-  const entradaEmAberto: Prisma.PedidoCompraWhereInput = { conferencia: { is: { status: { not: "CONCLUIDA" } } } };
+  // Pedido sem DE ainda é trabalho — inclusive "Recebido" depois do corte do
+  // arquivo obrigatório (sem DE a compra não conclui).
+  const pedidoEmAberto: Prisma.PedidoCompraWhereInput = {
+    conferencia: { is: null },
+    OR: [{ status: { notIn: ["CANCELADO", "RECEBIDO"] } }, { status: "RECEBIDO", updatedAt: { gte: EXIGE_ARQUIVO_DESDE } }],
+  };
+  // Entrada concluída depois do corte SEM XML nem anexo também segue em aberto.
+  // Superconjunto no banco (sem chave e sem anexo); a regra exata (NF do pedido,
+  // anexo da NF) é aplicada em statusEntrada.
+  const entradaSemArquivo: Prisma.ConferenciaCompraWhereInput = {
+    status: "CONCLUIDA",
+    OR: [{ dataConferencia: { gte: EXIGE_ARQUIVO_DESDE } }, { dataConferencia: null, createdAt: { gte: EXIGE_ARQUIVO_DESDE } }],
+    anexos: { none: {} },
+  };
+  const entradaEmAberto: Prisma.PedidoCompraWhereInput = {
+    conferencia: { is: { OR: [{ status: { not: "CONCLUIDA" } }, entradaSemArquivo] } },
+  };
 
   const [solicitacoes, cotacoesSemSC, pedidosSemOrigem, entradasAvulsas] = await Promise.all([
     prisma.necessidadeCompra.findMany({
@@ -374,7 +414,7 @@ export async function GET(req: NextRequest) {
     prisma.conferenciaCompra.findMany({
       where: {
         pedidoId: null,
-        OR: [{ status: { not: "CONCLUIDA" } }, { updatedAt: { gte: corte } }],
+        OR: [{ status: { not: "CONCLUIDA" } }, { updatedAt: { gte: corte } }, entradaSemArquivo],
       },
       select: DE_SELECT,
     }),

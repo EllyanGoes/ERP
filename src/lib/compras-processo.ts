@@ -14,19 +14,51 @@ export const SC_ATIVAS = [
 
 type ComStatus = { status: string };
 
+/**
+ * Compra só CONCLUI com o Documento de Entrada concluído E com o arquivo da
+ * nota (XML da NF-e ou foto/scan do comprovante) — decisão do dono 03/12/2026,
+ * valendo a partir da entrada em vigor do comprovante obrigatório (commit
+ * d26ae30e). Compras anteriores seguem como estavam.
+ */
+export const EXIGE_ARQUIVO_DESDE = new Date("2026-12-03T14:45:28Z"); // 03/12/2026 11:45 (Brasília)
+export const exigeArquivo = (data: Date | string | null | undefined) =>
+  !!data && new Date(data).getTime() >= EXIGE_ARQUIVO_DESDE.getTime();
+
+/** Entrada: `semArquivo` = concluída depois do corte sem XML nem anexo (a compra não conclui). */
+type ComStatusEntrada = ComStatus & { semArquivo?: boolean };
+/** Pedido: `exigeEntrada` = "Recebido" depois do corte — sem DE, a compra não conclui. */
+type ComStatusPedido = ComStatus & { entrada: ComStatusEntrada | null; exigeEntrada?: boolean };
+
 export type DocumentosDoProcesso = {
   sc: ComStatus | null;
   cotacoes: ComStatus[];
-  pedidos: (ComStatus & { entrada: ComStatus | null })[];
-  entradasAvulsas: ComStatus[];
+  pedidos: ComStatusPedido[];
+  entradasAvulsas: ComStatusEntrada[];
 };
 
+/** XML da NF-e (chave de 44 dígitos) — dispensa o comprovante. */
+export const chaveNfeValida = (c: string | null | undefined) => (c ?? "").replace(/\D/g, "").length === 44;
+
+/**
+ * A entrada tem o arquivo da nota? XML (chave no DE, ou NF do radar no pedido)
+ * ou anexo (comprovante no DE, ou anexo da NF no pedido). Mesma regra de
+ * lib/comprovante-entrada para concluir o DE.
+ */
+export function entradaTemArquivo(d: {
+  chaveNFe: string | null; anexos: number;
+  pedido?: { nfOrigem: string | null; nfChave: string | null; nfAnexoUrl: string | null } | null;
+}): boolean {
+  const pc = d.pedido;
+  const temXml = chaveNfeValida(d.chaveNFe) || (!!pc && pc.nfOrigem !== "PAPEL" && chaveNfeValida(pc.nfChave));
+  return temXml || d.anexos > 0 || !!pc?.nfAnexoUrl;
+}
+
 export const cotacaoAberta = (c: ComStatus) => c.status !== "CONCLUIDA" && c.status !== "CANCELADA";
-export const entradaAberta = (e: ComStatus) => e.status !== "CONCLUIDA";
+export const entradaAberta = (e: ComStatusEntrada) => e.status !== "CONCLUIDA" || e.semArquivo === true;
 export const pedidoVivo = (p: ComStatus) => p.status !== "CANCELADO";
 /** Pedido vivo aguardando o documento de entrada (o DE nasce no recebimento). */
-export const pedidoAberto = (p: ComStatus & { entrada: ComStatus | null }) =>
-  pedidoVivo(p) && !p.entrada && p.status !== "RECEBIDO";
+export const pedidoAberto = (p: ComStatusPedido) =>
+  pedidoVivo(p) && !p.entrada && (p.status !== "RECEBIDO" || p.exigeEntrada === true);
 
 export function faseDoProcesso(d: DocumentosDoProcesso): { etapa: EtapaCompra; concluido: boolean } {
   const vivos = d.pedidos.filter(pedidoVivo);
@@ -137,7 +169,7 @@ export function destinoDoArraste(
   // Documento de Entrada → Concluído: a compra conclui quando a conferência é concluída.
   return {
     href: `/suprimentos/conferencias/${c.atual.id}`, acao: "Abrir documento de entrada",
-    aviso: "A compra é concluída ao concluir a conferência do documento de entrada.",
+    aviso: "A compra é concluída quando o documento de entrada está concluído e tem o arquivo da nota (XML ou foto/scan do comprovante, na aba Arquivos).",
   };
 }
 

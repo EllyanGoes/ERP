@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prismaSemEscopo as prisma, COOKIE_ESCOPO } from "@/lib/prisma";
-import { faseDoProcesso, pedidoVivo, type EtapaCompra } from "@/lib/compras-processo";
+import { entradaTemArquivo, exigeArquivo, faseDoProcesso, pedidoVivo, type EtapaCompra } from "@/lib/compras-processo";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Página única da compra (PC-0430): todos os documentos do processo — SC, CT,
@@ -93,11 +93,28 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
 
   const sc = scs[0] ?? null;
   const vivos = pcs.filter(pedidoVivo);
+  // Depois do corte do arquivo obrigatório: entrada concluída sem XML nem
+  // comprovante e pedido "Recebido" sem DE não concluem a compra.
+  const statusEntrada = (d: (typeof des)[number]) => {
+    const pc = pcs.find((p) => p.id === d.pedidoId) ?? null;
+    return {
+      status: d.status,
+      semArquivo: d.status === "CONCLUIDA" && exigeArquivo(d.dataConferencia ?? d.createdAt) &&
+        !entradaTemArquivo({ chaveNFe: d.chaveNFe, anexos: d.anexos.length, pedido: pc }),
+    };
+  };
   const { etapa, concluido } = faseDoProcesso({
     sc,
     cotacoes: cts,
-    pedidos: pcs.map((p) => ({ status: p.status, entrada: p.conferencia })),
-    entradasAvulsas: des.filter((d) => !d.pedidoId),
+    pedidos: pcs.map((p) => {
+      const d = des.find((x) => x.pedidoId === p.id);
+      return {
+        status: p.status,
+        entrada: d ? statusEntrada(d) : p.conferencia,
+        exigeEntrada: p.status === "RECEBIDO" && exigeArquivo(p.updatedAt),
+      };
+    }),
+    entradasAvulsas: des.filter((d) => !d.pedidoId).map(statusEntrada),
   });
 
   // Documento "atual" de cada etapa: o último aberto, senão o último.
