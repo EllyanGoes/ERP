@@ -2,7 +2,7 @@
 
 // Treinamentos obrigatórios (NR-10/12/35/33/11, CIPA, brigada): tipos, turmas
 // com participantes e certificados, e reciclagens a vencer.
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { Loader2, Plus, Pencil, Trash2, GraduationCap, FileCheck2, Printer, Send } from "lucide-react";
 import TurmaTreinamentoDialog, { CertificadoBadge, statusCertificado } from "@/components/sst/TurmaTreinamentoDialog";
 import InstrutorSelect from "@/components/sst/InstrutorSelect";
+import QuemFaltaTreinamento from "@/components/sst/QuemFaltaTreinamento";
 import { SeveridadeBadge, UploadAnexo, DocLink, fmtData, hojeISO, type Pendencia, AcoesLinha, participaSst } from "@/components/sst/comum";
 
 type Tipo = { id: string; nome: string; norma: string | null; cargaHoraria: number | null; validadeMeses: number | null; emiteCertificado: boolean; ativo: boolean; _count: { requisitos: number; turmas: number } };
@@ -26,7 +27,7 @@ const LISTA_PRESENCA_DIAS = 3;
 const hojeMeia = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 /** Turma já realizada sem a lista assinada (cobrada após alguns dias). */
 const listaPendente = (u: Turma) => !u.listaPresencaDocumentoId && (hojeMeia().getTime() - new Date(u.data).getTime()) / 86_400_000 >= LISTA_PRESENCA_DIAS;
-type Colab = { id: string; nome: string; ativo: boolean; afastamento?: unknown | null; funcao: { nome: string } | null; pendencias: Pendencia[] };
+type Colab = { id: string; nome: string; ativo: boolean; afastamento?: unknown | null; funcao: { id?: string; nome: string } | null; pendencias: Pendencia[] };
 const TIPOS_TREIN = ["TREINAMENTO_FALTANDO", "TREINAMENTO_VENCIDO", "TREINAMENTO_VENCE_EM_BREVE"];
 
 export default function SstTreinamentosPage() {
@@ -42,7 +43,13 @@ function Treinamentos() {
   const [loading, setLoading] = useState(true);
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [aba, setAba] = useState<"turmas" | "pendencias" | "certificados" | "tipos">(() => (searchParams.get("aba") === "certificados" ? "certificados" : "turmas"));
+  const [aba, setAba] = useState<"turmas" | "porTipo" | "pendencias" | "certificados" | "tipos">(() => {
+    const a = searchParams.get("aba");
+    return a === "certificados" ? "certificados" : a === "por-treinamento" ? "porTipo" : "turmas";
+  });
+  // "Criar turma" a partir da aba Por treinamento: participantes escolhidos lá
+  // (no lugar da pré-seleção automática de quem tem pendência).
+  const preSelRef = useRef<string[] | null>(null);
   // Detalhe da turma (comprovação): ?turma=<id> abre direto (links do painel/pendências).
   const [turmaAberta, setTurmaAberta] = useState<string | null>(() => searchParams.get("turma"));
   // Um pop-up por turma, com abas: certificados · lista de presença · dados (edição).
@@ -117,7 +124,7 @@ function Treinamentos() {
   const [okTurma, setOkTurma] = useState("");
   const tipoSel = tipos.find((t) => t.id === uTipo);
   // pré-seleciona quem tem pendência desse tipo
-  useEffect(() => { if (!dlgTurma || !uTipo || uEditId) return; const ids = pendencias.filter((p) => p.referenciaId === uTipo).map((p) => p.colaboradorId!); setUSel(Object.fromEntries(ids.map((i) => [i, true]))); }, [uTipo, dlgTurma]); // eslint-disable-line
+  useEffect(() => { if (!dlgTurma || !uTipo || uEditId) return; if (preSelRef.current) { const pre = preSelRef.current; preSelRef.current = null; setUSel(Object.fromEntries(pre.map((i) => [i, true]))); return; } const ids = pendencias.filter((p) => p.referenciaId === uTipo).map((p) => p.colaboradorId!); setUSel(Object.fromEntries(ids.map((i) => [i, true]))); }, [uTipo, dlgTurma]); // eslint-disable-line
   async function salvarTurma() {
     const ids = Object.entries(uSel).filter(([, v]) => v).map(([k]) => k);
     if (!uTipo || ids.length === 0) { setErro("Escolha o tipo e ao menos um participante."); return; }
@@ -170,7 +177,7 @@ function Treinamentos() {
         action={<div className="flex gap-2"><Button variant="outline" onClick={() => abrirTipo()} className="gap-1.5"><Plus className="w-4 h-4" /> Tipo</Button><Button onClick={() => abrirTurma()} className="bg-blue-600 hover:bg-blue-700 gap-1.5"><GraduationCap className="w-4 h-4" /> Nova turma</Button></div>} />
       <div className="px-8 pb-8 space-y-4">
         <div className="flex rounded-lg border border-border overflow-hidden text-sm w-fit">
-          {([["turmas", `Turmas (${turmas.length})`], ["pendencias", `Pendentes / a vencer (${pendencias.length})`], ["certificados", `Certificados e listas (${certPendentes.length + listasPendentes.length})`], ["tipos", `Tipos (${tipos.length})`]] as const).map(([k, l]) => (
+          {([["turmas", `Turmas (${turmas.length})`], ["porTipo", "Por treinamento"], ["pendencias", `Pendentes / a vencer (${pendencias.length})`], ["certificados", `Certificados e listas (${certPendentes.length + listasPendentes.length})`], ["tipos", `Tipos (${tipos.length})`]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setAba(k)} className={cn("px-3 py-1.5", aba === k ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}>{l}</button>
           ))}
         </div>
@@ -214,6 +221,9 @@ function Treinamentos() {
               </table>
             )}
           </div>
+        ) : aba === "porTipo" ? (
+          <QuemFaltaTreinamento tipos={tipos} turmas={turmas} colabs={colabs}
+            onCriarTurma={(tipoId, ids) => { preSelRef.current = ids; abrirTurma(tipoId); }} />
         ) : aba === "pendencias" ? (
           <div className="bg-card rounded-xl border border-border overflow-hidden">
             {pendencias.length === 0 ? <p className="px-4 py-6 text-sm text-muted-foreground italic">Nenhum treinamento pendente ou vencendo.</p> : (
