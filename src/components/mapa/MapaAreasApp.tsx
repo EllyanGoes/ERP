@@ -19,7 +19,7 @@ import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { bboxDe, fmtAreaM2, fmtDistancia, fmtHa, parseCoordenada, type GeometriaArea } from "@/lib/mapa/geo";
-import MapaCanvas, { type AreaNoMapa, type EstatDesenho, type MapaBase, type MapaCanvasHandle, type ModoDesenho } from "./MapaCanvas";
+import MapaCanvas, { type AreaNoMapa, type EstatDesenho, type InfoImagem, type MapaBase, type MapaCanvasHandle, type ModoDesenho, vistaSalva } from "./MapaCanvas";
 import PainelImportar from "./PainelImportar";
 import PainelArea, { exportarAreas } from "./PainelArea";
 import {
@@ -38,6 +38,11 @@ const BASES: readonly OpcaoVisao<MapaBase>[] = [
 type Vista = { tipo: "lista" } | { tipo: "area"; id: string } | { tipo: "importar" } | { tipo: "nova" };
 type Sessao = null | { tipo: "nova" } | { tipo: "editar"; areaId: string } | { tipo: "medir-dist" } | { tipo: "medir-area" };
 const ESTAT_ZERO: EstatDesenho = { poligonos: 0, areaHa: 0, perimetroM: 0, distanciaM: 0, areaMedidaM2: 0 };
+
+// Cache em memória (nível de módulo — sobrevive a sair e voltar à tela): a
+// tela abre na hora com o último dado e revalida em segundo plano.
+let cacheDados: { camadas: Camada[]; areas: Area[] } | null = null;
+let cacheOpcoes: Opcoes | null = null;
 
 export default function MapaAreasApp() {
   const mapa = useRef<MapaCanvasHandle>(null);
@@ -60,10 +65,13 @@ export default function MapaAreasApp() {
     }
   }
 
-  const [camadas, setCamadas] = useState<Camada[]>([]);
-  const [areas, setAreas] = useState<Area[]>([]);
-  const [opcoes, setOpcoes] = useState<Opcoes | null>(null);
-  const [carregando, setCarregando] = useState(true);
+  const [camadas, setCamadas] = useState<Camada[]>(() => cacheDados?.camadas ?? []);
+  const [areas, setAreas] = useState<Area[]>(() => cacheDados?.areas ?? []);
+  const [opcoes, setOpcoes] = useState<Opcoes | null>(() => cacheOpcoes);
+  const [carregando, setCarregando] = useState(() => !cacheDados);
+  const [infoImagem, setInfoImagem] = useState<InfoImagem | null>(null);
+  useEffect(() => { cacheDados = { camadas, areas }; }, [camadas, areas]);
+  useEffect(() => { if (opcoes) cacheOpcoes = opcoes; }, [opcoes]);
   const [erro, setErro] = useState("");
 
   const [painel, setPainel] = usePersistedState<boolean>("mapa:painel", true);
@@ -113,7 +121,8 @@ export default function MapaAreasApp() {
       const tentar = (n = 0) => {
         if (!mapa.current) { if (n < 40) setTimeout(() => tentar(n + 1), 100); return; }
         if (area) { setVista({ tipo: "area", id: area.id }); enquadrarAreas([area]); }
-        else if (lista.length) enquadrarAreas(lista);
+        // voltando à tela: o mapa já reabre na posição em que estava
+        else if (lista.length && !vistaSalva()) enquadrarAreas(lista);
       };
       tentar();
     });
@@ -421,7 +430,17 @@ export default function MapaAreasApp() {
         <MapaCanvas ref={mapa} areas={areasNoMapa} base={base} relevo={relevo} preview={preview}
           centroInicial={SANTANA} medindo={medindo}
           onClickArea={(id) => { const a = areas.find((x) => x.id === id); if (a) abrirArea(a, false); }}
-          onEstatDesenho={setEstat} onFimDesenho={onFimDesenho} />
+          onEstatDesenho={setEstat} onFimDesenho={onFimDesenho} onInfoImagem={setInfoImagem} />
+
+        {/* data da imagem de satélite no centro do mapa */}
+        {infoImagem?.data && (
+          <div className="absolute bottom-2 right-2 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 z-10 pointer-events-none bg-card/90 border border-border rounded-md shadow-sm px-2 py-1 text-[11px] text-muted-foreground whitespace-nowrap"
+            title="Data da imagem de satélite no centro do mapa (fonte: metadados do Esri World Imagery)">
+            Imagem de satélite: <span className="font-medium text-foreground">{infoImagem.data}</span>
+            {infoImagem.fonte && <> · {infoImagem.fonte}</>}
+            {infoImagem.resolucaoM && <> · {infoImagem.resolucaoM.toLocaleString("pt-BR")} m/pixel</>}
+          </div>
+        )}
 
         {/* barra superior */}
         <div className="absolute top-2 left-2 right-14 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none">

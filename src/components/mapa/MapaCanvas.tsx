@@ -45,7 +45,61 @@ type Props = {
   onFimDesenho?: (modo: string) => void;
   /** Régua: cada medição nova (linha ou polígono) substitui a anterior. */
   medindo?: boolean;
+  /** Data/fonte da imagem de satélite no centro do mapa (só nas bases de satélite). */
+  onInfoImagem?: (i: InfoImagem | null) => void;
 };
+
+/** Posição do mapa guardada entre saídas e voltas à tela (memória + sessionStorage). */
+export type VistaMapa = { center: [number, number]; zoom: number; pitch: number; bearing: number };
+const VISTA_KEY = "mapa:vista";
+let vistaMemoria: VistaMapa | null = null;
+export function vistaSalva(): VistaMapa | null {
+  if (vistaMemoria) return vistaMemoria;
+  try { const v = sessionStorage.getItem(VISTA_KEY); return v ? (JSON.parse(v) as VistaMapa) : null; } catch { return null; }
+}
+function salvarVista(v: VistaMapa) {
+  vistaMemoria = v;
+  try { sessionStorage.setItem(VISTA_KEY, JSON.stringify(v)); } catch { /* sem storage */ }
+}
+
+/** Nomes das áreas só a partir deste zoom (afastado, os rótulos se encavalam). */
+const ZOOM_ROTULOS = 14;
+
+// ── Data da imagem de satélite (Esri World Imagery) ───────────────────────────
+// O serviço publica, por região, a data/fonte/resolução de cada imagem nas
+// camadas "<res>m Resolution Metadata" (res = metros por pixel do nível de zoom).
+export type InfoImagem = { data: string | null; fonte: string | null; resolucaoM: number | null };
+const RES_METADADOS = [1.2, 2.4, 4.8, 9.6, 19, 38, 75, 150];
+const cacheImagem = new Map<string, InfoImagem>();
+async function buscarInfoImagem(lng: number, lat: number, zoom: number): Promise<InfoImagem | null> {
+  const z = Math.min(17, Math.max(10, Math.round(zoom)));
+  const chave = `${lng.toFixed(3)},${lat.toFixed(3)},${z}`;
+  if (cacheImagem.has(chave)) return cacheImagem.get(chave)!;
+  const mpp = 156543.03 * Math.cos((lat * Math.PI) / 180) / 2 ** z;
+  const alvo = RES_METADADOS.reduce((m, r) => (Math.abs(r - mpp) < Math.abs(m - mpp) ? r : m), RES_METADADOS[0]);
+  const d = 0.01;
+  const url = `${ESRI}/World_Imagery/MapServer/identify?geometry=${lng},${lat}&geometryType=esriGeometryPoint&sr=4326&layers=all&tolerance=2`
+    + `&mapExtent=${lng - d},${lat - d},${lng + d},${lat + d}&imageDisplay=800,600,96&returnGeometry=false&f=json`;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const j = (await r.json()) as { results?: { layerName: string; attributes: Record<string, string> }[] };
+    const res = j.results ?? [];
+    const meta = res.find((x) => x.layerName === `${alvo}m Resolution Metadata` && x.attributes.SRC_DATE && x.attributes.SRC_DATE !== "Null")
+      ?? res.find((x) => /Resolution Metadata/.test(x.layerName) && x.attributes.SRC_DATE && x.attributes.SRC_DATE !== "Null");
+    let info: InfoImagem = { data: null, fonte: null, resolucaoM: null };
+    if (meta) {
+      const sd = meta.attributes.SRC_DATE; // AAAAMMDD
+      info = {
+        data: /^\d{8}$/.test(sd) ? `${sd.slice(6, 8)}/${sd.slice(4, 6)}/${sd.slice(0, 4)}` : null,
+        fonte: [meta.attributes.NICE_DESC, meta.attributes.NICE_NAME].filter((x) => x && x !== "Null").join(" · ") || null,
+        resolucaoM: Number(meta.attributes.SRC_RES) || null,
+      };
+    }
+    cacheImagem.set(chave, info);
+    return info;
+  } catch { return null; }
+}
 
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
 const TERRARIUM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
@@ -88,7 +142,7 @@ const arred9 = (p: Position): Position => [Math.round(p[0] * 1e9) / 1e9, Math.ro
 const uuid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 const MapaCanvas = forwardRef<MapaCanvasHandle, Props>(function MapaCanvas(
-  { areas, base, relevo, preview, centroInicial, onClickArea, onEstatDesenho, onFimDesenho, medindo },
+  { areas, base, relevo, preview, centroInicial, onClickArea, onEstatDesenho, onFimDesenho, medindo, onInfoImagem },
   ref,
 ) {
   const contRef = useRef<HTMLDivElement>(null);
@@ -99,20 +153,25 @@ const MapaCanvas = forwardRef<MapaCanvasHandle, Props>(function MapaCanvas(
   const pontoRef = useRef<maplibregl.Marker | null>(null);
   const ultimoIdRef = useRef<string | number | null>(null);
   const modoRef = useRef<ModoDesenho>("static");
+  const atualizarInfoRef = useRef<() => void>(() => {});
   // callbacks sempre atuais sem recriar o mapa
-  const cbRef = useRef({ onClickArea, onEstatDesenho, onFimDesenho });
-  cbRef.current = { onClickArea, onEstatDesenho, onFimDesenho };
+  const cbRef = useRef({ onClickArea, onEstatDesenho, onFimDesenho, onInfoImagem });
+  cbRef.current = { onClickArea, onEstatDesenho, onFimDesenho, onInfoImagem };
   const dadosRef = useRef({ areas, base, relevo, preview, medindo });
   dadosRef.current = { areas, base, relevo, preview, medindo };
 
   // ── criação do mapa (uma vez) ──
   useEffect(() => {
     if (!contRef.current) return;
+    // Volta para onde estava (sair e voltar à tela não recomeça do zero).
+    const v0 = vistaSalva();
     const map = new maplibregl.Map({
       container: contRef.current,
       style: estiloBase(dadosRef.current.base),
-      center: centroInicial,
-      zoom: 12,
+      center: v0?.center ?? centroInicial,
+      zoom: v0?.zoom ?? 12,
+      pitch: v0?.pitch ?? 0,
+      bearing: v0?.bearing ?? 0,
       maxZoom: 21,
       maxPitch: 85,
       attributionControl: { compact: true },
@@ -121,6 +180,30 @@ const MapaCanvas = forwardRef<MapaCanvasHandle, Props>(function MapaCanvas(
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showCompass: true }), "top-right");
     map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 140 }), "bottom-left");
+
+    // Rótulos só com zoom suficiente; posição guardada; data da imagem.
+    const aplicarRotulos = () => {
+      const mostrar = map.getZoom() >= ZOOM_ROTULOS;
+      marcadoresRef.current.forEach((m) => { m.getElement().style.visibility = mostrar ? "visible" : "hidden"; });
+    };
+    map.on("zoom", aplicarRotulos);
+    let tInfo: ReturnType<typeof setTimeout> | undefined;
+    const atualizarInfo = () => {
+      clearTimeout(tInfo);
+      const b = dadosRef.current.base;
+      if (b !== "satelite" && b !== "satelite-rotulos") { cbRef.current.onInfoImagem?.(null); return; }
+      tInfo = setTimeout(() => {
+        const c = map.getCenter();
+        void buscarInfoImagem(c.lng, c.lat, map.getZoom()).then((i) => cbRef.current.onInfoImagem?.(i));
+      }, 400);
+    };
+    atualizarInfoRef.current = atualizarInfo;
+    map.on("moveend", () => {
+      const c = map.getCenter();
+      salvarVista({ center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() });
+      atualizarInfo();
+    });
+    map.once("load", atualizarInfo);
 
     map.on("load", () => {
       map.addSource("areas", { type: "geojson", data: VAZIO });
@@ -244,6 +327,7 @@ const MapaCanvas = forwardRef<MapaCanvasHandle, Props>(function MapaCanvas(
       ha.textContent = fmtHa(a.areaHa);
       ha.style.cssText = "font-weight:500;opacity:.9";
       el.append(nome, ha);
+      if (map.getZoom() < ZOOM_ROTULOS) el.style.visibility = "hidden";
       return new maplibregl.Marker({ element: el }).setLngLat(a.centro).addTo(map);
     });
   }
@@ -264,6 +348,7 @@ const MapaCanvas = forwardRef<MapaCanvasHandle, Props>(function MapaCanvas(
     const map = mapRef.current;
     if (!map || !prontoRef.current) return;
     for (const id of TODAS_BASES) map.setLayoutProperty(id, "visibility", CAMADAS_BASE[base].includes(id) ? "visible" : "none");
+    atualizarInfoRef.current();
   }, [base]);
 
   // ── relevo 3D ──
