@@ -48,7 +48,6 @@ import SeletorVisao from "@/components/shared/SeletorVisao";
 import CompraPopup, { type CompraPopupAlvo } from "@/components/compras/CompraPopup";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
 import ContaPagarDetalhePopup from "@/components/financeiro/ContaPagarDetalhePopup";
-import ProdutoResumoDialog from "@/components/suprimentos/ProdutoResumoDialog";
 
 type FornecedorContato = {
   id: string;
@@ -263,7 +262,6 @@ export default function FornecedorDetailPage() {
   const [compraAberta, setCompraAberta] = useState<CompraPopupAlvo | null>(null);
   const [notaAberta, setNotaAberta] = useState<{ tipo: "recebida" | "cte"; ids: string[]; indice: number } | null>(null);
   const [cpAberto, setCpAberto] = useState<string | null>(null);
-  const [produtoAberto, setProdutoAberto] = useState<{ id: string; precoUltimo: number | null } | null>(null);
   // Ctrl/Cmd+clique (ou clique do meio) abre a tela completa em vez do pop-up.
   const querTela = (e: React.MouseEvent) => e.metaKey || e.ctrlKey || e.button === 1;
 
@@ -1078,8 +1076,8 @@ export default function FornecedorDetailPage() {
                       {fornecedor.produtos.map((p) => (
                         <tr key={p.id} className="hover:bg-muted cursor-pointer" onClick={(e) => {
                           if ((e.target as HTMLElement).closest("button, a, [role=menu]")) return;
-                          if (querTela(e)) router.push(`/suprimentos/produtos/${p.item.id}`);
-                          else setProdutoAberto({ id: p.item.id, precoUltimo: p.precoUltimo != null ? decimalToNumber(p.precoUltimo) : null });
+                          // Ficha completa no popup de registro (global); ⌘/Ctrl → aba.
+                          router.push(`/suprimentos/produtos/${p.item.id}`);
                         }}>
                           <td className="px-4 py-2 max-w-0 w-full">
                             <div className="flex items-baseline gap-2 min-w-0">
@@ -1244,15 +1242,6 @@ export default function FornecedorDetailPage() {
         />
       )}
       {cpAberto && <ContaPagarDetalhePopup id={cpAberto} onClose={() => { setCpAberto(null); load(); }} onAlterado={load} />}
-      {produtoAberto && (
-        <ProdutoResumoDialog
-          id={produtoAberto.id}
-          fornecedorId={fornecedor.id}
-          fornecedorNome={fornecedor.nomeFantasia || fornecedor.razaoSocial}
-          precoUltimoCadastro={produtoAberto.precoUltimo}
-          onClose={() => setProdutoAberto(null)}
-        />
-      )}
 
       {/* ── Delete confirmation modal ─────────────────────────────────────── */}
       {deleteConfirm && (
