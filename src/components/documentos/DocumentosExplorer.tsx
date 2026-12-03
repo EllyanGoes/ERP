@@ -6,12 +6,14 @@
 // pastas), visualização em overlay, menu ⋮/clique direito, arrastar e soltar
 // (arquivos do computador = envio rápido; documento/pasta sobre pasta = mover)
 // e estrela por usuário. Visões: Acervo, Recentes, Com estrela.
+// Seleção múltipla: caixa na linha, ⌘/Ctrl+clique e Shift+clique (intervalo);
+// com seleção ativa, clique alterna. Ação em lote: Unificar PDFs.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Archive, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clock, Download, ExternalLink, Eye, FilePlus2,
   FileUp, Folder, FolderInput, FolderOpen, FolderPlus, LayoutGrid, LayoutList, Loader2, Lock, MoreVertical,
-  PanelLeft, Pencil, Plus, Power, Search, Star, Trash2, UploadCloud, X, RefreshCw, FileWarning,
+  PanelLeft, Pencil, Plus, Power, Search, Star, Trash2, UploadCloud, X, RefreshCw, FileWarning, Files, CheckSquare, Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +31,7 @@ import DocumentoDetalhe from "./DocumentoDetalhe";
 import DocumentoCreateDrawer from "./DocumentoCreateDrawer";
 import EnvioRapido from "./EnvioRapido";
 import NovaVersaoDialog from "./NovaVersaoDialog";
-import { ConfirmarDialog, MoverDialog, NomeDialog } from "./Dialogos";
+import { ConfirmarDialog, MoverDialog, NomeDialog, UnificarPdfsDialog } from "./Dialogos";
 
 export type VisaoDocumentos = "acervo" | "recentes" | "estrela";
 
@@ -45,7 +47,8 @@ type Dialogo =
   | { tipo: "renomearDoc"; doc: DocumentoListaDTO }
   | { tipo: "moverDoc"; doc: DocumentoListaDTO }
   | { tipo: "excluirDoc"; doc: DocumentoListaDTO }
-  | { tipo: "versaoDoc"; doc: DocumentoListaDTO };
+  | { tipo: "versaoDoc"; doc: DocumentoListaDTO }
+  | { tipo: "unificar"; docs: DocumentoListaDTO[] };
 
 const ORDEM_SITUACAO: Record<Situacao, number> = {
   VENCIDO: 0, FALTA_VALIDADE: 1, VENCE_EM_BREVE: 2, EM_RENOVACAO: 3, VIGENTE: 4, SEM_VALIDADE: 5, ARQUIVADO: 6,
@@ -97,6 +100,8 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
   /** Pasta de destino do próximo envio (undefined = pasta aberta). */
   const [envioPasta, setEnvioPasta] = useState<string | null | undefined>(undefined);
   const [alvoDrop, setAlvoDrop] = useState<string | null>(null);
+  const [selecao, setSelecao] = useState<string[]>([]); // ids na ordem em que foram marcados
+  const ancoraSel = useRef<string | null>(null);
   const profundidadeDrag = useRef(0);
   const inputArquivos = useRef<HTMLInputElement>(null);
 
@@ -136,6 +141,9 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
     }
   }, [visao, global, pastaAtual, busca]);
 
+  // Seleção vale para a listagem atual: trocar de pasta/visão/busca limpa.
+  useEffect(() => { setSelecao([]); ancoraSel.current = null; }, [visao, pastaAtual, global, busca]);
+
   const recarregar = useCallback(() => { carregarDocs(); carregarPastas(); carregarResumo(); }, [carregarDocs, carregarPastas, carregarResumo]);
 
   useEffect(() => { carregarPastas(); carregarResumo(); }, [carregarPastas, carregarResumo]);
@@ -166,6 +174,26 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
   function abrirDoc(d: DocumentoListaDTO) {
     setMenu(null);
     setViewerId(d.id);
+  }
+
+  // ── Seleção múltipla ───────────────────────────────────────────────────────
+  function alternarSelecao(id: string) {
+    ancoraSel.current = id;
+    setSelecao((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  }
+  function cliqueDoc(e: React.MouseEvent, d: DocumentoListaDTO) {
+    if (e.shiftKey && ancoraSel.current) {
+      const ids = docsOrdenados.map((x) => x.id);
+      const a = ids.indexOf(ancoraSel.current);
+      const b = ids.indexOf(d.id);
+      if (a >= 0 && b >= 0) {
+        const faixa = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+        setSelecao((s) => [...s, ...faixa.filter((x) => !s.includes(x))]);
+        return;
+      }
+    }
+    if (e.metaKey || e.ctrlKey || e.shiftKey || selecao.length > 0) { alternarSelecao(d.id); return; }
+    abrirDoc(d);
   }
 
   // ── Ações ──────────────────────────────────────────────────────────────────
@@ -350,6 +378,13 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
   }
 
   // ── Render: pedaços ────────────────────────────────────────────────────────
+  const docsSelecionados = selecao.map((id) => docs.find((d) => d.id === id)).filter((d): d is DocumentoListaDTO => !!d);
+  const naoPdfSel = docsSelecionados.filter((d) => tipoArquivo(d.versaoVigente?.mime, d.versaoVigente?.nome) !== "pdf");
+  const bloqueioUnificar = docsSelecionados.length < 2
+    ? "Selecione 2 ou mais PDFs para unificar."
+    : naoPdfSel.length > 0
+      ? `Só PDFs: ${naoPdfSel.length === 1 ? `"${naoPdfSel[0].titulo}" não é PDF` : `${naoPdfSel.length} itens não são PDF`}.`
+      : null;
   const trilha = ancestrais(pastas, pastaAtual);
   const titulo = visao === "recentes" ? "Recentes" : visao === "estrela" ? "Com estrela" : "Documentos";
   const mostrarLocal = visao !== "acervo" || global;
@@ -400,6 +435,24 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
     );
   };
 
+  const caixaSelecao = (d: DocumentoListaDTO) => {
+    const marcado = selecao.includes(d.id);
+    return (
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); if (e.shiftKey) cliqueDoc(e, d); else alternarSelecao(d.id); }}
+        title={marcado ? "Desmarcar" : "Selecionar (⌘/Ctrl+clique ou Shift+clique também)"}
+        aria-pressed={marcado}
+        className={cn(
+          "h-6 w-6 shrink-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground",
+          marcado || selecao.length > 0 ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+        )}
+      >
+        {marcado ? <CheckSquare className="w-4 h-4 text-primary" /> : <Square className="w-4 h-4" />}
+      </button>
+    );
+  };
+
   const botaoMenu = (alvo: Alvo) => (
     <button
       type="button"
@@ -416,7 +469,7 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
       <table className="w-full text-sm">
         <thead className="bg-muted border-b border-border">
           <tr>
-            {cabecalho("nome", "Nome", "pl-4")}
+            {cabecalho("nome", "Nome", "pl-10")}
             {mostrarLocal && cabecalho("local", "Local", "hidden md:table-cell")}
             {cabecalho("situacao", "Situação")}
             {cabecalho("validade", "Validade", "hidden sm:table-cell")}
@@ -461,14 +514,17 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
               key={d.id}
               draggable
               onDragStart={(e) => { e.dataTransfer.setData(MIME_DOC, d.id); e.dataTransfer.effectAllowed = "move"; }}
-              onClick={() => abrirDoc(d)}
+              onClick={(e) => cliqueDoc(e, d)}
               onContextMenu={(e) => abrirMenu(e, { tipo: "doc", doc: d })}
-              className="group hover:bg-muted cursor-pointer"
+              className={cn("group cursor-pointer", selecao.includes(d.id) ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-muted")}
             >
-              <td className="pl-4 pr-3 py-2 max-w-[28rem]">
-                {nomeDoc(d)}
+              <td className="pl-1.5 pr-3 py-2 max-w-[28rem]">
+                <span className="flex items-center gap-1 min-w-0">
+                  {caixaSelecao(d)}
+                  {nomeDoc(d)}
+                </span>
                 {(d.numero || d.emissor) && (
-                  <span className="block text-[11px] text-muted-foreground truncate pl-6">{[d.numero && `nº ${d.numero}`, d.emissor].filter(Boolean).join(" · ")}</span>
+                  <span className="block text-[11px] text-muted-foreground truncate pl-[3.25rem]">{[d.numero && `nº ${d.numero}`, d.emissor].filter(Boolean).join(" · ")}</span>
                 )}
               </td>
               {mostrarLocal && (
@@ -533,11 +589,15 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
                 key={d.id}
                 draggable
                 onDragStart={(e) => { e.dataTransfer.setData(MIME_DOC, d.id); e.dataTransfer.effectAllowed = "move"; }}
-                onClick={() => abrirDoc(d)}
+                onClick={(e) => cliqueDoc(e, d)}
                 onContextMenu={(e) => abrirMenu(e, { tipo: "doc", doc: d })}
-                className="group rounded-xl border border-border bg-card hover:bg-muted cursor-pointer overflow-hidden flex flex-col"
+                className={cn(
+                  "group rounded-xl border cursor-pointer overflow-hidden flex flex-col",
+                  selecao.includes(d.id) ? "border-primary/50 bg-primary/10" : "border-border bg-card hover:bg-muted",
+                )}
               >
-                <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 min-w-0">
+                <div className="flex items-center gap-1 pl-1.5 pr-3 pt-2.5 pb-2 min-w-0">
+                  {caixaSelecao(d)}
                   {nomeDoc(d)}
                   <span className="ml-auto" onClick={(e) => e.stopPropagation()}>{botaoMenu({ tipo: "doc", doc: d })}</span>
                 </div>
@@ -582,6 +642,7 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
     const d = alvo.doc;
     return [
       { rotulo: "Visualizar", icon: <Eye className="w-4 h-4" />, acao: () => abrirDoc(d) },
+      { rotulo: selecao.includes(d.id) ? "Desmarcar" : "Selecionar", icon: <CheckSquare className="w-4 h-4" />, acao: () => alternarSelecao(d.id) },
       { rotulo: "Abrir em aba", icon: <ExternalLink className="w-4 h-4" />, acao: () => router.push(`/documentos/${d.id}`) },
       { rotulo: "Baixar", icon: <Download className="w-4 h-4" />, acao: () => window.open(`/api/documentos/${d.id}/arquivo?download=1`, "_blank"), desab: d.versaoVigente ? undefined : "Sem arquivo" },
       { rotulo: "Nova versão", icon: <UploadCloud className="w-4 h-4" />, acao: () => setDialogo({ tipo: "versaoDoc", doc: d }), sep: true },
@@ -777,6 +838,25 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
           )}
           {erro && <div className="bg-danger/10 border border-danger/30 text-danger px-4 py-3 rounded-lg text-sm">{erro}</div>}
 
+          {/* Barra de seleção */}
+          {docsSelecionados.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 bg-primary/10 border border-primary/30 rounded-lg px-3 py-1.5 text-sm">
+              <span className="font-medium text-foreground">{docsSelecionados.length} selecionado{docsSelecionados.length === 1 ? "" : "s"}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7"
+                disabled={!!bloqueioUnificar}
+                title={bloqueioUnificar ?? "Juntar os PDFs num só documento"}
+                onClick={() => setDialogo({ tipo: "unificar", docs: docsSelecionados })}
+              >
+                <Files className="w-3.5 h-3.5 mr-1" /> Unificar PDFs
+              </Button>
+              {bloqueioUnificar && <span className="text-xs text-muted-foreground">{bloqueioUnificar}</span>}
+              <button type="button" onClick={() => setSelecao([])} className="ml-auto text-xs text-primary hover:underline">Limpar seleção</button>
+            </div>
+          )}
+
           {/* Área da pasta (clique direito no vazio = Nova pasta / Enviar) */}
           <div
             className="min-h-[50vh]"
@@ -946,6 +1026,13 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
           perigo
           onFechar={() => setDialogo(null)}
           onConfirmar={() => api(`/api/documentos/${dialogo.doc.id}`, "DELETE")}
+        />
+      )}
+      {dialogo?.tipo === "unificar" && (
+        <UnificarPdfsDialog
+          docs={dialogo.docs}
+          onFechar={() => setDialogo(null)}
+          onConcluido={(r) => { setDialogo(null); setSelecao([]); recarregar(); setViewerId(r.id); }}
         />
       )}
       {dialogo?.tipo === "versaoDoc" && (

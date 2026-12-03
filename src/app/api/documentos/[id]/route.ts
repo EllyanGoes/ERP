@@ -1,27 +1,13 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
-import { prisma, prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
-import { caminhosPastas, faltaValidade, podeVerDocumento, registrarLogDocumento, statusDerivado } from "@/lib/documentos";
-import { driveAtivo, moverParaLixeira } from "@/lib/drive";
-import { salvarNaLixeira } from "@/lib/lixeira";
+import { prisma, prismaSemEscopo } from "@/lib/prisma";
+import {
+  caminhosPastas, carregarDocumentoCompleto, excluirDocumentoParaLixeira, faltaValidade, podeVerDocumento,
+  registrarLogDocumento, statusDerivado,
+} from "@/lib/documentos";
 
-async function carregar(id: string) {
-  return prismaSemEscopo.documento.findUnique({
-    where: { id },
-    include: {
-      categoria: true,
-      responsavel: { select: { id: true, nome: true } },
-      fornecedor: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
-      cliente: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
-      colaborador: { select: { id: true, nome: true } },
-      imobilizado: { select: { id: true, descricao: true } },
-      versaoVigente: true,
-      versoes: { orderBy: { versao: "desc" } },
-      acessos: { select: { usuarioId: true, usuario: { select: { id: true, nome: true } } } },
-    },
-  });
-}
+const carregar = carregarDocumentoCompleto;
 
 // GET — detalhe (loga VISUALIZOU)
 export async function GET(_: NextRequest, { params }: { params: { id: string } }) {
@@ -128,24 +114,6 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Documento não encontrado" }, { status: 404 });
   }
 
-  await prismaSemEscopo.$transaction(async (tx) => {
-    await salvarNaLixeira(tx, {
-      empresaId: doc.empresaId ?? auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID,
-      tipo: "DOCUMENTO",
-      origemId: doc.id,
-      numero: doc.numero,
-      descricao: `Documento: ${doc.titulo}`,
-      snapshot: doc,
-      apagadoPor: auth.session.nome,
-    });
-    await tx.documento.delete({ where: { id: params.id } });
-  });
-
-  // Fora da tx (best-effort): arquiva os binários do Drive
-  if (driveAtivo()) {
-    for (const v of doc.versoes) {
-      if (v.provider === "DRIVE" && v.driveFileId) await moverParaLixeira(v.driveFileId).catch(() => {});
-    }
-  }
+  await excluirDocumentoParaLixeira(doc, auth.session);
   return NextResponse.json({ ok: true });
 }

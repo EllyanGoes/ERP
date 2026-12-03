@@ -62,7 +62,7 @@ type DetalheDTO = {
 
 const ACAO_LOG: Record<string, string> = {
   VISUALIZOU: "visualizou", BAIXOU: "baixou", UPLOAD_VERSAO: "subiu nova versão",
-  EDITOU: "editou", RENOVOU: "renovação",
+  EDITOU: "editou", RENOVOU: "renovação", UNIFICOU: "unificou PDFs",
 };
 
 type Opcao = { id: string; nome: string };

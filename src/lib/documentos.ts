@@ -1,7 +1,8 @@
 // GED — regras compartilhadas do módulo de Documentos (docs/documentos-prd.md).
 import { uploadBlob } from "@/lib/blob";
-import { prismaSemEscopo } from "@/lib/prisma";
-import { driveAtivo, garantirPasta, uploadArquivo } from "@/lib/drive";
+import { prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
+import { driveAtivo, garantirPasta, moverParaLixeira, uploadArquivo } from "@/lib/drive";
+import { salvarNaLixeira } from "@/lib/lixeira";
 import type { SessionPayload } from "@/lib/auth";
 import type { StatusDocumento } from "@prisma/client";
 
@@ -187,3 +188,52 @@ export const DOCUMENTO_LISTA_SELECT = {
   versaoVigente: { select: { id: true, versao: true, nome: true, mime: true, tamanho: true, provider: true, createdAt: true } },
   acessos: { select: { usuarioId: true } },
 } as const;
+
+// ── Exclusão (Lixeira) ────────────────────────────────────────────────────────
+
+/** Include do detalhe — é também o snapshot que vai para a Lixeira. */
+export const DOCUMENTO_COMPLETO_INCLUDE = {
+  categoria: true,
+  responsavel: { select: { id: true, nome: true } },
+  fornecedor: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
+  cliente: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
+  colaborador: { select: { id: true, nome: true } },
+  imobilizado: { select: { id: true, descricao: true } },
+  versaoVigente: true,
+  versoes: { orderBy: { versao: "desc" } },
+  acessos: { select: { usuarioId: true, usuario: { select: { id: true, nome: true } } } },
+} as const;
+
+export function carregarDocumentoCompleto(id: string) {
+  return prismaSemEscopo.documento.findUnique({ where: { id }, include: DOCUMENTO_COMPLETO_INCLUDE });
+}
+export type DocumentoCompleto = NonNullable<Awaited<ReturnType<typeof carregarDocumentoCompleto>>>;
+
+/**
+ * Exclui o documento gravando o snapshot na Lixeira (restaurável em
+ * /admin/lixeira). Arquivos do Drive vão para _lixeira/ (best-effort, fora da tx).
+ * Os binários do Blob ficam — a restauração aponta para eles.
+ */
+export async function excluirDocumentoParaLixeira(
+  doc: DocumentoCompleto,
+  session: Pick<SessionPayload, "nome" | "activeEmpresaId">,
+): Promise<void> {
+  await prismaSemEscopo.$transaction(async (tx) => {
+    await salvarNaLixeira(tx, {
+      empresaId: doc.empresaId ?? session.activeEmpresaId ?? EMPRESA_PADRAO_ID,
+      tipo: "DOCUMENTO",
+      origemId: doc.id,
+      numero: doc.numero,
+      descricao: `Documento: ${doc.titulo}`,
+      snapshot: doc,
+      apagadoPor: session.nome,
+    });
+    await tx.documento.delete({ where: { id: doc.id } });
+  });
+
+  if (driveAtivo()) {
+    for (const v of doc.versoes) {
+      if (v.provider === "DRIVE" && v.driveFileId) await moverParaLixeira(v.driveFileId).catch(() => {});
+    }
+  }
+}
