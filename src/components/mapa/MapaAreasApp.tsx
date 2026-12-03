@@ -5,8 +5,9 @@
 // desenhar/editar, régua, exportar KML/GeoJSON e comparar áreas (soma/diferença).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Focus, Globe2, Layers, Loader2, Map as MapIcon, Maximize, Minimize, Mountain,
+  ChevronLeft, ChevronRight, Crosshair, Download, Focus, Globe2, Layers, Loader2, Map as MapIcon, Maximize, Minimize, Mountain,
   MousePointer2, PenLine, Plus, Ruler, Satellite, Search, Square, SquareDashed, Trash2, Upload, X, Check, Pentagon,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +44,16 @@ const ESTAT_ZERO: EstatDesenho = { poligonos: 0, areaHa: 0, perimetroM: 0, dista
 // tela abre na hora com o último dado e revalida em segundo plano.
 let cacheDados: { camadas: Camada[]; areas: Area[] } | null = null;
 let cacheOpcoes: Opcoes | null = null;
+
+type EstadoCaixa = "sim" | "nao" | "parcial";
+/** Caixa de seleção de 3 estados (marcada / desmarcada / parcial), como no Google Earth. */
+function CaixaTri({ estado, onChange }: { estado: EstadoCaixa; onChange: (v: boolean) => void }) {
+  return (
+    <input type="checkbox" className="w-3.5 h-3.5 accent-info cursor-pointer shrink-0" checked={estado === "sim"}
+      ref={(el) => { if (el) el.indeterminate = estado === "parcial"; }}
+      onChange={() => onChange(estado !== "sim")} onClick={(e) => e.stopPropagation()} />
+  );
+}
 
 export default function MapaAreasApp() {
   const mapa = useRef<MapaCanvasHandle>(null);
@@ -85,6 +96,10 @@ export default function MapaAreasApp() {
   const [estat, setEstat] = useState<EstatDesenho>(ESTAT_ZERO);
   const [preview, setPreview] = useState<GeometriaArea[]>([]);
   const [comparar, setComparar] = useState<string[]>([]);
+  const [modoComparar, setModoComparar] = useState(false);
+  // Visibilidade por área (além da camada) e pastas abertas — como no Google Earth.
+  const [areaVisOverride, setAreaVisOverride] = usePersistedState<Record<string, boolean>>("mapa:areasVisiveis", {});
+  const [pastaAberta, setPastaAberta] = usePersistedState<Record<string, boolean>>("mapa:pastasAbertas", {});
   const [coord, setCoord] = useState("");
   const [coordErro, setCoordErro] = useState(false);
   const [msg, setMsg] = useState("");
@@ -141,17 +156,42 @@ export default function MapaAreasApp() {
     return id ? camadas.find((c) => c.id === id)?.visivelPadrao ?? true : true;
   }, [visOverride, camadas]);
 
+  const areaVisivel = useCallback((a: Area) => camadaVisivel(a.camadaId) && (areaVisOverride[a.id] ?? true), [camadaVisivel, areaVisOverride]);
+  /** Estado da caixa de um grupo (camada ou "Meus lugares"). */
+  function estadoGrupo(lista: Area[], camadaId?: string | null): EstadoCaixa {
+    if (camadaId !== undefined && !camadaVisivel(camadaId)) return "nao";
+    if (lista.length === 0) return camadaId !== undefined && camadaVisivel(camadaId) ? "sim" : "nao";
+    const n = lista.filter(areaVisivel).length;
+    return n === 0 ? "nao" : n === lista.length ? "sim" : "parcial";
+  }
+  /** Marca/desmarca um grupo inteiro: liga a(s) camada(s) e todas as áreas dela(s). */
+  function marcarGrupo(camadaId: string | null, lista: Area[], v: boolean, todas = false) {
+    const chaves = todas ? [...camadas.map((c) => c.id), SEM_CAMADA] : [camadaId ?? SEM_CAMADA];
+    setVisOverride((o) => ({ ...o, ...Object.fromEntries(chaves.map((k) => [k, v])) }));
+    setAreaVisOverride((o) => { const n = { ...o }; for (const a of lista) delete n[a.id]; return n; });
+  }
+  /** Marca uma área: se a camada estava oculta, liga a camada só com esta área. */
+  function marcarArea(a: Area, v: boolean) {
+    if (v && !camadaVisivel(a.camadaId)) {
+      const irmas = areasDaCamada(a.camadaId ?? null);
+      setVisOverride((o) => ({ ...o, [a.camadaId ?? SEM_CAMADA]: true }));
+      setAreaVisOverride((o) => ({ ...o, ...Object.fromEntries(irmas.map((x) => [x.id, x.id === a.id])) }));
+      return;
+    }
+    setAreaVisOverride((o) => ({ ...o, [a.id]: v }));
+  }
+
   const selecionadaId = vista.tipo === "area" ? vista.id : null;
   const editandoId = sessao?.tipo === "editar" ? sessao.areaId : null;
 
   const corComparacao = useMemo(() => new Map(comparar.map((id, i) => [id, CORES_COMPARACAO[i % CORES_COMPARACAO.length]])), [comparar]);
 
   const areasNoMapa: AreaNoMapa[] = useMemo(() => areas
-    .filter((a) => a.id !== editandoId && (camadaVisivel(a.camadaId) || a.id === selecionadaId || comparar.includes(a.id)))
+    .filter((a) => a.id !== editandoId && (areaVisivel(a) || a.id === selecionadaId || comparar.includes(a.id)))
     .map((a) => ({
       id: a.id, nome: a.nome, areaHa: a.areaHa, centro: [a.centroLng, a.centroLat] as [number, number], geometry: a.geojson.geometry,
       cor: corComparacao.get(a.id) ?? corDaArea(a), destaque: a.id === selecionadaId || comparar.includes(a.id),
-    })), [areas, editandoId, camadaVisivel, selecionadaId, comparar, corComparacao]);
+    })), [areas, editandoId, areaVisivel, selecionadaId, comparar, corComparacao]);
 
   const termo = busca.trim().toLowerCase();
   const areasFiltradas = useMemo(() => areas.filter((a) => !termo || a.nome.toLowerCase().includes(termo) || a.tags.some((t) => t.includes(termo)) || (a.processo?.codigo.toLowerCase().includes(termo) ?? false)), [areas, termo]);
@@ -330,44 +370,76 @@ export default function MapaAreasApp() {
               {carregando && <div className="p-4 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Carregando…</div>}
               {erro && <div className="m-3 text-xs rounded-md border border-danger/30 bg-danger/10 text-danger px-2 py-1.5">{erro}</div>}
 
-              {/* Camadas */}
+              {/* Lugares — árvore no estilo do Google Earth: camada (pasta) com
+                  caixa de 3 estados + áreas com caixa própria, cor e área em ha. */}
               {!carregando && (
-                <div className="px-3 py-2 border-b border-border">
-                  <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground mb-1">
-                    <Layers className="w-3 h-3" /> Camadas
+                <div className="py-1.5 border-b border-border">
+                  <div className="flex items-center gap-1.5 px-3 pb-1 text-[11px] uppercase tracking-wide text-muted-foreground">
+                    <Layers className="w-3 h-3" /> Lugares
                     <span className="flex-1" />
+                    {areas.length > 1 && (
+                      <button className={cn("normal-case tracking-normal hover:text-foreground", modoComparar && "text-info font-medium")} title="Marque 2 ou mais áreas para comparar"
+                        onClick={() => { setModoComparar((m) => !m); if (modoComparar) setComparar([]); }}>comparar</button>
+                    )}
                     {opcoes?.pode.camadaInserir && <button className="hover:text-foreground normal-case tracking-normal inline-flex items-center gap-0.5" onClick={() => setNovaCamada({ nome: "", cor: "#3b82f6" })}><Plus className="w-3 h-3" /> camada</button>}
                   </div>
-                  {camadas.length === 0 && opcoes?.pode.camadaInserir && (
-                    <div className="text-xs text-muted-foreground py-1 space-y-1.5">
+                  {camadas.length === 0 && areas.length === 0 && opcoes?.pode.camadaInserir && (
+                    <div className="text-xs text-muted-foreground px-3 py-1 space-y-1.5">
                       <div>Nenhuma camada ainda. Sugestão: {CAMADAS_SUGERIDAS.map((c) => c.nome).join(", ")}.</div>
                       <Button size="sm" variant="outline" onClick={() => void criarCamadas(CAMADAS_SUGERIDAS)}>Criar camadas sugeridas</Button>
                     </div>
                   )}
-                  {camadas.map((c) => {
-                    const vis = camadaVisivel(c.id);
-                    const n = areasDaCamada(c.id);
+                  {areas.length > 0 && (
+                    <div className="flex items-center gap-1.5 px-2 py-0.5">
+                      <span className="w-4" />
+                      <CaixaTri estado={estadoGrupo(areas)} onChange={(v) => marcarGrupo(null, areas, v, true)} />
+                      <span className="text-sm font-medium flex-1">Meus lugares</span>
+                      <span className="text-[11px] text-muted-foreground tabular-nums pr-1">{areas.length}</span>
+                    </div>
+                  )}
+                  {[...camadas.map((c) => ({ c, lista: areasDaCamada(c.id) })), ...(semCamada.length ? [{ c: null as Camada | null, lista: semCamada }] : [])].map(({ c, lista }) => {
+                    const chave = c?.id ?? SEM_CAMADA;
+                    const visiveis = lista.filter((a) => areasFiltradas.includes(a));
+                    if (termo && visiveis.length === 0) return null;
+                    const aberta = termo ? true : (pastaAberta[chave] ?? true);
                     return (
-                      <div key={c.id} className="flex items-center gap-2 py-1 group">
-                        <button onClick={() => setVisOverride((o) => ({ ...o, [c.id]: !vis }))} title={vis ? "Ocultar" : "Mostrar"} className="text-muted-foreground hover:text-foreground">{vis ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}</button>
-                        {opcoes?.pode.camadaEditar
-                          ? <input type="color" value={c.cor} onChange={(e) => void mudarCorCamada(c, e.target.value)} className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer" title="Cor da camada" />
-                          : <span className="w-3 h-3 rounded-sm" style={{ background: c.cor }} />}
-                        <button className={cn("flex-1 text-left text-sm truncate", !vis && "text-muted-foreground")} onClick={() => n.length && enquadrarAreas(n)} title="Enquadrar a camada">{c.nome}</button>
-                        <span className="text-[11px] text-muted-foreground tabular-nums">{n.length}</span>
-                        {n.length > 0 && <button className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground" title="Exportar a camada (KML)" onClick={() => exportarAreas(c.nome, n, "kml")}><Download className="w-3.5 h-3.5" /></button>}
-                        {opcoes?.pode.camadaExcluir && <button className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-danger" title="Excluir camada" onClick={() => setExcluirCamada(c)}><Trash2 className="w-3.5 h-3.5" /></button>}
+                      <div key={chave}>
+                        <div className="flex items-center gap-1.5 pl-6 pr-2 py-0.5 group hover:bg-muted/50">
+                          <button className="w-4 text-muted-foreground hover:text-foreground" onClick={() => setPastaAberta((o) => ({ ...o, [chave]: !aberta }))} title={aberta ? "Recolher" : "Expandir"}>
+                            {aberta ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                          </button>
+                          <CaixaTri estado={estadoGrupo(lista, c?.id ?? null)} onChange={(v) => marcarGrupo(c?.id ?? null, lista, v)} />
+                          {c && opcoes?.pode.camadaEditar
+                            ? <input type="color" value={c.cor} onChange={(e) => void mudarCorCamada(c, e.target.value)} className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer shrink-0" title="Cor da camada" />
+                            : <span className="w-3 h-3 rounded-sm border border-border shrink-0" style={{ background: c?.cor }} />}
+                          <button className={cn("flex-1 text-left text-sm truncate", !c && "italic text-muted-foreground")} onClick={() => lista.length && enquadrarAreas(lista)} title="Enquadrar a camada">{c?.nome ?? "Sem camada"}</button>
+                          <span className="text-[11px] text-muted-foreground tabular-nums">{lista.length}</span>
+                          {lista.length > 0 && <button className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground" title="Exportar a camada (KML)" onClick={() => exportarAreas(c?.nome ?? "Sem camada", lista, "kml")}><Download className="w-3.5 h-3.5" /></button>}
+                          {c && opcoes?.pode.camadaExcluir && <button className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-danger" title="Excluir camada" onClick={() => setExcluirCamada(c)}><Trash2 className="w-3.5 h-3.5" /></button>}
+                        </div>
+                        {aberta && visiveis.map((a) => {
+                          const vis = areaVisivel(a);
+                          return (
+                            <div key={a.id} className={cn("flex items-start gap-1.5 pl-[3.25rem] pr-2 py-1 hover:bg-muted/50 cursor-pointer", a.id === selecionadaId && "bg-info/10")} onClick={() => abrirArea(a)}>
+                              <span className="pt-0.5" onClick={(e) => e.stopPropagation()}><CaixaTri estado={vis ? "sim" : "nao"} onChange={(v) => marcarArea(a, v)} /></span>
+                              <span className="w-3 h-3 mt-1 rounded-sm shrink-0" style={{ background: corComparacao.get(a.id) ?? corDaArea(a) }} />
+                              <div className="flex-1 min-w-0">
+                                <div className={cn("text-sm leading-snug", a.id === selecionadaId ? "text-info font-medium" : vis ? "text-foreground" : "text-muted-foreground")}>{a.nome}</div>
+                                <div className="text-[11px] text-muted-foreground truncate">{[fmtHa(a.areaHa, 4), a.processo?.codigo].filter(Boolean).join(" · ")}</div>
+                              </div>
+                              {modoComparar && (
+                                <input type="checkbox" title="Comparar" className="mt-1" checked={comparar.includes(a.id)} onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) => setComparar((x) => (e.target.checked ? [...x, a.id] : x.filter((y) => y !== a.id)))} />
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     );
                   })}
-                  {semCamada.length > 0 && (
-                    <div className="flex items-center gap-2 py-1">
-                      <button onClick={() => setVisOverride((o) => ({ ...o, [SEM_CAMADA]: !camadaVisivel(null) }))} className="text-muted-foreground hover:text-foreground">{camadaVisivel(null) ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}</button>
-                      <span className="w-3 h-3 rounded-sm border border-border" />
-                      <span className="flex-1 text-sm text-muted-foreground italic">Sem camada</span>
-                      <span className="text-[11px] text-muted-foreground tabular-nums">{semCamada.length}</span>
-                    </div>
-                  )}
+                  {termo && areasFiltradas.length === 0 && <div className="px-3 py-4 text-center text-sm text-muted-foreground">Nada encontrado.</div>}
+                  {areas.length === 0 && camadas.length > 0 && <div className="px-3 py-4 text-center text-sm text-muted-foreground">Nenhuma área ainda. Importe um KML/Shapefile ou desenhe no mapa.</div>}
+                  <div className="px-3">
                   {novaCamada && (
                     <div className="flex items-center gap-1.5 pt-1">
                       <input type="color" value={novaCamada.cor} onChange={(e) => setNovaCamada({ ...novaCamada, cor: e.target.value })} className="w-6 h-6 p-0 border-0 bg-transparent" />
@@ -377,6 +449,7 @@ export default function MapaAreasApp() {
                       <button className="text-muted-foreground" onClick={() => setNovaCamada(null)}><X className="w-4 h-4" /></button>
                     </div>
                   )}
+                  </div>
                 </div>
               )}
 
@@ -394,32 +467,6 @@ export default function MapaAreasApp() {
                 </div>
               )}
 
-              {/* Áreas */}
-              {!carregando && (
-                <div className="py-1">
-                  <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-muted-foreground flex items-center">
-                    <span className="flex-1">Áreas ({areasFiltradas.length})</span>
-                    {areas.length > 1 && <span className="normal-case tracking-normal" title="Marque 2 ou mais para comparar">comparar</span>}
-                  </div>
-                  {areasFiltradas.length === 0 && (
-                    <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-                      {areas.length === 0 ? "Nenhuma área ainda. Importe um KML/Shapefile ou desenhe no mapa." : "Nada encontrado."}
-                    </div>
-                  )}
-                  {areasFiltradas.map((a) => (
-                    <div key={a.id} className={cn("flex items-center gap-2 px-3 py-1.5 hover:bg-muted/60 cursor-pointer", !camadaVisivel(a.camadaId) && "opacity-60")} onClick={() => abrirArea(a)}>
-                      <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: corComparacao.get(a.id) ?? corDaArea(a) }} />
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm truncate">{a.nome}</div>
-                        <div className="text-[11px] text-muted-foreground truncate">{[a.camada?.nome, a.processo?.codigo].filter(Boolean).join(" · ") || "—"}</div>
-                      </div>
-                      <span className="text-xs tabular-nums text-muted-foreground whitespace-nowrap">{fmtHa(a.areaHa)}</span>
-                      <input type="checkbox" title="Comparar" checked={comparar.includes(a.id)} onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => setComparar((c) => (e.target.checked ? [...c, a.id] : c.filter((x) => x !== a.id)))} />
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -471,7 +518,7 @@ export default function MapaAreasApp() {
             <SquareDashed className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Área</span>
           </button>
           {areas.length > 0 && (
-            <button className="pointer-events-auto h-8 w-8 grid place-items-center rounded-md bg-card/95 border border-border shadow-sm hover:bg-muted" onClick={() => enquadrarAreas(areas.filter((a) => camadaVisivel(a.camadaId)), 16)} title="Enquadrar todas as áreas visíveis">
+            <button className="pointer-events-auto h-8 w-8 grid place-items-center rounded-md bg-card/95 border border-border shadow-sm hover:bg-muted" onClick={() => enquadrarAreas(areas.filter(areaVisivel), 16)} title="Enquadrar todas as áreas visíveis">
               <Focus className="w-3.5 h-3.5" />
             </button>
           )}
