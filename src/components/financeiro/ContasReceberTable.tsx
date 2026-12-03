@@ -573,7 +573,8 @@ export default function ContasReceberTable({ contas, resumo }: { contas: ContaRo
   }
 
   const columns = useMemo<ColumnDef<ContaRow>[]>(() => [
-    { accessorKey: "numero", header: "Número", meta: { className: "whitespace-nowrap" }, cell: ({ row }) => (
+    // w-px: a coluna encolhe ao conteúdo; a folga vai para a Descrição.
+    { accessorKey: "numero", header: "Número", meta: { className: "w-px whitespace-nowrap" }, cell: ({ row }) => (
       <span className="inline-flex items-center gap-1.5">
         {/* Seleção p/ recebimento em lote (o DataTable ignora clique em input). */}
         {podeSelecionar(row.original) ? (
@@ -649,7 +650,7 @@ export default function ContasReceberTable({ contas, resumo }: { contas: ContaRo
         return <span className={vencida ? "text-danger font-medium" : "text-muted-foreground"}>{formatDate(row.original.dataVencimento)}</span>;
       },
     },
-    { accessorKey: "valorOriginal", header: "Valor", meta: { className: "whitespace-nowrap", sortTipo: "numero" }, cell: ({ row }) => <span className="font-medium">{formatBRL(decimalToNumber(row.original.valorOriginal))}</span> },
+    { accessorKey: "valorOriginal", header: "Valor", meta: { className: "text-right whitespace-nowrap tabular-nums", sortTipo: "numero" }, cell: ({ row }) => <span className="font-medium">{formatBRL(decimalToNumber(row.original.valorOriginal))}</span> },
     { accessorKey: "valorPago", header: "Pago", meta: { className: "whitespace-nowrap", sortTipo: "numero" }, cell: ({ row }) => <span className="text-success">{formatBRL(decimalToNumber(row.original.valorPago))}</span> },
     { accessorKey: "status", header: "Status", cell: ({ row }) => {
       // Status colorido pela MESMA categoria dos blocos: ABERTO vira Sem
@@ -978,6 +979,9 @@ export default function ContasReceberTable({ contas, resumo }: { contas: ContaRo
         groupBy={groupByFn}
         renderGroupHeader={renderGrupoHeader}
         stickyFirstColumn
+        // v2 (03/12/2026): Número compacto e Valor à direita — descarta o
+        // layout salvo antes p/ todos verem o padrão novo (igual ao CP).
+        layoutVersao={2}
       />
       )}
       {/* Barra de seleção (recebimento em lote) — fixa no rodapé enquanto há seleção. */}
