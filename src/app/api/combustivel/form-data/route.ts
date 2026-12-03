@@ -16,7 +16,7 @@ export async function GET() {
     prismaSemEscopo.centroCusto.findMany({ where: { empresaId, ativo: true }, select: { id: true, codigo: true, nome: true }, orderBy: { codigo: "asc" } }),
     prismaSemEscopo.formaPagamento.findMany({ where: { ativo: true, tipo: { not: "PERMUTA" } }, select: { nome: true, tipo: true }, orderBy: { nome: "asc" } }),
     prismaSemEscopo.contaBancaria.findMany({ where: { empresaId, ativo: true, compensacao: false }, select: { id: true, nome: true, tipo: true }, orderBy: { nome: "asc" } }),
-    prismaSemEscopo.abastecimento.findMany({ where: { empresaId, veiculo: { not: null } }, select: { veiculo: true }, distinct: ["veiculo"], take: 300 }),
+    prismaSemEscopo.abastecimentoItem.findMany({ where: { abastecimento: { empresaId }, veiculo: { not: null } }, select: { veiculo: true }, distinct: ["veiculo"], take: 300 }),
     localTanque(empresaId),
   ]);
   // Saldo do tanque por combustível (para o aviso no formulário).

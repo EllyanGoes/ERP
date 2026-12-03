@@ -35,9 +35,13 @@ model AnexoConferencia {
   @@index([conferenciaId])
 }
 
-// Gestão de combustível: cada abastecimento de veículo/máquina, no POSTO
-// (pago à vista → título próprio; faturado → entra numa fatura = 1 título) ou
-// no TANQUE próprio (sai do "Estoque de combustível" por uma requisição atendida).
+// Gestão de combustível: um LANÇAMENTO de abastecimento (um cupom/nota/pagamento)
+// com N veículos/máquinas (AbastecimentoItem). No POSTO (pago à vista → título
+// próprio; faturado → entra numa fatura = 1 título) ou no TANQUE próprio (sai do
+// "Estoque de combustível" por uma requisição atendida, uma linha por veículo).
+// valor/litros do cabeçalho = soma dos itens; centroCustoId = centro principal
+// (o de maior valor — é o do título). As colunas legadas ativoId/veiculo/
+// leitura/motorista do cabeçalho ficam no banco, sem uso (o dado vive no item).
 model Abastecimento {
   id               String              @id @default(cuid())
   empresaId        String              @default("emp_tramontin")
@@ -45,14 +49,10 @@ model Abastecimento {
   data             DateTime
   origem           String              @default("POSTO") // POSTO | TANQUE
   fornecedorId     String?
-  ativoId          String?
-  veiculo          String?
   itemId           String?
   combustivel      String?
   litros           Decimal?            @db.Decimal(12, 3)
   valor            Decimal             @db.Decimal(15, 2)
-  leitura          Decimal?            @db.Decimal(15, 2)
-  motorista        String?
   centroCustoId    String?
   documento        String?
   pagamento        String              @default("AVISTA") // AVISTA | FATURA
@@ -65,16 +65,35 @@ model Abastecimento {
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
   fornecedor       Fornecedor?         @relation(fields: [fornecedorId], references: [id], onDelete: SetNull)
-  ativo            ManutAtivo?         @relation(fields: [ativoId], references: [id], onDelete: SetNull)
   item             Item?               @relation(fields: [itemId], references: [id], onDelete: SetNull)
   centroCusto      CentroCusto?        @relation(fields: [centroCustoId], references: [id], onDelete: SetNull)
   contaPagar       ContaPagar?         @relation(fields: [contaPagarId], references: [id], onDelete: SetNull)
   requisicao       RequisicaoMaterial? @relation(fields: [requisicaoId], references: [id], onDelete: SetNull)
+  itens            AbastecimentoItem[]
 
   @@unique([empresaId, numero])
   @@unique([empresaId, dexionLancamento])
   @@index([empresaId, data])
   @@index([contaPagarId])
+}
+
+// Veículo/máquina abastecido dentro de um lançamento (1:n).
+model AbastecimentoItem {
+  id              String        @id @default(cuid())
+  abastecimentoId String
+  ordem           Int           @default(0)
+  ativoId         String?
+  veiculo         String?
+  litros          Decimal?      @db.Decimal(12, 3)
+  valor           Decimal       @db.Decimal(15, 2)
+  leitura         Decimal?      @db.Decimal(15, 2)
+  motorista       String?
+  centroCustoId   String?
+  abastecimento   Abastecimento @relation(fields: [abastecimentoId], references: [id], onDelete: Cascade)
+  ativo           ManutAtivo?   @relation(fields: [ativoId], references: [id], onDelete: SetNull)
+  centroCusto     CentroCusto?  @relation(fields: [centroCustoId], references: [id], onDelete: SetNull)
+
+  @@index([abastecimentoId])
   @@index([ativoId])
 }
 
@@ -176,7 +195,8 @@ model Notificacao {
 }
 
 model CentroCusto {
-  abastecimentos   Abastecimento[]
+  abastecimentos         Abastecimento[]
+  abastecimentoItens     AbastecimentoItem[]
   id                     String                   @id @default(cuid())
   // Cadastro POR EMPRESA: cada empresa tem sua própria lista de centros de
   // custo (o código repete entre empresas — unique composto empresaId+codigo).
@@ -1997,7 +2017,7 @@ model FormaPagamento {
 }
 
 model Fornecedor {
-  abastecimentos                Abastecimento[]
+  abastecimentos      Abastecimento[]
   id                  String                   @id @default(cuid())
   tipoPessoa          TipoPessoa               @default(JURIDICA)
   razaoSocial         String
@@ -2082,7 +2102,7 @@ enum DestinoConsumo {
 }
 
 model Item {
-  abastecimentos                Abastecimento[]
+  abastecimentos            Abastecimento[]
   sstEpis                   SstEpi[]
   sstEpiTamanhos            SstEpiItem[]               @relation("SstEpiItemTamanho")
   id                        String                     @id @default(cuid())
@@ -3856,7 +3876,7 @@ enum UnidadeMedida {
 // ── Req/Dev de Materiais ──────────────────────────────────────────────────────
 
 model RequisicaoMaterial {
-  abastecimentos   Abastecimento[]
+  abastecimentos       Abastecimento[]
   id                   String                   @id @default(cuid())
   empresaId            String                   @default("emp_tramontin")
   numero               String
@@ -4748,38 +4768,38 @@ model InutilizacaoNumeracao {
 // Inbox do consultor de entrada (Distribuição DF-e + imports manuais).
 // Vínculo com pedido de compra é MANUAL — sem conferência, sem estoque.
 model DocumentoFiscalRecebido {
-  id             String    @id @default(cuid())
-  empresaId      String    @default("emp_tramontin") // destinatário (CNPJ da empresa)
-  chave          String
-  nsu            String?
-  tipoDocumento  String // NFE | RESUMO_NFE | EVENTO | CTE
-  origem         String    @default("DISTRIBUICAO") // DISTRIBUICAO | IMPORT_XML | IMPORT_CHAVE
-  emitenteCnpj   String
-  emitenteNome   String
-  emitenteUf     String?
-  fornecedorId   String? // sugestão por cpfCnpj — confirmação manual
-  dataEmissao    DateTime?
-  valorTotal     Decimal?  @db.Decimal(15, 2)
-  situacaoSefaz  String? // AUTORIZADA | CANCELADA (evento posterior)
-  manifestacao   String    @default("PENDENTE") // PENDENTE | CIENCIA | CONFIRMADA | DESCONHECIMENTO | NAO_REALIZADA
-  manifestadoEm  DateTime? // quando a última manifestação foi registrada
-  xmlTentativaEm DateTime? // última busca ativa do XML completo (resumo com Ciência)
-  statusVinculo  String    @default("NOVA") // NOVA | VINCULADA | IGNORADA
-  xmlCompleto    Boolean   @default(false) // false = só resumo (Ciência libera o XML)
-  xmlUrl         String? // blob
-  xmlProvedor    String? // provedor de onde baixar o XML completo (FOCUS_NFE | NUVEM_FISCAL)
-  xmlPath        String? // caminho do XML no provedor
-  encontradoFocusEm DateTime? // 1ª vez que a Focus trouxe a nota (comparação de provedores)
-  encontradoNuvemEm DateTime? // 1ª vez que a Nuvem Fiscal trouxe a nota
-  etiquetas      String[]  @default([])
-  conteudoBusca  String? // texto dos itens/infCpl p/ "busca no conteúdo" (preenchido com o XML)
-  chavesReferenciadas String[] @default([]) // CT-e: NF-e transportadas
-  dadosCte       Json? // CT-e: papel, remetente, destinatário, tomador, rota, modal
-  pedidoCompraId String? // vínculo MANUAL
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  criadoPor      String?
-  atualizadoPor  String?
+  id                  String    @id @default(cuid())
+  empresaId           String    @default("emp_tramontin") // destinatário (CNPJ da empresa)
+  chave               String
+  nsu                 String?
+  tipoDocumento       String // NFE | RESUMO_NFE | EVENTO | CTE
+  origem              String    @default("DISTRIBUICAO") // DISTRIBUICAO | IMPORT_XML | IMPORT_CHAVE
+  emitenteCnpj        String
+  emitenteNome        String
+  emitenteUf          String?
+  fornecedorId        String? // sugestão por cpfCnpj — confirmação manual
+  dataEmissao         DateTime?
+  valorTotal          Decimal?  @db.Decimal(15, 2)
+  situacaoSefaz       String? // AUTORIZADA | CANCELADA (evento posterior)
+  manifestacao        String    @default("PENDENTE") // PENDENTE | CIENCIA | CONFIRMADA | DESCONHECIMENTO | NAO_REALIZADA
+  manifestadoEm       DateTime? // quando a última manifestação foi registrada
+  xmlTentativaEm      DateTime? // última busca ativa do XML completo (resumo com Ciência)
+  statusVinculo       String    @default("NOVA") // NOVA | VINCULADA | IGNORADA
+  xmlCompleto         Boolean   @default(false) // false = só resumo (Ciência libera o XML)
+  xmlUrl              String? // blob
+  xmlProvedor         String? // provedor de onde baixar o XML completo (FOCUS_NFE | NUVEM_FISCAL)
+  xmlPath             String? // caminho do XML no provedor
+  encontradoFocusEm   DateTime? // 1ª vez que a Focus trouxe a nota (comparação de provedores)
+  encontradoNuvemEm   DateTime? // 1ª vez que a Nuvem Fiscal trouxe a nota
+  etiquetas           String[]  @default([])
+  conteudoBusca       String? // texto dos itens/infCpl p/ "busca no conteúdo" (preenchido com o XML)
+  chavesReferenciadas String[]  @default([]) // CT-e: NF-e transportadas
+  dadosCte            Json? // CT-e: papel, remetente, destinatário, tomador, rota, modal
+  pedidoCompraId      String? // vínculo MANUAL
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  criadoPor           String?
+  atualizadoPor       String?
 
   @@unique([empresaId, chave])
   @@index([empresaId, statusVinculo])
@@ -5762,19 +5782,19 @@ enum SstStatusMaquina {
 }
 
 model SstTreinamentoTipo {
-  id            String                 @id @default(cuid())
-  empresaId     String
-  nome          String
-  norma         String?
-  cargaHoraria  Int?
-  validadeMeses Int?
+  id               String                 @id @default(cuid())
+  empresaId        String
+  nome             String
+  norma            String?
+  cargaHoraria     Int?
+  validadeMeses    Int?
   // Emite certificado por participante (externo/NR). false = só a lista de
   // presença comprova (ex.: integração, DDS) — não gera pendência de certificado.
-  emiteCertificado Boolean             @default(true)
-  ativo         Boolean                @default(true)
-  empresa       Empresa                @relation(fields: [empresaId], references: [id])
-  requisitos    SstFuncaoTreinamento[]
-  turmas        SstTreinamento[]
+  emiteCertificado Boolean                @default(true)
+  ativo            Boolean                @default(true)
+  empresa          Empresa                @relation(fields: [empresaId], references: [id])
+  requisitos       SstFuncaoTreinamento[]
+  turmas           SstTreinamento[]
 
   @@unique([empresaId, nome])
 }
@@ -5834,17 +5854,17 @@ model SstTreinamento {
 }
 
 model SstTreinamentoParticipante {
-  treinamentoId          String
-  colaboradorId          String
-  validade               DateTime?
-  certificadoDocumentoId String?
+  treinamentoId            String
+  colaboradorId            String
+  validade                 DateTime?
+  certificadoDocumentoId   String?
   // Fluxo do certificado: a solicitar (sem nada) → solicitado (data/quem) →
   // emitido (certificadoDocumentoId no GED).
   certificadoSolicitadoEm  DateTime?
   certificadoSolicitadoPor String?
-  aprovado               Boolean        @default(true)
-  treinamento            SstTreinamento @relation(fields: [treinamentoId], references: [id], onDelete: Cascade)
-  colaborador            Colaborador    @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  aprovado                 Boolean        @default(true)
+  treinamento              SstTreinamento @relation(fields: [treinamentoId], references: [id], onDelete: Cascade)
+  colaborador              Colaborador    @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
 
   @@id([treinamentoId, colaboradorId])
   @@index([colaboradorId, validade])
@@ -6285,7 +6305,7 @@ model ManutFamilia {
 }
 
 model ManutAtivo {
-  abastecimentos   Abastecimento[]
+  abastecimentos   AbastecimentoItem[]
   id               String                 @id @default(cuid())
   // A/B/C e regime (h/dia) — eram AtivoCriticidade/AtivoRegime (por codApl), migrados p/ cá na fase 4
   criticidade      Criticidade?

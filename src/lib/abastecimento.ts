@@ -1,12 +1,17 @@
 // Gestão de combustível — regras do abastecimento.
 //
+// Um abastecimento é um LANÇAMENTO (um cupom/nota/pagamento) com N veículos/
+// máquinas (AbastecimentoItem, 1:n). Cada veículo tem litros, valor, leitura,
+// motorista e centro de custo; o cabeçalho guarda a soma e o centro principal.
+//
 //  • POSTO à vista  → título a pagar próprio (natureza 2.03, centro do
 //    abastecimento); com `pagar` informado já sai baixado (data/conta/forma).
 //  • POSTO faturado → fica "a faturar"; a fatura agrupa N abastecimentos do
 //    mesmo posto num único título (criarFatura).
 //  • TANQUE próprio → requisição de material ATENDIDA do "Estoque de
 //    combustível" (reusa a baixa de estoque + CMPM + contábil da requisição);
-//    o valor do abastecimento é o custo médio da saída.
+//    uma linha por veículo; o valor é o custo médio da saída, repartido
+//    pelos litros de cada veículo.
 import { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prismaSemEscopo } from "@/lib/prisma";
@@ -19,19 +24,24 @@ const num = (d: unknown) => (d == null ? 0 : Number(d));
 
 export type PagamentoAvista = { forma: string; contaBancariaId: string; data?: string };
 
+/** Um veículo/máquina dentro do lançamento. */
+export type AbastecimentoItemInput = {
+  ativoId?: string | null;
+  veiculo?: string | null;
+  litros?: number | null;
+  valor?: number | null; // POSTO: obrigatório; TANQUE: calculado pelo custo médio
+  leitura?: number | null;
+  motorista?: string | null;
+  centroCustoId?: string | null;
+};
+
 export type AbastecimentoInput = {
   data: string;
   origem: "POSTO" | "TANQUE";
   fornecedorId?: string | null;
-  ativoId?: string | null;
-  veiculo?: string | null;
   itemId?: string | null;
   combustivel?: string | null;
-  litros?: number | null;
-  valor?: number | null;
-  leitura?: number | null;
-  motorista?: string | null;
-  centroCustoId?: string | null;
+  itens: AbastecimentoItemInput[];
   documento?: string | null;
   pagamento?: "AVISTA" | "FATURA";
   pagar?: PagamentoAvista | null;
@@ -67,9 +77,50 @@ async function proximoNumero(tx: Prisma.TransactionClient, empresaId: string, pr
   return generateSimpleDocNumber(prefixo, seq.ultimo);
 }
 
-function rotuloVeiculo(a: { veiculo?: string | null }, ativo?: { tag: string; nome: string } | null) {
-  return ativo ? `${ativo.tag} ${ativo.nome}` : (a.veiculo || "veículo não informado");
+type ItemNorm = {
+  ativoId: string | null; veiculo: string | null; litros: number | null; valor: number;
+  leitura: number | null; motorista: string | null; centroCustoId: string | null;
+};
+
+/** Valida e normaliza os veículos do lançamento. */
+function normalizarItens(itens: AbastecimentoItemInput[] | undefined, origem: "POSTO" | "TANQUE"): ItemNorm[] {
+  const lista = (itens ?? []).filter((i) => i && (i.ativoId || i.veiculo?.trim() || num(i.valor) > 0 || num(i.litros) > 0));
+  if (lista.length === 0) throw new ErroAbastecimento("Informe ao menos um veículo/máquina.");
+  return lista.map((i, k) => {
+    const pos = lista.length > 1 ? ` (linha ${k + 1})` : "";
+    if (!i.ativoId && !i.veiculo?.trim()) throw new ErroAbastecimento(`Informe o veículo/máquina${pos}.`);
+    const litros = i.litros != null && Number(i.litros) > 0 ? Number(i.litros) : null;
+    const valor = r2(num(i.valor));
+    if (origem === "POSTO" && !(valor > 0)) throw new ErroAbastecimento(`Informe o valor${pos}.`);
+    if (origem === "TANQUE" && !litros) throw new ErroAbastecimento(`No tanque próprio, informe os litros${pos}.`);
+    if (origem === "TANQUE" && !i.centroCustoId) throw new ErroAbastecimento(`Informe o centro de custo${pos}.`);
+    return {
+      ativoId: i.ativoId || null, veiculo: i.ativoId ? null : i.veiculo!.trim(), litros, valor,
+      leitura: i.leitura != null && isFinite(Number(i.leitura)) ? Number(i.leitura) : null,
+      motorista: i.motorista?.trim() || null, centroCustoId: i.centroCustoId || null,
+    };
+  });
 }
+
+/** Centro principal = o de maior valor (é o centro do título). */
+function centroPrincipal(itens: { centroCustoId: string | null; valor: number }[]) {
+  const por = new Map<string, number>();
+  for (const i of itens) if (i.centroCustoId) por.set(i.centroCustoId, (por.get(i.centroCustoId) ?? 0) + i.valor);
+  return Array.from(por.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+async function rotuloItens(itens: ItemNorm[]) {
+  const ids = itens.map((i) => i.ativoId).filter((x): x is string => !!x);
+  const ativos = ids.length ? await prismaSemEscopo.manutAtivo.findMany({ where: { id: { in: ids } }, select: { id: true, tag: true, nome: true } }) : [];
+  const porId = new Map(ativos.map((a) => [a.id, a]));
+  const nomes = itens.map((i) => (i.ativoId ? porId.get(i.ativoId)?.tag ?? "ativo" : i.veiculo ?? "?"));
+  return nomes.length <= 4 ? nomes.join(", ") : `${nomes.slice(0, 3).join(", ")} +${nomes.length - 3}`;
+}
+
+const somaLitros = (itens: { litros: number | null }[]) => {
+  const t = itens.reduce((s, i) => s + (i.litros ?? 0), 0);
+  return t > 0 ? Math.round(t * 1000) / 1000 : null;
+};
 
 /** Cria o título a pagar (aberto) de um ou mais abastecimentos. */
 async function criarTitulo(tx: Prisma.TransactionClient, opts: {
@@ -99,25 +150,24 @@ export async function criarAbastecimento(
 ) {
   const data = new Date(`${a.data.slice(0, 10)}T12:00:00.000Z`);
   if (isNaN(data.getTime())) throw new ErroAbastecimento("Data inválida.");
-  if (!a.ativoId && !a.veiculo?.trim()) throw new ErroAbastecimento("Informe o veículo/máquina.");
-  const litros = a.litros != null && a.litros > 0 ? a.litros : null;
+  const origem = a.origem === "TANQUE" ? "TANQUE" : "POSTO";
+  const itens = normalizarItens(a.itens, origem);
+  const litros = somaLitros(itens);
+  const rotulo = await rotuloItens(itens);
 
-  if (a.origem === "TANQUE") {
-    if (!litros) throw new ErroAbastecimento("No tanque próprio, informe os litros.");
+  if (origem === "TANQUE") {
     if (!a.itemId) throw new ErroAbastecimento("Escolha o combustível (produto do estoque).");
-    if (!a.centroCustoId) throw new ErroAbastecimento("Informe o centro de custo.");
     const tanque = await localTanque(empresaId);
     if (!tanque) throw new ErroAbastecimento("Não há local de estoque de combustível (categoria COMBUSTÍVEL).");
-    const ativo = a.ativoId ? await prismaSemEscopo.manutAtivo.findUnique({ where: { id: a.ativoId }, select: { tag: true, nome: true } }) : null;
     const natureza = await naturezaCombustivel(empresaId);
-    // Requisição de material → atendida (baixa o estoque pelo custo médio).
+    // Requisição de material (uma linha por veículo) → atendida (baixa pelo custo médio).
     const { POST: criarRM } = await import("@/app/api/suprimentos/requisicoes-materiais/route");
     const { PATCH: atenderRM } = await import("@/app/api/suprimentos/requisicoes-materiais/[id]/route");
     const base = req?.nextUrl.origin ?? "http://localhost";
     const corpoRM = {
-      localEstoqueId: tanque.id, centroCustoId: a.centroCustoId, naturezaFinanceiraId: natureza,
-      data: a.data, observacoes: `Abastecimento — ${rotuloVeiculo(a, ativo)}${a.motorista ? ` · ${a.motorista}` : ""}`,
-      itens: [{ itemId: a.itemId, quantidade: litros, centroCustoId: a.centroCustoId, naturezaFinanceiraId: natureza }],
+      localEstoqueId: tanque.id, centroCustoId: centroPrincipal(itens.map((i) => ({ ...i, valor: i.litros ?? 0 }))), naturezaFinanceiraId: natureza,
+      data: a.data, observacoes: `Abastecimento — ${rotulo}`,
+      itens: itens.map((i) => ({ itemId: a.itemId, quantidade: i.litros, centroCustoId: i.centroCustoId, naturezaFinanceiraId: natureza })),
     };
     const r1 = await criarRM(new NextRequest(`${base}/api/suprimentos/requisicoes-materiais`, { method: "POST", body: JSON.stringify(corpoRM) }));
     const j1 = await r1.json();
@@ -134,34 +184,40 @@ export async function criarAbastecimento(
       where: { empresaId, documento: rm?.numero ?? "-", tipo: "SAIDA" }, select: { quantidade: true, valorUnitario: true },
     });
     const valor = r2(movs.reduce((s, m) => s + num(m.quantidade) * num(m.valorUnitario), 0));
+    // Custo da saída repartido pelos litros de cada veículo (resto de centavos no último).
+    let resto = valor;
+    const itensValor = itens.map((i, k) => {
+      const v = k === itens.length - 1 ? r2(resto) : r2(valor * (i.litros ?? 0) / (litros || 1));
+      resto = r2(resto - v);
+      return { ...i, valor: v };
+    });
     return prismaSemEscopo.$transaction(async (tx) => tx.abastecimento.create({
       data: {
         empresaId, numero: await proximoNumero(tx, empresaId, "AB"), data, origem: "TANQUE",
-        ativoId: a.ativoId || null, veiculo: a.veiculo?.trim() || null, itemId: a.itemId, combustivel: a.combustivel || null,
-        litros, valor, leitura: a.leitura ?? null, motorista: a.motorista?.trim() || null, centroCustoId: a.centroCustoId,
+        itemId: a.itemId, combustivel: a.combustivel || null, litros, valor, centroCustoId: centroPrincipal(itensValor),
         documento: a.documento?.trim() || null, pagamento: "AVISTA", requisicaoId: rmId,
         dexionLancamento: a.dexionLancamento ?? null, observacoes: a.observacoes?.trim() || null, criadoPor: usuario,
+        itens: { create: itensValor.map((i, k) => ({ ...i, ordem: k })) },
       },
     }));
   }
 
   // ── POSTO ──
-  const valor = r2(num(a.valor));
-  if (!(valor > 0)) throw new ErroAbastecimento("Informe o valor do abastecimento.");
+  const valor = r2(itens.reduce((t, i) => t + i.valor, 0));
   const pagamento = a.pagamento === "FATURA" ? "FATURA" : "AVISTA";
   // Faturado exige o posto (a fatura é dele); à vista o posto pode ficar em branco
   // (recibo sem identificação) — o título nasce sem fornecedor, pela natureza.
   if (!a.fornecedorId && pagamento === "FATURA") throw new ErroAbastecimento("Informe o posto (fornecedor) do abastecimento faturado.");
-  const ativo = a.ativoId ? await prismaSemEscopo.manutAtivo.findUnique({ where: { id: a.ativoId }, select: { tag: true, nome: true } }) : null;
+  const centro = centroPrincipal(itens);
 
   const res = await prismaSemEscopo.$transaction(async (tx) => {
     const numero = await proximoNumero(tx, empresaId, "AB");
     let contaPagarId: string | null = null;
     if (pagamento === "AVISTA") {
       const cp = await criarTitulo(tx, {
-        empresaId, fornecedorId: a.fornecedorId || null, valor, venc: data, centroCustoId: a.centroCustoId || null,
+        empresaId, fornecedorId: a.fornecedorId || null, valor, venc: data, centroCustoId: centro,
         documento: a.documento?.trim() || null, usuario,
-        descricao: `Abastecimento ${numero} — ${rotuloVeiculo(a, ativo)}${litros ? ` · ${litros.toLocaleString("pt-BR")} L` : ""}`,
+        descricao: `Abastecimento ${numero} — ${rotulo}${litros ? ` · ${litros.toLocaleString("pt-BR")} L` : ""}`,
       });
       contaPagarId = cp.id;
       if (a.pagar?.contaBancariaId && a.pagar.forma) {
@@ -174,11 +230,11 @@ export async function criarAbastecimento(
     }
     return tx.abastecimento.create({
       data: {
-        empresaId, numero, data, origem: "POSTO", fornecedorId: a.fornecedorId || null, ativoId: a.ativoId || null,
-        veiculo: a.veiculo?.trim() || null, itemId: a.itemId || null, combustivel: a.combustivel || null,
-        litros, valor, leitura: a.leitura ?? null, motorista: a.motorista?.trim() || null,
-        centroCustoId: a.centroCustoId || null, documento: a.documento?.trim() || null, pagamento, contaPagarId,
+        empresaId, numero, data, origem: "POSTO", fornecedorId: a.fornecedorId || null,
+        itemId: a.itemId || null, combustivel: a.combustivel || null, litros, valor, centroCustoId: centro,
+        documento: a.documento?.trim() || null, pagamento, contaPagarId,
         dexionLancamento: a.dexionLancamento ?? null, observacoes: a.observacoes?.trim() || null, criadoPor: usuario,
+        itens: { create: itens.map((i, k) => ({ ...i, ordem: k })) },
       },
     });
   }, { maxWait: 10_000, timeout: 30_000 });

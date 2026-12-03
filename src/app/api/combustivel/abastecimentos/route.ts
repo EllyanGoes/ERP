@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
-// Gestão de combustível — abastecimentos (lista com filtros e criação).
+// Gestão de combustível — lançamentos de abastecimento (lista com filtros e
+// criação). Cada lançamento traz os veículos/máquinas abastecidos (itens).
 import { NextRequest, NextResponse } from "next/server";
 import { requireModuloAny } from "@/lib/permissions";
 import { prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
@@ -18,17 +19,24 @@ export async function GET(req: NextRequest) {
     ...(de || ate ? { data: { ...(de ? { gte: new Date(`${de}T00:00:00.000Z`) } : {}), ...(ate ? { lte: new Date(`${ate}T23:59:59.999Z`) } : {}) } } : {}),
     ...(sp.get("origem") ? { origem: sp.get("origem")! } : {}),
     ...(sp.get("fornecedorId") ? { fornecedorId: sp.get("fornecedorId")! } : {}),
-    ...(sp.get("centroCustoId") ? { centroCustoId: sp.get("centroCustoId")! } : {}),
+    ...(sp.get("centroCustoId") ? { itens: { some: { centroCustoId: sp.get("centroCustoId")! } } } : {}),
     ...(sp.get("aFaturar") === "1" ? { pagamento: "FATURA", contaPagarId: null } : {}),
   };
   const rows = await prismaSemEscopo.abastecimento.findMany({
     where, orderBy: [{ data: "desc" }, { numero: "desc" }], take: 3000,
     select: {
-      id: true, numero: true, data: true, origem: true, veiculo: true, combustivel: true, litros: true, valor: true,
-      leitura: true, motorista: true, documento: true, pagamento: true, observacoes: true, dexionLancamento: true,
+      id: true, numero: true, data: true, origem: true, combustivel: true, litros: true, valor: true,
+      documento: true, pagamento: true, observacoes: true, dexionLancamento: true,
       fornecedor: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
-      ativo: { select: { id: true, tag: true, nome: true } },
       item: { select: { id: true, descricao: true } },
+      itens: {
+        orderBy: { ordem: "asc" },
+        select: {
+          id: true, veiculo: true, litros: true, valor: true, leitura: true, motorista: true,
+          ativo: { select: { id: true, tag: true, nome: true } },
+          centroCusto: { select: { id: true, codigo: true, nome: true } },
+        },
+      },
       centroCusto: { select: { id: true, codigo: true, nome: true } },
       contaPagar: { select: { id: true, numero: true, status: true } },
       requisicao: { select: { id: true, numero: true } },

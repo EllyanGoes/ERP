@@ -14,17 +14,27 @@ export async function GET(req: NextRequest) {
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const sp = req.nextUrl.searchParams;
   const de = sp.get("de"), ate = sp.get("ate");
-  const rows = await prismaSemEscopo.abastecimento.findMany({
+  // Uma linha por veículo abastecido (item), com os dados do lançamento.
+  const itens = await prismaSemEscopo.abastecimentoItem.findMany({
+    where: {
+      abastecimento: {
+        empresaId,
+        ...(de || ate ? { data: { ...(de ? { gte: new Date(`${de}T00:00:00.000Z`) } : {}), ...(ate ? { lte: new Date(`${ate}T23:59:59.999Z`) } : {}) } } : {}),
+      },
+    },
+    orderBy: [{ abastecimento: { data: "asc" } }, { ordem: "asc" }],
+    select: {
+      veiculo: true, litros: true, valor: true, leitura: true,
+      ativo: { select: { id: true, tag: true, nome: true } },
+      centroCusto: { select: { id: true, codigo: true, nome: true } },
+      abastecimento: { select: { data: true, origem: true, fornecedor: { select: { id: true, razaoSocial: true, nomeFantasia: true } } } },
+    },
+  });
+  const rows = itens.map((i) => ({ ...i, data: i.abastecimento.data, origem: i.abastecimento.origem, fornecedor: i.abastecimento.fornecedor }));
+  const lancamentos = await prismaSemEscopo.abastecimento.count({
     where: {
       empresaId,
       ...(de || ate ? { data: { ...(de ? { gte: new Date(`${de}T00:00:00.000Z`) } : {}), ...(ate ? { lte: new Date(`${ate}T23:59:59.999Z`) } : {}) } } : {}),
-    },
-    orderBy: { data: "asc" },
-    select: {
-      data: true, origem: true, veiculo: true, litros: true, valor: true, leitura: true,
-      fornecedor: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
-      ativo: { select: { id: true, tag: true, nome: true } },
-      centroCusto: { select: { id: true, codigo: true, nome: true } },
     },
   });
 
@@ -84,7 +94,7 @@ export async function GET(req: NextRequest) {
   const total = r2(rows.reduce((s, r) => s + Number(r.valor), 0));
   const litros = Math.round(rows.reduce((s, r) => s + (r.litros == null ? 0 : Number(r.litros)), 0));
   return NextResponse.json({
-    meses, total, litros, abastecimentos: rows.length,
+    meses, total, litros, abastecimentos: lancamentos, veiculosAbastecidos: rows.length,
     veiculos, centros: Array.from(porC.values()).sort((a, b) => b.total - a.total), postos,
   });
 }
