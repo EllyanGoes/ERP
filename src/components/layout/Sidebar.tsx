@@ -41,6 +41,11 @@ function SeletorModulo({
 }) {
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState("");
+  // Rótulo do atalho decidido DEPOIS de montar: no servidor não há navigator e
+  // ler no render fazia o HTML ("Ctrl .") divergir do cliente ("⌘.") — erro de
+  // hidratação #418/#425 no console a cada carregamento de página.
+  const [teclaAtalho, setTeclaAtalho] = useState("⌘.");
+  useEffect(() => { if (!/Mac|iPhone|iPad|iPod/.test(navigator.platform)) setTeclaAtalho("Ctrl ."); }, []);
   // ⌘. (Ctrl+. no Windows) abre a lista de qualquer lugar.
   useEffect(() => {
     const abrir = () => setAberto(true);
@@ -96,7 +101,7 @@ function SeletorModulo({
         <atual.icon className={cn("w-4 h-4 shrink-0", corDoModulo(atual.id))} />
         <span className="font-semibold text-foreground text-sm truncate">{atual.label}</span>
         <ChevronDown className={cn("w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform", aberto && "rotate-180")} />
-        <kbd className="ml-1 hidden sm:inline text-[10px] text-muted-foreground/60 font-sans">{typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘." : "Ctrl ."}</kbd>
+        <kbd className="ml-1 hidden sm:inline text-[10px] text-muted-foreground/60 font-sans">{teclaAtalho}</kbd>
       </button>
       {aberto && (
         <>
