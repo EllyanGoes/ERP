@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import PageHeader from "@/components/shared/PageHeader";
 import CreateDrawer from "@/components/shared/CreateDrawer";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import LeadForm from "@/components/marketing/leads/LeadForm";
 import LeadsKanban from "@/components/marketing/leads/LeadsKanban";
 import LeadDrawer from "@/components/marketing/leads/LeadDrawer";
@@ -106,27 +107,15 @@ export default function LeadsPage() {
       <div className="px-8 pb-8">
         {/* Filtros + toggle de visualização */}
         <div className="flex items-center gap-3 mb-4 flex-wrap">
-          {/* Toggle Tabela ⇄ Kanban */}
-          <div className="flex gap-1 rounded-lg border border-border p-1">
-            <button
-              onClick={() => setView("kanban")}
-              className={cn(
-                "inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md transition-colors",
-                view === "kanban" ? "bg-primary text-primary-foreground font-medium" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" /> Kanban
-            </button>
-            <button
-              onClick={() => setView("tabela")}
-              className={cn(
-                "inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md transition-colors",
-                view === "tabela" ? "bg-primary text-primary-foreground font-medium" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              <Table2 className="h-3.5 w-3.5" /> Tabela
-            </button>
-          </div>
+          <SeletorVisao
+            className="h-10"
+            opcoes={[
+              { key: "kanban", label: "Kanban", icon: LayoutGrid },
+              { key: "tabela", label: "Tabela", icon: Table2 },
+            ]}
+            valor={view}
+            onChange={setView}
+          />
 
           <div className="relative flex-1 max-w-md min-w-[200px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />

@@ -11,8 +11,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import DatePicker from "@/components/shared/DatePicker";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import { cn } from "@/lib/utils";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, List, Loader2, Search } from "lucide-react";
+import { Calendar, Check, ChevronLeft, ChevronRight, List, Loader2, Search } from "lucide-react";
 import { api, fmtData, useManutLookups } from "./comum";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 
@@ -195,10 +196,14 @@ export default function GerarPreventivasDialog({ open, onOpenChange, onGeradas, 
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <input value={buscaSim} onChange={(e) => setBuscaSim(e.target.value)} placeholder="Buscar ativo ou plano…" className="h-9 w-full pl-8 pr-2 text-sm border border-border rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-info/50" />
               </div>
-              <div className="flex rounded-lg border border-border overflow-hidden text-sm">
-                <button onClick={() => setVisao("lista")} className={cn("px-3 py-1.5 inline-flex items-center gap-1.5", visao === "lista" ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}><List className="w-4 h-4" /> Lista</button>
-                <button onClick={() => setVisao("calendario")} className={cn("px-3 py-1.5 inline-flex items-center gap-1.5", visao === "calendario" ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}><CalendarDays className="w-4 h-4" /> Calendário</button>
-              </div>
+              <SeletorVisao
+                opcoes={[
+                  { key: "lista", label: "Lista", icon: List },
+                  { key: "calendario", label: "Calendário", icon: Calendar },
+                ]}
+                valor={visao}
+                onChange={setVisao}
+              />
             </div>
             {sim && sim.avisos.length > 0 && (
               <details className="text-xs text-muted-foreground">

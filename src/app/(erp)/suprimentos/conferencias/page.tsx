@@ -1,6 +1,7 @@
 "use client";
 
 import SelectMenu from "@/components/shared/SelectMenu";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -8,7 +9,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Loader2, Search, X, ChevronDown, LayoutList, Kanban, FileText, Calendar, CalendarDays, Building2, MoreHorizontal, Eye, Pencil, Trash2 } from "lucide-react";
+import { Loader2, Search, X, ChevronDown, List, LayoutGrid, FileText, Calendar, CalendarDays, Building2, MoreHorizontal, Eye, Pencil, Trash2 } from "lucide-react";
 import { formatDate, formatBRL, decimalToNumber, cn } from "@/lib/utils";
 import { useColumnOrder } from "@/lib/use-column-order";
 import { useColumnVisibility } from "@/lib/use-column-visibility";
@@ -532,22 +533,16 @@ export default function DocumentosEntradaPage() {
           />
         )}
 
-        {/* View toggle */}
-        <div className="ml-auto flex items-center gap-1 border border-border rounded-lg p-0.5 bg-card">
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              filters.view === "list" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => updateFilters({ view: "list" })}
-          >
-            <LayoutList className="w-3.5 h-3.5" /> Lista
-          </button>
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              filters.view === "kanban" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => updateFilters({ view: "kanban" })}
-          >
-            <Kanban className="w-3.5 h-3.5" /> Kanban
-          </button>
+        <div className="ml-auto">
+          <SeletorVisao
+            align="end"
+            opcoes={[
+              { key: "list", label: "Lista", icon: List },
+              { key: "kanban", label: "Kanban", icon: LayoutGrid },
+            ]}
+            valor={filters.view}
+            onChange={(v) => updateFilters({ view: v })}
+          />
         </div>
       </div>
 

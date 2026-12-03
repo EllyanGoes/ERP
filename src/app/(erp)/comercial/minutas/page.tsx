@@ -17,11 +17,12 @@ import ColumnConfigurator, { ColDef } from "@/components/shared/ColumnConfigurat
 import { useTabTitle } from "@/lib/tabs-context";
 import { statusMinutaLabel, TIPO_MINUTA_LABEL, type TipoMinuta } from "@/lib/minuta-labels";
 import {
-  Plus, Search, X, LayoutList, Kanban, Loader2,
+  Plus, Search, X, List, LayoutGrid, Loader2,
   ChevronDown as ChevronDownIcon, CalendarDays, Download, Check, Truck, Layers, Shuffle,
   MoreVertical, Trash2, Eye,
 } from "lucide-react";
 import EmpresaTag from "@/components/shared/EmpresaTag";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import { useSession } from "@/lib/session-context";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -829,23 +830,16 @@ export default function MinutasPage() {
         </button>
 
         {/* View toggle */}
-        <div className="ml-auto flex items-center gap-1 border border-border rounded-lg p-0.5 bg-card">
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              filters.view === "list" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => updateFilters({ view: "list" })}
-          >
-            <LayoutList className="w-3.5 h-3.5" />
-            Lista
-          </button>
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              filters.view === "kanban" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => updateFilters({ view: "kanban" })}
-          >
-            <Kanban className="w-3.5 h-3.5" />
-            Kanban
-          </button>
+        <div className="ml-auto">
+          <SeletorVisao
+            align="end"
+            opcoes={[
+              { key: "list", label: "Lista", icon: List },
+              { key: "kanban", label: "Kanban", icon: LayoutGrid },
+            ]}
+            valor={filters.view}
+            onChange={(v) => updateFilters({ view: v })}
+          />
         </div>
       </div>
 

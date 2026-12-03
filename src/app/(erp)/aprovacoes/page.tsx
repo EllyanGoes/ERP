@@ -14,6 +14,7 @@ import {
   LayoutGrid, Table2,
 } from "lucide-react";
 import { useTabTitle } from "@/lib/tabs-context";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import ExclusoesPendentes from "@/components/aprovacoes/ExclusoesPendentes";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -910,25 +911,16 @@ export default function AprovacoesPage() {
           ))}
         </div>
 
-        <div className="ml-auto flex gap-1 rounded-lg border border-border p-1">
-          <button
-            onClick={() => setView("cards")}
-            className={cn(
-              "inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md transition-colors",
-              view === "cards" ? "bg-primary text-primary-foreground font-medium" : "text-muted-foreground hover:bg-muted",
-            )}
-          >
-            <LayoutGrid className="h-3.5 w-3.5" /> Cards
-          </button>
-          <button
-            onClick={() => setView("tabela")}
-            className={cn(
-              "inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md transition-colors",
-              view === "tabela" ? "bg-primary text-primary-foreground font-medium" : "text-muted-foreground hover:bg-muted",
-            )}
-          >
-            <Table2 className="h-3.5 w-3.5" /> Tabela
-          </button>
+        <div className="ml-auto">
+          <SeletorVisao
+            align="end"
+            opcoes={[
+              { key: "cards", label: "Cards", icon: LayoutGrid },
+              { key: "tabela", label: "Tabela", icon: Table2 },
+            ]}
+            valor={view}
+            onChange={setView}
+          />
         </div>
       </div>
 

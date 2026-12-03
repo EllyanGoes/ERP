@@ -17,7 +17,7 @@ import PagamentoTituloForm, { type TaxaNaturezaOpt, type CentroOpt, filtrarTaxaN
 import PagamentoLoteDialog, { type TituloLote } from "@/components/financeiro/PagamentoLoteDialog";
 import EditarTituloDialog from "@/components/financeiro/EditarTituloDialog";
 import TituloDetalhesDialog, { type TituloCampo, type TituloAcao } from "@/components/financeiro/TituloDetalhesDialog";
-import { Wallet, CalendarClock, Pencil, Building2, RotateCcw, ExternalLink, MoreVertical, Search, X, Layers, Link2, Loader2, BookOpen, ChevronLeft, ChevronRight, Table2, ChartNoAxesCombined, CircleDot, Kanban } from "lucide-react";
+import { Wallet, CalendarClock, Pencil, Building2, RotateCcw, ExternalLink, MoreVertical, Search, X, Layers, Link2, Loader2, BookOpen, ChevronLeft, ChevronRight, Table2, LayoutGrid, ChartNoAxesCombined, CircleDot } from "lucide-react";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
 import TitulosGrafico from "@/components/financeiro/TitulosGrafico";
 import TitulosKanban, { type TituloKanban } from "@/components/financeiro/TitulosKanban";
@@ -25,6 +25,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import NovaContaButton from "@/components/financeiro/NovaContaButton";
 import EmpresaTag from "@/components/shared/EmpresaTag";
 import FilterSelect from "@/components/shared/FilterSelect";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import CheckboxFilter from "@/components/shared/CheckboxFilter";
 import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { cn } from "@/lib/utils";
@@ -986,23 +987,16 @@ export default function ContasPagarTable({ contas, resumo, soDetalhe }: {
           ]}
         />
         {/* Vista: tabela × quadro (por situação) × gráfico (barras por vencimento). */}
-        <div className="inline-flex items-center h-9 rounded-lg border border-border overflow-hidden shrink-0">
-          <button type="button" onClick={() => setVista("tabela")} title="Ver em tabela"
-            className={cn("h-full px-2.5 inline-flex items-center transition-colors",
-              vista === "tabela" ? "bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted")}>
-            <Table2 className="w-4 h-4" />
-          </button>
-          <button type="button" onClick={() => setVista("quadro")} title="Ver em quadro (por situação)"
-            className={cn("h-full px-2.5 inline-flex items-center transition-colors",
-              vista === "quadro" ? "bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted")}>
-            <Kanban className="w-4 h-4" />
-          </button>
-          <button type="button" onClick={() => setVista("grafico")} title="Ver as contas por vencimento em gráfico"
-            className={cn("h-full px-2.5 inline-flex items-center transition-colors",
-              vista === "grafico" ? "bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted")}>
-            <ChartNoAxesCombined className="w-4 h-4" />
-          </button>
-        </div>
+        <SeletorVisao
+          align="end"
+          opcoes={[
+            { key: "tabela", label: "Tabela", icon: Table2 },
+            { key: "quadro", label: "Quadro por situação", icon: LayoutGrid },
+            { key: "grafico", label: "Gráfico por vencimento", icon: ChartNoAxesCombined },
+          ]}
+          valor={vista}
+          onChange={setVista}
+        />
         <NovaContaButton tipo="pagar" />
       </div>
       {/* Linha de CHIPS de filtro (padrão do sistema — shared/FilterBar). */}

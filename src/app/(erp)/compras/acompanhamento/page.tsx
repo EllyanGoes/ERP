@@ -3,11 +3,12 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, Kanban, LayoutList, Loader2, MoreHorizontal, Plus, RefreshCw, Search, Wallet, X } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, LayoutGrid, List, Loader2, MoreHorizontal, Plus, RefreshCw, Search, Wallet, X } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 import DataTable from "@/components/shared/DataTable";
 import EmpresaTag from "@/components/shared/EmpresaTag";
 import SelectMenu from "@/components/shared/SelectMenu";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import CreateDrawer from "@/components/shared/CreateDrawer";
 import SolicitacaoCreateForm from "@/components/compras/SolicitacaoCreateForm";
 import type { DocumentoRef } from "@/components/compras/AcompanhamentoDetalheDialog";
@@ -492,25 +493,14 @@ export default function AcompanhamentoComprasPage() {
               </button>
             )}
           </div>
-          <div className="flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card">
-            {([
-              { v: "quadro", label: "Quadro", Icon: Kanban },
-              { v: "lista",  label: "Lista",  Icon: LayoutList },
-            ] as const).map(({ v, label, Icon }) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setVisao(v)}
-                title={label}
-                className={cn(
-                  "flex items-center gap-1.5 h-full px-2.5 rounded-md text-sm transition-colors",
-                  visao === v ? "bg-muted text-foreground font-medium" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Icon className="w-4 h-4" />{label}
-              </button>
-            ))}
-          </div>
+          <SeletorVisao
+            opcoes={[
+              { key: "quadro", label: "Quadro", icon: LayoutGrid },
+              { key: "lista", label: "Lista", icon: List },
+            ]}
+            valor={visao}
+            onChange={setVisao}
+          />
           <SelectMenu
             value={filtroPagamento}
             options={OPCOES_PAGAMENTO}

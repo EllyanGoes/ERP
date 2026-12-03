@@ -6,6 +6,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { Input } from "@/components/ui/input";
 import DatePicker from "@/components/shared/DatePicker";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import { cn } from "@/lib/utils";
 import { useTabTitle } from "@/lib/tabs-context";
 import { statusMinutaLabel, confirmacaoMinutaLabel, TIPO_MINUTA_LABEL, type TipoMinuta } from "@/lib/minuta-labels";
@@ -644,30 +645,17 @@ export default function AgendaEntregasPage() {
           <Plus className="w-3.5 h-3.5" /> Agendar saldo a entregar
         </button>
 
-        {/* Toggle Dia | Semana | Mês */}
-        <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-card">
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              view === "dia" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => setView("dia")}
-          >
-            <Route className="w-3.5 h-3.5" /> Dia
-          </button>
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              view === "semana" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => setView("semana")}
-          >
-            <CalendarDays className="w-3.5 h-3.5" /> Semana
-          </button>
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              view === "mes" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => setView("mes")}
-          >
-            <CalendarRange className="w-3.5 h-3.5" /> Mês
-          </button>
-        </div>
+        {/* Visão: Dia | Semana | Mês */}
+        <SeletorVisao
+          align="end"
+          opcoes={[
+            { key: "dia", label: "Dia", icon: Route },
+            { key: "semana", label: "Semana", icon: CalendarDays },
+            { key: "mes", label: "Mês", icon: CalendarRange },
+          ]}
+          valor={view}
+          onChange={setView}
+        />
       </div>
 
       {/* Erro */}

@@ -6,6 +6,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import DatePicker from "@/components/shared/DatePicker";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import ComboboxWithCreate, { type ComboboxOption } from "@/components/shared/ComboboxWithCreate";
 import { Autoria } from "@/components/shared/Autoria";
 import { cn, formatBRL } from "@/lib/utils";
@@ -406,20 +407,15 @@ export default function DiariaDetailPage() {
 
         {/* Alternância de visualização — logo abaixo dos botões do header */}
         <div className="flex justify-end -mt-2">
-          <div className="inline-flex rounded-lg border border-border overflow-hidden">
-            <button
-              onClick={() => setAgruparPorSetor(false)}
-              className={cn("inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium", !agruparPorSetor ? "bg-info/15 text-info" : "bg-card text-muted-foreground hover:text-foreground")}
-            >
-              <List className="h-3.5 w-3.5" /> Lista corrida
-            </button>
-            <button
-              onClick={() => setAgruparPorSetor(true)}
-              className={cn("inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-l border-border", agruparPorSetor ? "bg-info/15 text-info" : "bg-card text-muted-foreground hover:text-foreground")}
-            >
-              <Rows3 className="h-3.5 w-3.5" /> Por setor
-            </button>
-          </div>
+          <SeletorVisao
+            align="end"
+            opcoes={[
+              { key: "lista", label: "Lista corrida", icon: List },
+              { key: "setor", label: "Por setor", icon: Rows3 },
+            ]}
+            valor={agruparPorSetor ? "setor" : "lista"}
+            onChange={(v) => setAgruparPorSetor(v === "setor")}
+          />
         </div>
 
         {/* Cabeçalho */}

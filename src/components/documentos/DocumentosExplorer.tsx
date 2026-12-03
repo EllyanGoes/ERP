@@ -12,12 +12,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Archive, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clock, Download, ExternalLink, Eye, FilePlus2,
-  FileUp, Folder, FolderInput, FolderOpen, FolderPlus, LayoutGrid, LayoutList, Loader2, Lock, MoreVertical,
+  FileUp, Folder, FolderInput, FolderOpen, FolderPlus, LayoutGrid, List, Loader2, Lock, MoreVertical,
   PanelLeft, Pencil, Plus, Power, Search, Star, Trash2, UploadCloud, X, RefreshCw, FileWarning, Files, CheckSquare, Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import FilterDropdown from "@/components/shared/FilterDropdown";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import { CHIP_TRIGGER, FilterBarChips, FilterBarToggle, useFilterBar, type FiltroChip } from "@/components/shared/FilterBar";
 import { usePersistedState, useSessionState } from "@/lib/use-persisted-state";
 import { useTabTitle } from "@/lib/tabs-context";
@@ -724,22 +725,15 @@ export default function DocumentosExplorer({ visao }: { visao: VisaoDocumentos }
             )}
           </div>
           <FilterBarToggle bar={bar} chips={chips} />
-          <div className="flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card">
-            {([
-              { v: "lista", label: "Lista", Icon: LayoutList },
-              { v: "grade", label: "Grade", Icon: LayoutGrid },
-            ] as const).map(({ v, label, Icon }) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setLayout(v)}
-                title={label}
-                className={cn("flex items-center h-full px-2 rounded-md transition-colors", layout === v ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-              >
-                <Icon className="w-4 h-4" />
-              </button>
-            ))}
-          </div>
+          <SeletorVisao
+            align="end"
+            opcoes={[
+              { key: "lista", label: "Lista", icon: List },
+              { key: "grade", label: "Grade", icon: LayoutGrid },
+            ]}
+            valor={layout}
+            onChange={setLayout}
+          />
         </div>
       </div>
 

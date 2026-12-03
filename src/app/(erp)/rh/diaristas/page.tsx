@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import DatePicker from "@/components/shared/DatePicker";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { cn, formatBRL } from "@/lib/utils";
@@ -142,20 +143,15 @@ export default function DiaristasPage() {
           <>
             {/* Alternância de visualização (preferência por usuário) */}
             <div className="flex justify-end">
-              <div className="inline-flex rounded-lg border border-border overflow-hidden">
-                <button
-                  onClick={() => setAgruparPorDia(true)}
-                  className={cn("inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium", agruparPorDia ? "bg-info/15 text-info" : "bg-card text-muted-foreground hover:text-foreground")}
-                >
-                  <Rows3 className="h-3.5 w-3.5" /> Agrupado por dia
-                </button>
-                <button
-                  onClick={() => setAgruparPorDia(false)}
-                  className={cn("inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-l border-border", !agruparPorDia ? "bg-info/15 text-info" : "bg-card text-muted-foreground hover:text-foreground")}
-                >
-                  <List className="h-3.5 w-3.5" /> Lista corrida
-                </button>
-              </div>
+              <SeletorVisao
+                align="end"
+                opcoes={[
+                  { key: "dia", label: "Agrupado por dia", icon: Rows3 },
+                  { key: "lista", label: "Lista corrida", icon: List },
+                ]}
+                valor={agruparPorDia ? "dia" : "lista"}
+                onChange={(v) => setAgruparPorDia(v === "dia")}
+              />
             </div>
 
             <div className="rounded-xl border border-border overflow-hidden bg-card">

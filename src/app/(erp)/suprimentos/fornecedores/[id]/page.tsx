@@ -37,13 +37,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Edit, Save, X, ExternalLink, Trash2, AlertTriangle, Plus, Loader2, Pencil, Check, Star, MoreHorizontal } from "lucide-react";
+import { Edit, Save, X, ExternalLink, Trash2, AlertTriangle, Plus, Loader2, Pencil, Check, Star, MoreHorizontal, List, LayoutGrid } from "lucide-react";
 import { formatBRL, formatDate, decimalToNumber } from "@/lib/utils";
 import { useTabTitle, useTabsContext } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import DatePicker from "@/components/shared/DatePicker";
 import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import CompraPopup, { type CompraPopupAlvo } from "@/components/compras/CompraPopup";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
 import ContaPagarDetalhePopup from "@/components/financeiro/ContaPagarDetalhePopup";
@@ -1474,10 +1475,16 @@ function ContasPagarFornecedor({ contas, abrir }: { contas: CpFornecedor[]; abri
         {filtrando && (
           <button type="button" onClick={() => { setBusca(""); setSituacao("todos"); setDe(""); setAte(""); }} className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground">Limpar</button>
         )}
-        <div className="ml-auto inline-flex items-center gap-0.5 h-9 p-0.5 border border-border rounded-lg bg-card text-sm">
-          {([["lista", "Lista"], ["kanban", "Kanban"]] as const).map(([v, r]) => (
-            <button key={v} type="button" onClick={() => setView(v)} className={cn("h-full px-2.5 rounded-md", view === v ? "bg-muted text-foreground font-medium" : "text-muted-foreground hover:text-foreground")}>{r}</button>
-          ))}
+        <div className="ml-auto">
+          <SeletorVisao
+            align="end"
+            opcoes={[
+              { key: "lista", label: "Lista", icon: List },
+              { key: "kanban", label: "Kanban", icon: LayoutGrid },
+            ]}
+            valor={view}
+            onChange={setView}
+          />
         </div>
       </div>
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import {
-  Plus, Edit, Trash2, ShieldCheck, User, AlertTriangle, Search, Users,
+  Plus, Edit, Trash2, ShieldCheck, User, AlertTriangle, Search, Users, List,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MODULOS } from "@/lib/modules";
@@ -14,6 +14,7 @@ import { useColumnOrder } from "@/lib/use-column-order";
 import { useColumnVisibility } from "@/lib/use-column-visibility";
 import ColumnConfigurator, { ColDef } from "@/components/shared/ColumnConfigurator";
 import EscClose from "@/components/shared/EscClose";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -230,22 +231,14 @@ export default function UsuariosPage() {
       <div className="px-8 pb-8 space-y-4 max-w-5xl">
         {/* ── Tab + Search ─────────────────────────────────────────── */}
         <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-1 bg-muted rounded-lg p-1">
-            {(["lista", "por-perfil"] as TabView[]).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTabView(t)}
-                className={cn(
-                  "px-3 py-1.5 text-sm font-medium rounded-md transition-colors",
-                  tabView === t
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {t === "lista" ? "Lista" : "Por Perfil"}
-              </button>
-            ))}
-          </div>
+          <SeletorVisao
+            opcoes={[
+              { key: "lista", label: "Lista", icon: List },
+              { key: "por-perfil", label: "Por Perfil", icon: Users },
+            ]}
+            valor={tabView}
+            onChange={setTabView}
+          />
 
           {tabView === "lista" && (
             <div className="relative max-w-sm flex-1">

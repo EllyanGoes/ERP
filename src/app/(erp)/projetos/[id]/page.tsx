@@ -11,10 +11,11 @@ import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import {
   Loader2, ArrowLeft, Star, Settings2, LayoutGrid, List, Calendar as CalendarIcon,
-  GanttChartSquare, Activity, Search, X, Archive, UsersRound, Plus, ChevronDown, Check,
+  GanttChartSquare, Activity, Search, X, Archive, UsersRound, Plus,
 } from "lucide-react";
 import { AvatarUsuario, ProgressoCirculo, SituacaoMenu } from "@/components/projetos/comum";
 import SelectMenu from "@/components/shared/SelectMenu";
+import SeletorVisao, { type OpcaoVisao } from "@/components/shared/SeletorVisao";
 import { ProjetoBoardDTO, TarefaResumoDTO, CATEGORIAS_COLUNA, tonsCor } from "@/components/projetos/tipos";
 import KanbanView from "@/components/projetos/KanbanView";
 import ListaView from "@/components/projetos/ListaView";
@@ -28,7 +29,7 @@ import TarefasArquivadasDialog from "@/components/projetos/TarefasArquivadasDial
 
 type Visao = "kanban" | "lista" | "calendario" | "timeline" | "atividade";
 
-const VISOES: { key: Visao; label: string; icon: typeof LayoutGrid }[] = [
+const VISOES: OpcaoVisao<Visao>[] = [
   { key: "kanban",     label: "Quadro",         icon: LayoutGrid },
   { key: "lista",      label: "Lista",          icon: List },
   { key: "calendario", label: "Calendário",     icon: CalendarIcon },
@@ -48,7 +49,6 @@ export default function ProjetoBoardPage() {
   const [visao, setVisao] = usePersistedState<Visao>(`projetos:visao:${id}`, "kanban");
   const [showConfig, setShowConfig] = useState(false);
   const [showTime, setShowTime] = useState(false);
-  const [showVisoes, setShowVisoes] = useState(false);
   const [showArquivadas, setShowArquivadas] = useState(false);
 
   // Filtros (persistidos por usuário/projeto)
@@ -243,54 +243,8 @@ export default function ProjetoBoardPage() {
         </div>
 
         <div className="contents">
-          {/* Visões — um botão só (ícone da visão atual + seta) que abre o
-              menu com as visões por nome, como no Trello. */}
-          <div className="relative">
-            {(() => {
-              const atual = VISOES.find((v) => v.key === visao) ?? VISOES[0];
-              return (
-                <button
-                  onClick={() => setShowVisoes((v) => !v)}
-                  title={`Visualização: ${atual.label}`}
-                  aria-label={`Visualização: ${atual.label}`}
-                  className={cn(
-                    "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-foreground transition-colors",
-                    showVisoes ? "bg-muted" : "bg-card hover:bg-muted"
-                  )}
-                >
-                  <atual.icon className="w-4 h-4" />
-                  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-                </button>
-              );
-            })()}
-            {showVisoes && (
-              <>
-                <div className="fixed inset-0 z-40" onMouseDown={() => setShowVisoes(false)} />
-                <div className="absolute left-0 top-full mt-1.5 z-50 w-60 bg-card border border-border rounded-xl shadow-xl p-1.5">
-                  <EscClose onClose={() => setShowVisoes(false)} />
-                  <div className="flex items-center justify-between px-2 pt-1 pb-1.5">
-                    <span className="w-4" />
-                    <span className="text-xs font-semibold text-muted-foreground">Visualizações</span>
-                    <button onClick={() => setShowVisoes(false)} className="text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /></button>
-                  </div>
-                  {VISOES.map((v) => (
-                    <button
-                      key={v.key}
-                      onClick={() => { setVisao(v.key); setShowVisoes(false); }}
-                      className={cn(
-                        "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left transition-colors",
-                        visao === v.key ? "bg-info/10 text-info font-medium" : "text-foreground hover:bg-muted"
-                      )}
-                    >
-                      <v.icon className="w-4 h-4" />
-                      <span className="flex-1">{v.label}</span>
-                      {visao === v.key && <Check className="w-3.5 h-3.5" />}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
+          {/* Visões — padrão do sistema (SeletorVisao). */}
+          <SeletorVisao opcoes={VISOES} valor={visao} onChange={setVisao} />
 
           {/* Filtros */}
           <div className="relative">

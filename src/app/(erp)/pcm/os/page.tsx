@@ -1,7 +1,7 @@
 "use client";
 
 // Ordens de Serviço no formato de CMMS (modelo Tractian): 1ª linha com título,
-// visões como abas com ícone (Painel → /pcm, Tabela, Calendário, Kanban), busca
+// atalho Painel (→ /pcm) + seletor de visão (Tabela, Calendário, Kanban), busca
 // larga, preventivas e "+ Adicionar"; 2ª linha com os filtros-chip (Filtros, Eu,
 // Executante, Equipe, Data, Ativo/Local, Prioridade, Limpar) — persistidos por
 // usuário. A OS abre POR CIMA (?os=<id>) sem sair do quadro. Kanban por status
@@ -10,6 +10,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
+import SeletorVisao, { type OpcaoVisao } from "@/components/shared/SeletorVisao";
 import SelectMenu from "@/components/shared/SelectMenu";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import EscClose from "@/components/shared/EscClose";
@@ -21,7 +22,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import {
-  AlertTriangle, BookmarkCheck, Calendar as CalendarIcon, CalendarClock, Check, ChevronDown, Flag, HardHat, Kanban, LayoutDashboard,
+  AlertTriangle, BookmarkCheck, Calendar as CalendarIcon, CalendarClock, Check, ChevronDown, Flag, HardHat, LayoutGrid, LayoutDashboard,
   Loader2, MapPin, Plus, Search, SlidersHorizontal, Table2, UserRound, Users, X,
 } from "lucide-react";
 import {
@@ -38,10 +39,10 @@ import { NovaSolicitacaoDialog, TriagemSolicitacaoDialog, type AcaoTriagem, type
 
 type Visao = "kanban" | "lista" | "calendario";
 
-const VISOES: { key: Visao; label: string; icon: typeof Kanban }[] = [
+const VISOES: OpcaoVisao<Visao>[] = [
   { key: "lista", label: "Tabela", icon: Table2 },
   { key: "calendario", label: "Calendário", icon: CalendarIcon },
-  { key: "kanban", label: "Kanban", icon: Kanban },
+  { key: "kanban", label: "Kanban", icon: LayoutGrid },
 ];
 
 // Modais (dialogs do detalhe), popovers ou o menu ⋮ abertos: o ESC é deles, não do cartão.
@@ -233,12 +234,7 @@ function QuadroOS() {
           <Link href="/pcm" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Painel da Manutenção">
             <LayoutDashboard className="w-4 h-4" /> Painel
           </Link>
-          {VISOES.map((v) => (
-            <button key={v.key} onClick={() => setVisao(v.key)}
-              className={cn("inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm rounded-md transition-colors", visao === v.key ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:text-foreground hover:bg-muted")}>
-              <v.icon className="w-4 h-4" /> {v.label}
-            </button>
-          ))}
+          <SeletorVisao opcoes={VISOES} valor={visao} onChange={setVisao} />
         </nav>
         <div className="relative flex-1 min-w-[14rem]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />

@@ -17,6 +17,7 @@ import { ProjetoHomeDTO, CORES_PROJETO, ProjetoBoardDTO } from "@/components/pro
 import ProjetoConfigDialog from "@/components/projetos/ProjetoConfigDialog";
 import EmpresaTag from "@/components/shared/EmpresaTag";
 import SelectMenu from "@/components/shared/SelectMenu";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import { usePersistedState } from "@/lib/use-persisted-state";
 
 type UsuarioOption = { id: string; nome: string };
@@ -461,22 +462,14 @@ export default function ProjetosHomePage() {
               ]}
             />
             {/* Visualização: cards ou lista */}
-            <div className="flex rounded-lg border border-border overflow-hidden text-sm">
-              <button
-                onClick={() => setVista("cards")}
-                title="Cards"
-                className={cn("px-2.5 py-2 transition-colors", vista === "cards" ? "bg-info/10 text-info" : "text-muted-foreground hover:bg-muted")}
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setVista("lista")}
-                title="Lista"
-                className={cn("px-2.5 py-2 transition-colors", vista === "lista" ? "bg-info/10 text-info" : "text-muted-foreground hover:bg-muted")}
-              >
-                <List className="w-4 h-4" />
-              </button>
-            </div>
+            <SeletorVisao
+              opcoes={[
+                { key: "cards", label: "Cards", icon: LayoutGrid },
+                { key: "lista", label: "Lista", icon: List },
+              ]}
+              valor={vista}
+              onChange={setVista}
+            />
             <div className="flex rounded-lg border border-border overflow-hidden text-sm">
               <button
                 onClick={() => setAba("ativos")}

@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { Plus, RefreshCw, Factory, CheckCircle2, Workflow, Loader2, X, Boxes, PackageCheck, Printer, Pencil, CalendarDays, LayoutGrid, List, Trash2, Calculator, MapPin, Search, Columns3, CircleDashed } from "lucide-react";
 import ChaoView from "@/components/pcp/chao/ChaoView";
 import Dica from "@/components/shared/Dica";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
 import { corArea, iconeArea } from "@/lib/pcp/area-visual";
@@ -952,21 +953,17 @@ export default function OrdensBoardPage() {
           </div>
           {/* Funil: mostra/esconde a linha de chips (filtros seguem ativos). */}
           <FilterBarToggle bar={filterBar} chips={chipsFiltro} />
-          {/* Toggle de visão: board (kanban) × lista (por dia) × fluxo de trabalho */}
-          <div className="flex rounded-lg border border-border p-0.5 text-xs">
-            <button type="button" onClick={() => setVista("board")}
-              className={cn("inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors", vista === "board" ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground")}>
-              <LayoutGrid className="w-3.5 h-3.5" /> Board
-            </button>
-            <button type="button" onClick={() => setVista("lista")}
-              className={cn("inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors", vista === "lista" ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground")}>
-              <List className="w-3.5 h-3.5" /> Lista
-            </button>
-            <button type="button" onClick={() => setVista("fluxo")}
-              className={cn("inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors", vista === "fluxo" ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground")}>
-              <Workflow className="w-3.5 h-3.5" /> Fluxo
-            </button>
-          </div>
+          {/* Visão: board (kanban) × lista (por dia) × fluxo de trabalho */}
+          <SeletorVisao
+            align="end"
+            opcoes={[
+              { key: "board", label: "Board", icon: LayoutGrid },
+              { key: "lista", label: "Lista", icon: List },
+              { key: "fluxo", label: "Fluxo de trabalho", icon: Workflow },
+            ]}
+            valor={vista}
+            onChange={setVista}
+          />
         </div>
         {/* Linha de CHIPS de filtro (padrão do sistema — shared/FilterBar). */}
         <FilterBarChips bar={filterBar} chips={chipsFiltro} />

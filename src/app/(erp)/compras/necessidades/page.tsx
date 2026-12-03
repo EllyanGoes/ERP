@@ -15,7 +15,7 @@ import Link from "next/link";
 import {
   Plus, Trash2, Loader2, AlertTriangle, ChevronRight, Building2,
   Search, X, ArrowUpDown, ChevronUp, ChevronDown as ChevronDownIcon, Check,
-  LayoutList, Kanban, MoreHorizontal, Users, Layers, Tag,
+  List, LayoutGrid, MoreHorizontal, Users, Layers, Tag,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -30,6 +30,7 @@ import { useColumnVisibility } from "@/lib/use-column-visibility";
 import ColumnConfigurator, { ColDef } from "@/components/shared/ColumnConfigurator";
 import EmpresaTag from "@/components/shared/EmpresaTag";
 import EscClose from "@/components/shared/EscClose";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -942,34 +943,16 @@ export default function NecessidadesPage() {
             <ColumnConfigurator columns={NECESSIDADES_COLS} order={colOrder} onOrderChange={setColOrder} visibility={colVis} onVisibilityChange={setColVis} onShowAll={showAllCols} />
           )}
 
-          {/* View toggle */}
-          <div className="ml-auto flex items-center gap-0.5 p-0.5 bg-muted rounded-lg border border-border">
-            <button
-              type="button"
-              onClick={() => setView("list")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
-                view === "list"
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <LayoutList className="w-4 h-4" />
-              Lista
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("kanban")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
-                view === "kanban"
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <Kanban className="w-4 h-4" />
-              Kanban
-            </button>
+          <div className="ml-auto">
+            <SeletorVisao
+              align="end"
+              opcoes={[
+                { key: "list", label: "Lista", icon: List },
+                { key: "kanban", label: "Kanban", icon: LayoutGrid },
+              ]}
+              valor={view}
+              onChange={setView}
+            />
           </div>
         </div>
 

@@ -13,7 +13,7 @@ import {
   ChevronRight, Pencil, Save, X, Plus, Trash2, Printer,
   Loader2, Package, TrendingUp, TrendingDown, ArrowUpDown, ArrowUp, ArrowDown,
   BarChart2, ShieldCheck, RefreshCw, Clock, AlertOctagon, AlertTriangle,
-  ClipboardList, FileText, PackageCheck, ExternalLink, Info as InfoIcon, Star, Activity, Ruler,
+  ClipboardList, Table2, FileText, PackageCheck, ExternalLink, Info as InfoIcon, Star, Activity, Ruler,
   Factory, CalendarDays,
 } from "lucide-react";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
@@ -24,6 +24,7 @@ import EstadosWipMultiSelect from "@/components/shared/EstadosWipMultiSelect";
 import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import DatePicker from "@/components/shared/DatePicker";
 import EscClose from "@/components/shared/EscClose";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import MovimentacoesDiariasChart from "@/components/suprimentos/MovimentacoesDiariasChart";
 import { cn, formatBRL, decimalToNumber, formatDate } from "@/lib/utils";
 import { useTabTitle } from "@/lib/tabs-context";
@@ -2010,23 +2011,16 @@ export default function ProdutoDetailPage() {
               >
                 <CalendarDays className="w-4 h-4" /> Agrupar por dia
               </button>
-              {/* Toggle de visualização: tabela x gráfico diário */}
-              <div className="inline-flex rounded-lg border border-border overflow-hidden text-sm">
-                <button
-                  type="button"
-                  onClick={() => setMovView("tabela")}
-                  className={cn("inline-flex items-center gap-1.5 px-3 py-1.5 transition-colors", movView === "tabela" ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}
-                >
-                  <ClipboardList className="w-4 h-4" /> Tabela
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMovView("grafico")}
-                  className={cn("inline-flex items-center gap-1.5 px-3 py-1.5 border-l border-border transition-colors", movView === "grafico" ? "bg-info/10 text-info font-medium" : "text-muted-foreground hover:bg-muted")}
-                >
-                  <BarChart2 className="w-4 h-4" /> Gráfico
-                </button>
-              </div>
+              {/* Visualização: tabela x gráfico diário */}
+              <SeletorVisao
+                align="end"
+                opcoes={[
+                  { key: "tabela", label: "Tabela", icon: Table2 },
+                  { key: "grafico", label: "Gráfico", icon: BarChart2 },
+                ]}
+                valor={movView}
+                onChange={setMovView}
+              />
             </div>
 
             {/* Summary */}

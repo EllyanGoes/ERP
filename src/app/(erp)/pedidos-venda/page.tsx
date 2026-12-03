@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
 import EscClose from "@/components/shared/EscClose";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import NovoPedidoButton from "@/components/pedidos-venda/NovoPedidoButton";
 import StatusBadge from "@/components/shared/StatusBadge";
 import StatusDimBadges from "@/components/pedidos-venda/StatusDimBadges";
@@ -19,7 +20,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { useSession } from "@/lib/session-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import {
-  Search, X, LayoutList, Kanban, Loader2,
+  Search, X, List, LayoutGrid, Loader2,
   ChevronDown as ChevronDownIcon, CalendarDays, Download, Check,
   ShoppingCart, AlertTriangle, Trash2, Shuffle, Truck,
   ArrowUp, ArrowDown, ArrowUpDown, CircleDot, FileX,
@@ -957,25 +958,15 @@ export default function PedidosVendaPage() {
           PDF
         </button>
 
-        {/* View toggle */}
-        <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-card">
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              filters.view === "list" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => updateFilters({ view: "list" })}
-          >
-            <LayoutList className="w-3.5 h-3.5" />
-            Lista
-          </button>
-          <button
-            className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors",
-              filters.view === "kanban" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            onClick={() => updateFilters({ view: "kanban" })}
-          >
-            <Kanban className="w-3.5 h-3.5" />
-            Kanban
-          </button>
-        </div>
+        <SeletorVisao
+          align="end"
+          opcoes={[
+            { key: "list", label: "Lista", icon: List },
+            { key: "kanban", label: "Kanban", icon: LayoutGrid },
+          ]}
+          valor={filters.view}
+          onChange={(v) => updateFilters({ view: v })}
+        />
       </div>
       {/* Linha de CHIPS de filtro (padrão do sistema — shared/FilterBar). */}
       <FilterBarChips bar={filterBar} chips={chipsFiltro} />

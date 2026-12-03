@@ -12,6 +12,7 @@ import { useSession } from "@/lib/session-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import SeletorVisao, { type OpcaoVisao } from "@/components/shared/SeletorVisao";
 import {
   Loader2, AlertTriangle, CalendarDays, CalendarClock, CalendarRange, Inbox, Check,
   Link as LinkIcon, Apple, CalendarPlus, List, ChevronLeft, ChevronRight,
@@ -455,10 +456,10 @@ export default function AgendaPage() {
 
   const abrir = (t: TarefaAgendaDTO) => router.push(`/projetos/${t.projeto.id}?tarefa=${t.id}`);
 
-  const botoesVisao: { k: Visao; title: string; icone: React.ReactNode }[] = [
-    { k: "mes", title: "Mês", icone: <CalendarDays className="w-4 h-4" /> },
-    { k: "semana", title: "Semana", icone: <CalendarRange className="w-4 h-4" /> },
-    { k: "lista", title: "Lista", icone: <List className="w-4 h-4" /> },
+  const opcoesVisao: OpcaoVisao<Visao>[] = [
+    { key: "mes", label: "Mês", icon: CalendarDays },
+    { key: "semana", label: "Semana", icon: CalendarRange },
+    { key: "lista", label: "Lista", icon: List },
   ];
 
   return (
@@ -467,18 +468,7 @@ export default function AgendaPage() {
       <div className={cn("px-8 pb-8 space-y-6", visao === "lista" ? "max-w-4xl" : "max-w-6xl")}>
         {/* Visão + assinatura nos calendários externos */}
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex rounded-lg border border-border overflow-hidden text-sm">
-            {botoesVisao.map((b) => (
-              <button
-                key={b.k}
-                onClick={() => setVisao(b.k)}
-                title={b.title}
-                className={cn("px-3 py-1.5 inline-flex items-center gap-1.5 transition-colors", visao === b.k ? "bg-info/10 text-info" : "text-muted-foreground hover:bg-muted")}
-              >
-                {b.icone} <span className="text-xs font-medium">{b.title}</span>
-              </button>
-            ))}
-          </div>
+          <SeletorVisao className="h-8" opcoes={opcoesVisao} valor={visao} onChange={setVisao} />
           <Button size="sm" variant="outline" className="gap-1.5" disabled={!icsUrl} onClick={() => { window.location.href = webcalUrl; }}>
             <Apple className="w-3.5 h-3.5" /> Calendário do Mac
           </Button>

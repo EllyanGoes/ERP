@@ -6,13 +6,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
+import SeletorVisao from "@/components/shared/SeletorVisao";
 import CreateDrawer from "@/components/shared/CreateDrawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
-import { Columns3, FileUp, List, Loader2, Lock, Plus, Search } from "lucide-react";
+import { FileUp, LayoutGrid, List, Loader2, Lock, Plus, Search } from "lucide-react";
 import ProcessoForm from "@/components/processos/ProcessoForm";
 import ProcessosKanban, { type CartaoProcesso } from "@/components/processos/ProcessosKanban";
 import DocumentoProcessoDialog from "@/components/processos/DocumentoProcessoDialog";
@@ -69,13 +70,16 @@ function Lista() {
           <SelectMenu value={fResp} onChange={setFResp} className="w-48" triggerClassName="h-8 text-xs" options={[{ value: "", label: "Responsável: todos" }, ...lk.usuarios.map((u) => ({ value: u.id, label: u.nome }))]} />
           <SelectMenu value={fPend} onChange={setFPend} className="w-52" triggerClassName="h-8 text-xs" options={[{ value: "", label: "Pendência: qualquer" }, { value: "prazo", label: "Com prazo vencido/próximo" }, { value: "empresa", label: "Aguardando a empresa" }, { value: "parado", label: "Parados" }]} />
           <span className="ml-auto text-xs text-muted-foreground">{vis.length} processo(s)</span>
-          <div className="inline-flex rounded-lg border border-border p-0.5">
-            {(["lista", "quadro"] as const).map((k) => (
-              <button key={k} onClick={() => setVisao(k)} title={k === "lista" ? "Lista" : "Quadro por situação"} className={cn("px-2 py-1 rounded-md inline-flex items-center gap-1 text-xs", visao === k ? "bg-muted text-foreground font-medium" : "text-muted-foreground hover:text-foreground")}>
-                {k === "lista" ? <List className="w-3.5 h-3.5" /> : <Columns3 className="w-3.5 h-3.5" />}{k === "lista" ? "Lista" : "Quadro"}
-              </button>
-            ))}
-          </div>
+          <SeletorVisao
+            align="end"
+            className="h-8"
+            opcoes={[
+              { key: "lista", label: "Lista", icon: List },
+              { key: "quadro", label: "Quadro por situação", icon: LayoutGrid },
+            ]}
+            valor={visao}
+            onChange={setVisao}
+          />
         </div>
         {loading ? <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div> : visao === "quadro" ? (
           <ProcessosKanban itens={vis} podeMover={pode} onMover={mover} situacoes={Object.entries(SITUACOES).filter(([, x]) => x.aberto === (aba === "ativos")).map(([k]) => k)} />
