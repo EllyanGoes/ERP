@@ -102,6 +102,15 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
       endereco: d.endereco ? { ...d.endereco, cep: somenteDigitos(d.endereco.cep) } : null,
     };
     const autorizada = !nfe.protocolo || nfe.protocolo.cStat === "100" || nfe.protocolo.cStat === "150";
+    // Situação pelo cStat do protocolo: 101/151/155 = cancelamento homologado
+    // (XML de nota cancelada traz o protocolo do cancelamento), 110/301/302/303 =
+    // uso denegado. Antes tudo que não era 100/150 virava REJEITADA (03/12/2026:
+    // 22 canceladas da Tramontin entraram como rejeitadas).
+    const cStat = nfe.protocolo?.cStat ?? "";
+    const situacao: "AUTORIZADA" | "CANCELADA" | "DENEGADA" | "REJEITADA" = autorizada ? "AUTORIZADA"
+      : ["101", "151", "155"].includes(cStat) ? "CANCELADA"
+      : ["110", "301", "302", "303"].includes(cStat) ? "DENEGADA"
+      : "REJEITADA";
     const t = nfe.totais;
     const dados = {
       modelo: (nfe.modelo === "65" ? "NFCE" : "NFE") as "NFE" | "NFCE",
@@ -123,7 +132,7 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
       if (existe.origem === "ERP") {
         if (salvo) await db.notaFiscal.update({ where: { id: existe.id }, data: { xmlUrl: salvo.url } });
       } else {
-        await db.notaFiscal.update({ where: { id: existe.id }, data: { ...dados, status: existe.status === "CANCELADA" ? "CANCELADA" : autorizada ? "AUTORIZADA" : "REJEITADA", atualizadoPor: usuario } });
+        await db.notaFiscal.update({ where: { id: existe.id }, data: { ...dados, status: existe.status === "CANCELADA" ? "CANCELADA" : situacao, atualizadoPor: usuario } });
       }
       return { tipo: "EMITIDA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: "Já estava no arquivo — atualizada, sem duplicar." };
     }
@@ -132,7 +141,7 @@ export async function importarXmlFiscal(ctx: CtxImportacao, xml: string, usuario
     if (mesmoNumero) return { tipo: "IGNORADA", chave: nfe.chave, numero: nfe.numero, novo: false, mensagem: `Já existe a nota nº ${nfe.numero} série ${nfe.serie} com outra chave (${mesmoNumero.chave ?? "sem chave"}) — confira qual XML é o correto.` };
     try { await db.notaFiscal.create({
       data: {
-        empresaId, ...dados, status: autorizada ? "AUTORIZADA" : "REJEITADA", criadoPor: usuario,
+        empresaId, ...dados, status: situacao, criadoPor: usuario,
         itens: {
           create: nfe.itens.map((i) => ({
             ordem: i.nItem, codigo: i.cProd || "-", descricao: i.xProd, ncm: somenteDigitos(i.ncm), gtin: i.cEAN ?? "SEM GTIN",
