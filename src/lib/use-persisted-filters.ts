@@ -12,8 +12,9 @@
  *   setF(prev => ({ ...prev, ... }));  // callback form
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useSession } from "@/lib/session-context";
+import { jaHidratou, marcarHidratado, useLayoutEffectIso } from "@/lib/hidratacao";
 
 function storageKey(userId: string, pageKey: string): string {
   return `erp:filters:${userId}:${pageKey}`;
@@ -30,8 +31,10 @@ export function usePersistedFilters<T extends Record<string, unknown>>(
 
   // Initialise: try to restore from localStorage, merge over defaults so new
   // fields added later fall back to their default values gracefully.
+  // Durante a hidratação o 1º render usa os padrões (igual ao HTML do servidor);
+  // o efeito de [userId] abaixo aplica o salvo logo após montar.
   const [state, setStateRaw] = useState<T>(() => {
-    if (typeof window === "undefined") return defaults;
+    if (typeof window === "undefined" || !jaHidratou()) return defaults;
     try {
       const raw = localStorage.getItem(storageKey(userId, pageKey));
       if (raw) return { ...defaults, ...JSON.parse(raw) } as T;
@@ -41,8 +44,10 @@ export function usePersistedFilters<T extends Record<string, unknown>>(
     return defaults;
   });
 
-  // When the user changes (e.g. logout → login as different user), reload.
-  useEffect(() => {
+  // Aplica o salvo (montagem durante a hidratação) e recarrega se o usuário
+  // mudar — em layout effect, antes de pintar.
+  useLayoutEffectIso(() => {
+    marcarHidratado();
     if (typeof window === "undefined") return;
     try {
       const raw = localStorage.getItem(storageKey(userId, pageKey));
