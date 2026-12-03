@@ -51,6 +51,13 @@ export async function middleware(request: NextRequest) {
   if (token) {
     try {
       await jwtVerify(token, SECRET);
+      // Tela aberta no popup de registro (lib/registro-popup): o layout lê o
+      // cabeçalho e renderiza sem menu/abas.
+      if (request.nextUrl.searchParams.get("popup") === "1") {
+        const headers = new Headers(request.headers);
+        headers.set("x-erp-popup", "1");
+        return NextResponse.next({ request: { headers } });
+      }
       return NextResponse.next();
     } catch {
       // token inválido/expirado → segue como não autenticado

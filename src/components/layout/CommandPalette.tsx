@@ -205,7 +205,7 @@ export default function CommandPalette() {
       )}
 
       {open && (
-        <div className="fixed inset-0 z-[9001] flex items-start justify-center pt-[14vh] px-4 pointer-events-none">
+        <div data-sem-popup className="fixed inset-0 z-[9001] flex items-start justify-center pt-[14vh] px-4 pointer-events-none">
           <div
             className="w-full max-w-[600px] bg-card rounded-2xl shadow-2xl border border-border overflow-hidden pointer-events-auto"
             onClick={(e) => e.stopPropagation()}

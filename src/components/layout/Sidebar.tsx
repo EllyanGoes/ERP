@@ -510,6 +510,7 @@ export default function Sidebar() {
       )}
 
       <aside
+        data-sem-popup
         className="relative h-screen z-30 flex shrink-0 overflow-hidden transition-[width] duration-200"
         style={{ width: sidebarW }}
       >

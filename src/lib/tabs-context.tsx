@@ -77,7 +77,7 @@ function titleize(seg: string): string {
   return seg.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function guessTitle(href: string): string {
+export function guessTitle(href: string): string {
   // 1º o nome oficial da tela (menu + ⌘K): é o que o usuário vê no menu e não
   // desatualiza quando a tela muda de nome (ex.: "Fluxo de Compras").
   const exata = findRoute(href);
@@ -205,13 +205,21 @@ function loadTabs(): Tab[] {
 }
 
 /** Aba de um registro específico (último trecho parece id/número): /fornecedores/cmxyz…, /compras/compra/PC-0430, /processos/123. */
-function abaDeRegistro(href: string): boolean {
+export function abaDeRegistro(href: string): boolean {
   const ult = href.split("/").filter(Boolean).pop() ?? "";
   return /^c[a-z0-9]{18,}$/.test(ult) || /\d/.test(ult);
 }
 
 // ── Provider ─────────────────────────────────────────────────────────────────
-export function TabsProvider({ children }: { children: React.ReactNode }) {
+/** Mensagem que a tela aberta num popup (iframe) manda para fechá-lo. */
+export const MSG_FECHAR_POPUP = "erp-popup-fechar";
+
+/**
+ * `popup`: a tela roda dentro do popup de registro (iframe, ver
+ * lib/registro-popup). Não cria/grava abas (o localStorage é o mesmo da janela
+ * principal) e "fechar a aba atual" fecha o popup.
+ */
+export function TabsProvider({ children, popup = false }: { children: React.ReactNode; popup?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -228,7 +236,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
 
   // Restore tabs from localStorage on first mount (client only)
   useEffect(() => {
-    if (initializedRef.current) return;
+    if (popup || initializedRef.current) return;
     initializedRef.current = true;
     const restored = loadTabs();
     if (restored.length > 0) {
@@ -244,6 +252,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
 
   // Persist tabs whenever they change
   useEffect(() => {
+    if (popup) return;
     if (tabs.length > 0) {
       saveTabs(tabs);
     } else if (initializedRef.current) {
@@ -253,7 +262,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
 
   // Add or activate tab on route change
   useEffect(() => {
-    if (!pathname) return;
+    if (popup || !pathname) return;
     const prevActiveHref = prevActiveHrefRef.current;
     setTabs((prev) => {
       const existing = prev.find((t) => t.href === pathname);
@@ -299,6 +308,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
   }, [pathname, router]);
 
   const closeCurrentTab = useCallback(() => {
+    if (popup) { window.parent.postMessage({ tipo: MSG_FECHAR_POPUP }, window.location.origin); return; }
     setTabs((prev) => {
       const idx = prev.findIndex((t) => t.href === pathname);
       if (idx === -1) return prev;
@@ -309,13 +319,14 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
       }
       return next;
     });
-  }, [pathname, router]);
+  }, [pathname, router, popup]);
 
   // Replace the current tab's destination in place (used after creating a record:
   // navigate to the new record without leaving the "Novo …" tab behind).
   const replaceCurrentTab = useCallback((href: string) => {
     const dest = href.split("?")[0];
     if (dest === pathname) return;
+    if (popup) { router.push(href); return; }
     setTabs((prev) => {
       const existingDest = prev.find((t) => t.href === dest);
       // If the destination is already open elsewhere, just drop the current tab.
@@ -334,7 +345,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
     router.push(dest);
-  }, [pathname, router]);
+  }, [pathname, router, popup]);
 
   const closeOthers = useCallback(() => {
     setTabs((prev) => prev.filter((t) => t.href === pathname));
@@ -347,6 +358,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
   // - key.toLowerCase(): cobre Caps Lock / Shift (que mandam "R").
   // - !e.altKey: ignora o AltGr (no Windows AltGr = Ctrl+Alt) p/ não disparar à toa.
   useEffect(() => {
+    if (popup) return;
     function handleKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "r") {
         e.preventDefault();
@@ -355,7 +367,7 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
     }
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
-  }, [pathname]);
+  }, [pathname, popup]);
 
   const reorderTabs = useCallback((fromId: string, toId: string, side: "before" | "after") => {
     setTabs((prev) => {

@@ -615,6 +615,7 @@ export default function CompraDetalhe({
             {onAbrirEmAba && (
               <button
                 type="button"
+                data-sem-popup
                 onClick={onAbrirEmAba}
                 className="flex items-center gap-1.5 h-8 px-3 border border-border rounded-lg text-sm text-foreground hover:bg-muted"
               >

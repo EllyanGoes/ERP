@@ -16,6 +16,8 @@ import { empresasParaSessao } from "@/lib/empresa";
 import { prisma } from "@/lib/prisma";
 import { UiPrefsProvider, type UiPrefs } from "@/lib/ui-prefs";
 import NovaVersaoAviso from "@/components/layout/NovaVersaoAviso";
+import { headers } from "next/headers";
+import { RegistroPopupProvider } from "@/lib/registro-popup";
 
 export default async function ErpLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -38,11 +40,37 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
     ? ((await prisma.usuario.findUnique({ where: { id: session.sub }, select: { preferencias: true } }))?.preferencias as UiPrefs | null) ?? null
     : null;
 
+  // Dentro do popup de registro (iframe, ?popup=1 → middleware): só a tela,
+  // sem menu, abas nem atalhos globais da janela principal.
+  const popup = headers().get("x-erp-popup") === "1";
+  if (popup) {
+    return (
+      <SessionProvider initial={user}>
+        <UiPrefsProvider initial={preferencias}>
+        <ShortcutsProvider>
+        <TabsProvider popup>
+          <RegistroPopupProvider popup>
+            <DirtyFormProvider>
+              <main id="erp-main" className="h-screen overflow-y-auto bg-background [&>*]:min-w-0">
+                {children}
+              </main>
+              <EnterFieldNavigation />
+              <ColumnResizer />
+            </DirtyFormProvider>
+          </RegistroPopupProvider>
+        </TabsProvider>
+        </ShortcutsProvider>
+        </UiPrefsProvider>
+      </SessionProvider>
+    );
+  }
+
   return (
     <SessionProvider initial={user}>
       <UiPrefsProvider initial={preferencias}>
       <ShortcutsProvider>
       <TabsProvider>
+        <RegistroPopupProvider>
         <DirtyFormProvider>
           <NovaVersaoAviso />
           <div className="flex h-screen bg-background">
@@ -63,6 +91,7 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
           <EnterFieldNavigation />
           <ColumnResizer />
         </DirtyFormProvider>
+        </RegistroPopupProvider>
       </TabsProvider>
       </ShortcutsProvider>
       </UiPrefsProvider>
