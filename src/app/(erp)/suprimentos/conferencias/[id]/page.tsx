@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import IconeAcao from "@/components/shared/IconeAcao";
+import ComprovantesEntrada from "@/components/suprimentos/ComprovantesEntrada";
 import PrecoPedidoDialog, { type PrecoPergunta } from "@/components/suprimentos/PrecoPedidoDialog";
 import { EtapaLayout, EtapaSecao, ForaDaCompra, tabela } from "@/components/compras/etapa/EtapaUI";
 import StatusBadge from "@/components/shared/StatusBadge";
@@ -100,6 +101,7 @@ type Conferencia = {
   observacoes: string | null;
   tipoNota: string | null;
   numeroNF: string | null;
+  chaveNFe?: string | null;
   serie: string | null;
   dtEmissao: string | null;
   ufOrigem: string | null;
@@ -1521,6 +1523,14 @@ export default function DocumentoEntradaDetailPage() {
             </div>
         </EtapaSecao>
         </div>
+
+        {/* ── Comprovante (foto/scan) — obrigatório sem XML da NF-e ───────── */}
+        <EtapaSecao titulo="Comprovante">
+          <ComprovantesEntrada
+            conferenciaId={conferencia.id}
+            temXml={(conferencia.chaveNFe ?? "").replace(/\D/g, "").length === 44}
+          />
+        </EtapaSecao>
 
         {/* ── Itens ────────────────────────────────────────────────────────── */}
         <EtapaSecao

@@ -19,6 +19,22 @@ model AnexoCotacaoFornecedor {
   cotacaoFornecedor   CotacaoFornecedor @relation(fields: [cotacaoFornecedorId], references: [id], onDelete: Cascade)
 }
 
+model AnexoConferencia {
+  id            String            @id @default(cuid())
+  conferenciaId String
+  // CUPOM | NF | ORCAMENTO | RECIBO | OUTRO
+  tipoDocumento String            @default("OUTRO")
+  nome          String
+  url           String
+  tamanho       Int
+  tipo          String
+  criadoPor     String?
+  createdAt     DateTime          @default(now())
+  conferencia   ConferenciaCompra @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+
+  @@index([conferenciaId])
+}
+
 model AprovacaoEtapa {
   id            String         @id @default(cuid())
   fluxoId       String
@@ -654,6 +670,9 @@ model ConferenciaCompra {
   fornecedor            Fornecedor?             @relation(fields: [fornecedorId], references: [id])
   localEstoque          LocalEstoque?           @relation(fields: [localEstoqueId], references: [id])
   itens                 ConferenciaCompraItem[]
+  // Foto/scan do comprovante (cupom, NF em papel, orçamento, recibo). Obrigatório
+  // para concluir quando a entrada não tem o XML da NF-e (chaveNFe).
+  anexos                AnexoConferencia[]
   contasPagar           ContaPagar[]
 
   empresa       Empresa @relation(fields: [empresaId], references: [id])

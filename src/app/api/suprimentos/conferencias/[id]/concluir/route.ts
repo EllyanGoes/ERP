@@ -14,6 +14,7 @@ import { recomputarStatusFinanceiroCompra } from "@/lib/pedido-totais";
 import { assertItensPermitidosNosLocais, CategoriaLocalInvalidaError, respostaCategoriaInvalida } from "@/lib/estoque-categoria";
 import { encargosConferencia } from "@/lib/pedido-compra-de";
 import { detalheItens } from "@/lib/detalhe-itens";
+import { comprovanteFaltando } from "@/lib/comprovante-entrada";
 
 const num = (d: unknown) => parseFloat(String(d ?? 0));
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -55,6 +56,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const body = await req.json().catch(() => ({}));
   const responsavel = body.responsavel || null;
+
+  // Comprovante obrigatório: sem o XML da NF-e (chave de 44 dígitos), a entrada
+  // só conclui com foto/scan do documento (cupom, NF em papel, orçamento, recibo)
+  // anexado aqui ou na NF da compra. Sem ele não há como conferir valor e
+  // quantidade depois (conciliação Kazam × Dexion, dez/2026).
+  const faltaComprovante = await comprovanteFaltando(params.id);
+  if (faltaComprovante) return NextResponse.json({ error: faltaComprovante, code: "COMPROVANTE_OBRIGATORIO" }, { status: 422 });
 
   // Corpo da conclusão — roda inteiro DENTRO de uma única transação.
   const executar = async (tx: Prisma.TransactionClient) => {
