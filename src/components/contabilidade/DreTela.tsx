@@ -10,6 +10,14 @@ import { useCachedData } from "@/lib/use-cached-data";
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
 import { useFormatoContabil, FormatoToggle, fmtColuna } from "@/lib/formato-contabil";
+
+// Coluna "Conta" fixa na rolagem horizontal: fundo SEMPRE opaco (o tom
+// translúcido das seções deixava os valores rolados aparecerem por baixo) e
+// divisória à direita. A tinta vai como camada sobre o bg-card.
+const FIXA = "sticky left-0 z-10 shadow-[inset_-1px_0_0_hsl(var(--border))]";
+const FIXA_70 = "bg-card [background-image:linear-gradient(hsl(var(--muted)/0.7),hsl(var(--muted)/0.7))]";
+const FIXA_40 = "bg-card [background-image:linear-gradient(hsl(var(--muted)/0.4),hsl(var(--muted)/0.4))]";
+const FIXA_20 = "bg-card [background-image:linear-gradient(hsl(var(--muted)/0.2),hsl(var(--muted)/0.2))]";
 import { useSession } from "@/lib/session-context";
 import { gerarPdfContabil, type LinhaPdf } from "@/lib/pdf-contabil";
 import { Loader2, SlidersHorizontal, FileDown, Database, AlertTriangle, RefreshCw, ChevronRight } from "lucide-react";
@@ -147,7 +155,7 @@ export default function DreTela({ fonte: fonteFixa }: { fonte: Fonte }) {
             <table className="w-full text-sm tabular-nums whitespace-nowrap">
               <thead className="bg-muted border-b border-border text-xs text-muted-foreground uppercase tracking-wide sticky top-0 z-10">
                 <tr>
-                  <th className="text-left px-4 py-2.5 font-semibold sticky left-0 bg-muted z-20 min-w-[16rem]">Conta</th>
+                  <th className="text-left px-4 py-2.5 font-semibold sticky left-0 bg-muted z-20 min-w-[16rem] shadow-[inset_-1px_0_0_hsl(var(--border))]">Conta</th>
                   {MESES.map((m) => <th key={m} className="text-right px-3 py-2.5 font-semibold w-24">{m}</th>)}
                   <th className="text-right px-4 py-2.5 font-semibold w-28 bg-muted">Total</th>
                 </tr>
@@ -157,7 +165,7 @@ export default function DreTela({ fonte: fonteFixa }: { fonte: Fonte }) {
                   <SecaoRows key={s.id} secao={s} ano={dre.ano} modo={modo} fonte={fonte} onCelula={setAlvo} />
                 ))}
                 <tr className="border-t-2 border-border bg-gray-900 text-white font-bold">
-                  <td className="px-4 py-3 sticky left-0 bg-gray-900 z-10">Resultado do Exercício</td>
+                  <td className={cn("px-4 py-3 bg-gray-900", FIXA)}>Resultado do Exercício</td>
                   {dre.resultadoMeses.map((v, i) => (
                     <td key={i} className={cn("text-right px-3 py-3", v < 0 && "text-red-300")}>{Math.abs(v) < 0.005 ? "" : fmtColuna(v, modo)}</td>
                   ))}
@@ -204,7 +212,7 @@ function SecaoRows({ secao, ano, modo, fonte, onCelula }: { secao: Secao; ano: n
   if (secao.operacao === "SUBTOTAL") {
     return (
       <tr className="border-y-2 border-border bg-muted font-bold text-foreground">
-        <td className="px-4 py-2.5 sticky left-0 bg-muted z-10">
+        <td className={cn("px-4 py-2.5 bg-muted", FIXA)}>
           <span className="text-muted-foreground mr-1.5">=</span>{secao.nome}
         </td>
         {secao.meses.map((v, i) => (
@@ -220,7 +228,7 @@ function SecaoRows({ secao, ano, modo, fonte, onCelula }: { secao: Secao; ano: n
   return (
     <>
       <tr className="bg-muted/70 border-y border-border font-semibold text-foreground">
-        <td className="px-4 py-2 sticky left-0 bg-muted/70 z-10">
+        <td className={cn("px-4 py-2", FIXA, FIXA_70)}>
           {secao.nome} <span className="text-xs font-normal text-muted-foreground">({secao.operacao === "SUBTRAI" ? "−" : "+"})</span>
         </td>
         {secao.meses.map((v, i) => <Cel key={i} v={v} modo={modo} className="px-3 py-2" onClick={secaoAlvo(i + 1) ? () => abrir(secaoAlvo(i + 1)) : undefined} />)}
@@ -239,7 +247,7 @@ function SecaoRows({ secao, ano, modo, fonte, onCelula }: { secao: Secao; ano: n
           <Fragment key={c.id}>
             {st && (
               <tr className="border-b border-border bg-muted/40 font-medium text-foreground">
-                <td className="px-4 py-1.5 sticky left-0 bg-muted/40 z-10">
+                <td className={cn("px-4 py-1.5", FIXA, FIXA_40)}>
                   <span className="font-mono text-[11px] text-muted-foreground mr-2">{c.subgrupoCodigo}</span>{st.nome}
                 </td>
                 {st.meses.map((v, i) => <Cel key={i} v={v} modo={modo} className="px-3 py-1.5" onClick={() => abrir(subAlvo(i + 1))} />)}
@@ -247,7 +255,7 @@ function SecaoRows({ secao, ano, modo, fonte, onCelula }: { secao: Secao; ano: n
               </tr>
             )}
             <tr className="border-b border-gray-50 hover:bg-info/10">
-              <td className={cn("px-4 py-1.5 sticky left-0 bg-card z-10", c.subgrupoCodigo && "pl-9")}>
+              <td className={cn("px-4 py-1.5 bg-card", FIXA, c.subgrupoCodigo && "pl-9")}>
                 <span className="flex items-center gap-1.5">
                   {temFilhos ? (
                     <button type="button" onClick={() => toggle(c.id)} className="p-0.5 -ml-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted" title={aberta ? "Fechar" : `Abrir ${c.filhos!.length} contas`}>
@@ -278,7 +286,7 @@ function SecaoRows({ secao, ano, modo, fonte, onCelula }: { secao: Secao; ano: n
               const filhoAlvo = (mes: number) => fonte === "erp" ? alvoContas([f], `${f.codigo} ${f.nome}`, mes) : alvoPrefixo(f.codigo, `${f.codigo} ${f.nome}`, mes);
               return (
                 <tr key={f.id} className="border-b border-gray-50 bg-muted/20 text-xs hover:bg-info/10">
-                  <td className={cn("px-4 py-1 sticky left-0 bg-muted/20 z-10", c.subgrupoCodigo ? "pl-16" : "pl-11")}>
+                  <td className={cn("px-4 py-1", FIXA, FIXA_20, c.subgrupoCodigo ? "pl-16" : "pl-11")}>
                     <span className="flex items-center gap-2">
                       <span className="font-mono text-[11px] text-muted-foreground">{f.codigo}</span>
                       <span className="truncate text-foreground">{f.nome}</span>
