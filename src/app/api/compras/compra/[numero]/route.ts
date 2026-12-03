@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
-import { prisma } from "@/lib/prisma";
+import { prismaSemEscopo as prisma, COOKIE_ESCOPO } from "@/lib/prisma";
 import { faseDoProcesso, pedidoVivo, type EtapaCompra } from "@/lib/compras-processo";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,15 +29,22 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
   const numeroCompra = decodeURIComponent(params.numero);
   const empresaParam = new URL(req.url).searchParams.get("empresa");
 
-  // Empresa da compra: a pedida, senão a do primeiro documento com esse número.
+  // Empresa da compra: a pedida, senão a ativa, senão a do primeiro documento
+  // com esse número. Lê SEM escopo (restrito às empresas do usuário): o link
+  // pode vir de outra empresa do grupo — ex.: aprovação do PC-1306 da Atlas
+  // aberta com a CT ativa dava "não encontrada" (03/12/2026).
   let empresaId = empresaParam;
+  const permitidas = auth.session.empresaIds ?? [];
+  const ativa = auth.session.activeEmpresaId;
+  const filtro = { numeroCompra, empresaId: { in: permitidas } };
   const candidatas = await Promise.all([
-    prisma.necessidadeCompra.findMany({ where: { numeroCompra }, select: { empresaId: true } }),
-    prisma.cotacaoCompra.findMany({ where: { numeroCompra }, select: { empresaId: true } }),
-    prisma.pedidoCompra.findMany({ where: { numeroCompra }, select: { empresaId: true } }),
-    prisma.conferenciaCompra.findMany({ where: { numeroCompra }, select: { empresaId: true } }),
+    prisma.necessidadeCompra.findMany({ where: filtro, select: { empresaId: true } }),
+    prisma.cotacaoCompra.findMany({ where: filtro, select: { empresaId: true } }),
+    prisma.pedidoCompra.findMany({ where: filtro, select: { empresaId: true } }),
+    prisma.conferenciaCompra.findMany({ where: filtro, select: { empresaId: true } }),
   ]);
   const empresas = Array.from(new Set(candidatas.flat().map((d) => d.empresaId)));
+  if (!empresaId && ativa && empresas.includes(ativa)) empresaId = ativa;
   if (!empresaId || !empresas.includes(empresaId)) empresaId = empresas[0] ?? null;
   if (!empresaId) return NextResponse.json({ error: `Compra ${numeroCompra} não encontrada` }, { status: 404 });
 
@@ -270,6 +277,11 @@ export async function GET(req: NextRequest, { params }: { params: { numero: stri
     fases,
     empresaId,
     outrasEmpresas: empresas.filter((e) => e !== empresaId),
+    // As abas embutem telas que leem com o escopo da empresa ativa: compra de
+    // outra empresa (fora do modo grupo) pede a troca antes de abrir as abas.
+    precisaTrocarEmpresa:
+      empresaId !== ativa &&
+      !(req.cookies.get(COOKIE_ESCOPO)?.value === "grupo" && permitidas.length > 1),
     etapa,
     concluido,
     // Cancelada: nada vivo — SC cancelada/rejeitada (ou sem SC), cotações

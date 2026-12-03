@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
 import DataTable from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -17,6 +16,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import SeletorVisao from "@/components/shared/SeletorVisao";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import ExclusoesPendentes from "@/components/aprovacoes/ExclusoesPendentes";
+import CompraPopup, { type CompraPopupAlvo } from "@/components/compras/CompraPopup";
 import type { ColumnDef } from "@tanstack/react-table";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -28,20 +28,20 @@ type SCItem = {
 };
 
 type SC = {
-  id: string; numero: string; numeroCompra: string | null; status: string; prioridade: number;
+  id: string; numero: string; numeroCompra: string | null; empresaId: string; status: string; prioridade: number;
   justificativa: string | null; motivo: string | null; solicitante: string | null; createdAt: string;
   filial: { id: string; nomeFantasia: string | null; razaoSocial: string } | null;
   itens: SCItem[];
 };
 
 type Cotacao = {
-  id: string; numero: string; numeroCompra: string | null; nome: string | null; createdAt: string;
+  id: string; numero: string; numeroCompra: string | null; empresaId: string; nome: string | null; createdAt: string;
   necessidade: { numero: string; numeroCompra: string | null } | null;
   fornecedores: { status: string; totalCalculado: string | number | null; fornecedor: { razaoSocial: string; nomeFantasia: string | null } }[];
 };
 
 type PedidoAprov = {
-  id: string; numero: string; numeroCompra: string | null; status: string; valorTotal: string | number | null; createdAt: string;
+  id: string; numero: string; numeroCompra: string | null; empresaId: string; status: string; valorTotal: string | number | null; createdAt: string;
   fornecedor: { razaoSocial: string; nomeFantasia: string | null };
   _count: { itens: number };
 };
@@ -86,12 +86,28 @@ function numeroDaAprovacao(r: Aprovacao): string {
   return "";
 }
 
+/**
+ * Alvo do popup da compra (em vez de navegar para outra aba): já na etapa e no
+ * documento da aprovação, e na empresa dona — a aprovação pode ser de outra
+ * empresa do grupo (ex.: PC-1306 da Atlas aprovado com a CT ativa).
+ */
+function alvoDaAprovacao(r: Aprovacao): CompraPopupAlvo | null {
+  const numero = numeroDaAprovacao(r);
+  if (!numero) return null;
+  if (r.necessidade) return { numero, empresa: r.necessidade.empresaId, aba: "solicitacao", doc: r.necessidade.id };
+  if (r.cotacao) return { numero, empresa: r.cotacao.empresaId, aba: "cotacao", doc: r.cotacao.id };
+  if (r.pedidoCompra) return { numero, empresa: r.pedidoCompra.empresaId, aba: "pedido", doc: r.pedidoCompra.id };
+  return null;
+}
+
 // ── Card ───────────────────────────────────────────────────────────────────────
 
 function AprovacaoCard({
-  item, selected, onToggle, onRefresh, bulkActive,
+  item, selected, onToggle, onRefresh, bulkActive, onAbrir,
 }: {
   item: Aprovacao;
+  /** Abre a compra em popup (com "Abrir em aba"), sem sair da tela. */
+  onAbrir: (alvo: CompraPopupAlvo | null) => void;
   selected: boolean;
   onToggle: () => void;
   onRefresh: () => void;
@@ -145,9 +161,9 @@ function AprovacaoCard({
         )}
       >
         <div className="flex items-center gap-2 flex-wrap">
-          <Link href={`/suprimentos/pedidos-compra/${ped.id}`} className="font-semibold text-foreground hover:text-info transition-colors text-sm">
+          <button type="button" onClick={() => onAbrir(alvoDaAprovacao(item))} className="font-semibold text-foreground hover:text-info transition-colors text-sm">
             Compra {compraDoPedido(ped)}
-          </Link>
+          </button>
           <span className="text-xs px-2 py-0.5 rounded-full bg-info/10 text-info font-medium border border-info/30">Pedido de Compras · alterado</span>
         </div>
         <div className="mt-2 text-sm text-muted-foreground">
@@ -207,9 +223,9 @@ function AprovacaoCard({
         )}
       >
         <div className="flex items-center gap-2 flex-wrap">
-          <Link href={`/suprimentos/cotacoes/${cot.id}`} className="font-semibold text-foreground hover:text-info transition-colors text-sm">
+          <button type="button" onClick={() => onAbrir(alvoDaAprovacao(item))} className="font-semibold text-foreground hover:text-info transition-colors text-sm">
             Compra {compraDaCotacao(cot)}
-          </Link>
+          </button>
           {cot.nome && <span className="text-sm text-foreground">— {cot.nome}</span>}
           <span className="text-xs px-2 py-0.5 rounded-full bg-warning/10 text-warning font-medium border border-amber-100">Cotação · Pedido de Compras</span>
         </div>
@@ -301,12 +317,11 @@ function AprovacaoCard({
 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <Link
-              href={`/compras/necessidades/${sc.id}`}
+            <button type="button" onClick={() => onAbrir(alvoDaAprovacao(item))}
               className="font-semibold text-foreground hover:text-info transition-colors text-sm"
             >
               Compra {sc.numeroCompra || sc.numero}
-            </Link>
+            </button>
             {item.etapaNome && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-info/10 text-info font-medium border border-info/20">
                 {item.etapaNome}
@@ -406,10 +421,10 @@ function AprovacaoCard({
                 Cancelar
               </Button>
             )}
-            <Link href={`/compras/necessidades/${sc.id}`}
+            <button type="button" onClick={() => onAbrir(alvoDaAprovacao(item))}
               className="ml-auto flex items-center gap-1 text-xs text-muted-foreground hover:text-info transition-colors">
               Ver SC <ChevronRight className="w-3.5 h-3.5" />
-            </Link>
+            </button>
           </div>
         </div>
       )}
@@ -423,20 +438,20 @@ function AprovacaoCard({
           <span className="text-xs text-muted-foreground">
             {selected ? "Clique para desmarcar" : "Clique para selecionar"}
           </span>
-          <Link href={`/compras/necessidades/${sc.id}`}
-            onClick={(e) => e.stopPropagation()}
+          <button type="button"
+            onClick={(e) => { e.stopPropagation(); onAbrir(alvoDaAprovacao(item)); }}
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-info transition-colors">
             Ver SC <ChevronRight className="w-3.5 h-3.5" />
-          </Link>
+          </button>
         </div>
       )}
 
       {!isPendente && (
         <div className="border-t border-border px-4 py-2 flex justify-end">
-          <Link href={`/compras/necessidades/${sc.id}`}
+          <button type="button" onClick={() => onAbrir(alvoDaAprovacao(item))}
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-info transition-colors">
             Ver SC <ChevronRight className="w-3.5 h-3.5" />
-          </Link>
+          </button>
         </div>
       )}
     </div>
@@ -555,6 +570,10 @@ export default function AprovacoesPage() {
 
   // Seleção
   const [selected, setSelected]     = useState<Set<string>>(new Set());
+  // Clique no número abre a compra em popup; "Abrir em aba" fica dentro dele.
+  const [compraAberta, setCompraAberta] = useState<CompraPopupAlvo | null>(null);
+  const abrirCompra = useCallback((alvo: CompraPopupAlvo | null) => { if (alvo) setCompraAberta(alvo); }, []);
+  const onAbrir = abrirCompra;
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkError, setBulkError]   = useState("");
 
@@ -673,23 +692,23 @@ export default function AprovacoesPage() {
         const r = row.original;
         if (r.necessidade) {
           return (
-            <Link href={`/compras/necessidades/${r.necessidade.id}`} className="font-medium text-foreground hover:text-info transition-colors whitespace-nowrap">
+            <button type="button" onClick={() => onAbrir(alvoDaAprovacao(r))} className="font-medium text-foreground hover:text-info transition-colors whitespace-nowrap">
               {numeroDaAprovacao(r)}
-            </Link>
+            </button>
           );
         }
         if (r.cotacao) {
           return (
-            <Link href={`/suprimentos/cotacoes/${r.cotacao.id}`} className="font-medium text-foreground hover:text-info transition-colors whitespace-nowrap">
+            <button type="button" onClick={() => onAbrir(alvoDaAprovacao(r))} className="font-medium text-foreground hover:text-info transition-colors whitespace-nowrap">
               {numeroDaAprovacao(r)}
-            </Link>
+            </button>
           );
         }
         if (r.pedidoCompra) {
           return (
-            <Link href={`/suprimentos/pedidos-compra/${r.pedidoCompra.id}`} className="font-medium text-foreground hover:text-info transition-colors whitespace-nowrap">
+            <button type="button" onClick={() => onAbrir(alvoDaAprovacao(r))} className="font-medium text-foreground hover:text-info transition-colors whitespace-nowrap">
               {numeroDaAprovacao(r)}
-            </Link>
+            </button>
           );
         }
         return <span>—</span>;
@@ -890,6 +909,7 @@ export default function AprovacoesPage() {
       />
 
       <ExclusoesPendentes />
+      {compraAberta && <CompraPopup alvo={compraAberta} onClose={() => { setCompraAberta(null); load(tab); }} />}
 
       {/* Tabs + toggle Cards ⇄ Tabela */}
       <div className="flex items-center gap-3 mb-5">
@@ -991,6 +1011,7 @@ export default function AprovacoesPage() {
               onToggle={() => toggleOne(item.id)}
               onRefresh={() => load(tab)}
               bulkActive={someSelected}
+              onAbrir={abrirCompra}
             />
           ))}
         </div>

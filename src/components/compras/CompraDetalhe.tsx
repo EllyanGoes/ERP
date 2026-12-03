@@ -37,6 +37,7 @@ type Compra = {
   numeroCompra: string;
   empresaId: string;
   outrasEmpresas: string[];
+  precisaTrocarEmpresa?: boolean;
   etapa: EtapaCompra;
   concluido: boolean;
   cancelada: boolean;
@@ -561,6 +562,7 @@ export default function CompraDetalhe({
               )}
             </div>
             {compra.assunto && <p className="text-base text-foreground">{compra.assunto}</p>}
+            {compra.precisaTrocarEmpresa && <TrocarEmpresaAviso empresaId={compra.empresaId} />}
             {compra.outrasEmpresas.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 Também existe {compra.numeroCompra} em:{" "}
@@ -766,6 +768,38 @@ export default function CompraDetalhe({
         empresaId={compra.empresaId}
         onConcluido={load}
       />
+    </div>
+  );
+}
+
+/**
+ * Compra de outra empresa (ex.: aprovação da Atlas aberta com a CT ativa): o
+ * cabeçalho aparece, mas as abas leem com o escopo da empresa ativa. Oferece a
+ * troca — recarrega a mesma página já na empresa da compra.
+ */
+function TrocarEmpresaAviso({ empresaId }: { empresaId: string }) {
+  const [trocando, setTrocando] = useState(false);
+  async function trocar() {
+    setTrocando(true);
+    const res = await fetch("/api/auth/switch-empresa", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ empresaId }),
+    }).catch(() => null);
+    if (res?.ok) window.location.reload();
+    else setTrocando(false);
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+      <span>Esta compra é de outra empresa — para ver os documentos, troque a empresa ativa.</span>
+      <button
+        type="button"
+        onClick={trocar}
+        disabled={trocando}
+        className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 font-medium hover:bg-muted disabled:opacity-50"
+      >
+        {trocando ? "Trocando…" : <>Trocar para <EmpresaTag empresaId={empresaId} compact={false} /></>}
+      </button>
     </div>
   );
 }

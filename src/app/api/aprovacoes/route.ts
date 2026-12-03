@@ -41,6 +41,7 @@ export async function GET(req: NextRequest) {
             id: true,
             numero: true,
             numeroCompra: true,
+            empresaId: true,
             status: true,
             prioridade: true,
             justificativa: true,
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
         },
         pedidoCompra: {
           select: {
-            id: true, numero: true, numeroCompra: true, status: true, valorTotal: true, createdAt: true,
+            id: true, numero: true, numeroCompra: true, empresaId: true, status: true, valorTotal: true, createdAt: true,
             fornecedor: { select: { razaoSocial: true, nomeFantasia: true } },
             _count: { select: { itens: true } },
           },
@@ -69,6 +70,7 @@ export async function GET(req: NextRequest) {
             id: true,
             numero: true,
             numeroCompra: true,
+            empresaId: true,
             nome: true,
             createdAt: true,
             necessidade: { select: { numero: true, numeroCompra: true } },
