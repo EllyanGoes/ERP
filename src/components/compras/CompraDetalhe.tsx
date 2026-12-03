@@ -29,6 +29,7 @@ import AnaliseCotacaoTela from "@/app/(erp)/suprimentos/cotacoes/[id]/analise/pa
 import CancelarCompraDialog from "@/components/compras/CancelarCompraDialog";
 import NfCompra from "@/components/compras/NfCompra";
 import ComprovantesEntrada from "@/components/suprimentos/ComprovantesEntrada";
+import ArquivoViewer, { type ArquivoVisualizavel } from "@/components/shared/ArquivoViewer";
 import { EtapaSecao, tabela } from "@/components/compras/etapa/EtapaUI";
 
 type Doc = { id: string; numero: string; status: string; numeroNF?: string | null; pedidoId?: string | null };
@@ -263,8 +264,10 @@ const ORIGEM_ARQUIVO: Record<string, string> = { NF: "Nota fiscal", COTACAO: "Pr
 function Arquivos({ compra, onMudou }: { compra: Compra; onMudou: () => void }) {
   const comps = compra.comprovantes ?? [];
   const outros = compra.arquivos ?? [];
+  const [vendo, setVendo] = useState<ArquivoVisualizavel | null>(null);
   return (
     <div className="mx-8 my-6 space-y-5">
+      {vendo && <ArquivoViewer arquivo={vendo} onClose={() => setVendo(null)} />}
       {comps.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-card py-10 text-center text-sm text-muted-foreground">
           O comprovante da compra (cupom, nota em papel, orçamento ou recibo) é anexado aqui quando a entrada for criada.
@@ -295,9 +298,9 @@ function Arquivos({ compra, onMudou }: { compra: Compra; onMudou: () => void }) 
                   <td className={tabela.td}>{ORIGEM_ARQUIVO[a.origem] ?? a.origem}</td>
                   <td className={cn(tabela.td, "whitespace-nowrap")}>{a.ref}</td>
                   <td className={tabela.td}>
-                    <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-info hover:underline">
+                    <button type="button" onClick={() => setVendo({ url: a.url, nome: a.nome, tipo: a.tipo })} className="inline-flex items-center gap-1.5 text-left text-info hover:underline">
                       <Paperclip className="w-3.5 h-3.5" />{a.nome}
-                    </a>
+                    </button>
                   </td>
                   <td className={cn(tabela.td, "whitespace-nowrap text-muted-foreground")}>{a.em ? formatDate(a.em) : "—"}</td>
                 </tr>

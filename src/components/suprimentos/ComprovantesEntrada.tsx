@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, FileText, Loader2, Paperclip, Trash2, CheckCircle2, AlertTriangle } from "lucide-react";
 import SelectMenu from "@/components/shared/SelectMenu";
+import ArquivoViewer, { type ArquivoVisualizavel } from "@/components/shared/ArquivoViewer";
 import { cn } from "@/lib/utils";
 
 type Anexo = { id: string; tipoDocumento: string; nome: string; url: string; tamanho: number; tipo: string; criadoPor: string | null; createdAt: string };
@@ -46,6 +47,7 @@ export default function ComprovantesEntrada({ conferenciaId, temXml, editavel = 
   const [tipoDoc, setTipoDoc] = useState("CUPOM");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
+  const [vendo, setVendo] = useState<ArquivoVisualizavel | null>(null);
   const [arrastando, setArrastando] = useState(false);
   // Câmera só faz sentido em aparelho de toque (celular/tablet).
   const [toque, setToque] = useState(false);
@@ -123,17 +125,18 @@ export default function ComprovantesEntrada({ conferenciaId, temXml, editavel = 
         </div>
       )}
       {erro && <p className="text-sm text-danger">{erro}</p>}
+      {vendo && <ArquivoViewer arquivo={vendo} onClose={() => setVendo(null)} />}
 
       {anexos === null ? <p className="text-xs text-muted-foreground">Carregando…</p> : anexos.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {anexos.map((a) => (
             <div key={a.id} className="group relative w-36 rounded-lg border border-border bg-card overflow-hidden">
-              <a href={a.url} target="_blank" rel="noreferrer" title={a.nome} className="block h-24 bg-muted">
+              <button type="button" onClick={() => setVendo({ url: a.url, nome: a.nome, tipo: a.tipo })} title={a.nome} className="block h-24 w-full bg-muted">
                 {a.tipo.startsWith("image/")
                   // eslint-disable-next-line @next/next/no-img-element
                   ? <img src={a.url} alt={a.nome} className="h-full w-full object-cover" />
                   : <span className="flex h-full items-center justify-center"><FileText className="w-8 h-8 text-muted-foreground" /></span>}
-              </a>
+              </button>
               <div className="px-2 py-1 text-[11px] leading-tight">
                 <p className="font-medium truncate">{rotulo(a.tipoDocumento)}</p>
                 <p className="text-muted-foreground truncate">{a.criadoPor ?? ""} · {new Date(a.createdAt).toLocaleDateString("pt-BR")}</p>

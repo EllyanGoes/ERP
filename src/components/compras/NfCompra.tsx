@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import DatePicker from "@/components/shared/DatePicker";
 import IconeAcao from "@/components/shared/IconeAcao";
+import ArquivoViewer from "@/components/shared/ArquivoViewer";
 import CorrigirPorXmlDialog from "@/components/suprimentos/CorrigirPorXmlDialog";
 import { useSession } from "@/lib/session-context";
 import { cn } from "@/lib/utils";
@@ -55,6 +56,7 @@ export default function NfCompra({ pedidoId, aba, onAlterado }: { pedidoId: stri
   const [info, setInfo] = useState<NfInfo | null>(null);
   const [erro, setErro] = useState("");
   const [aberto, setAberto] = useState(false);
+  const [vendoDanfe, setVendoDanfe] = useState(false);
   const [msg, setMsg] = useState("");
   const [xml, setXml] = useState<string | null>(null);
   const [corrigir, setCorrigir] = useState(false);
@@ -105,7 +107,8 @@ export default function NfCompra({ pedidoId, aba, onAlterado }: { pedidoId: stri
             {info.radar && info.radar.vinculadaAqui && !info.radar.temXml && <span className="text-xs text-warning">só o resumo da SEFAZ por enquanto</span>}
             {!info.de && <span className="text-xs text-muted-foreground">a NF será usada ao criar a entrada</span>}
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
-              {nf.anexoUrl && <IconeAcao label={`DANFE${nf.anexoNome ? ` — ${nf.anexoNome}` : ""}`} href={nf.anexoUrl} externo><Paperclip /></IconeAcao>}
+              {nf.anexoUrl && <IconeAcao label={`DANFE${nf.anexoNome ? ` — ${nf.anexoNome}` : ""}`} onClick={() => setVendoDanfe(true)}><Paperclip /></IconeAcao>}
+              {vendoDanfe && nf.anexoUrl && <ArquivoViewer arquivo={{ url: nf.anexoUrl, nome: nf.anexoNome ?? "DANFE" }} onClose={() => setVendoDanfe(false)} />}
               {fiscal && (nf.chave || info.radar) && (
                 <IconeAcao label="Ver no fiscal" href={`/fiscal/entrada?chave=${nf.chave ?? info.radar?.chave}`}><ExternalLink /></IconeAcao>
               )}
