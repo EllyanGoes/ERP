@@ -181,6 +181,12 @@ const MapaCanvas = forwardRef<MapaCanvasHandle, Props>(function MapaCanvas(
     map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 140 }), "bottom-left");
 
+    // O contêiner muda de tamanho depois de montar (painel, abas, tela cheia):
+    // sem isso o canvas fica no tamanho antigo e sobra área cinza.
+    const ro = new ResizeObserver(() => map.resize());
+    ro.observe(contRef.current);
+    map.once("load", () => map.resize());
+
     // Rótulos só com zoom suficiente; posição guardada; data da imagem.
     const aplicarRotulos = () => {
       const mostrar = map.getZoom() >= ZOOM_ROTULOS;
@@ -297,6 +303,7 @@ const MapaCanvas = forwardRef<MapaCanvasHandle, Props>(function MapaCanvas(
       try { drawRef.current?.stop(); } catch { /* mapa já desmontado */ }
       drawRef.current = null;
       marcadoresRef.current.forEach((m) => m.remove());
+      ro.disconnect();
       map.remove();
       mapRef.current = null;
     };
