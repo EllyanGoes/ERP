@@ -412,28 +412,31 @@ async function openWAModal() {
 
     const lines: string[] = [];
 
-    // ── Empresa do pedido ──────────────────────────────────────────────────────
+    // ── Cabeçalho: a compra tem um número só (PC-0430), do SC à entrada ────────
+    const numeroCompra = pedido.numeroCompra ?? sc?.numeroCompra ?? pedido.cotacao?.numeroCompra ?? pedido.numero;
+    const descricao = pedido.cotacao?.nome?.trim() || sc?.justificativa?.trim() || pedido.descricao?.trim() || null;
+    lines.push(`🛒 *Compra ${numeroCompra}*`);
+    if (descricao) lines.push(`_${descricao}_`);
+    // 2º pedido do mesmo processo (PC-0430/2): cita o número do pedido.
+    if (pedido.numero !== numeroCompra) lines.push(`Pedido ${pedido.numero}`);
+    lines.push(``);
+
     const empresaNome = pedido.empresa ? (pedido.empresa.nomeFantasia || pedido.empresa.razaoSocial) : null;
-    if (empresaNome) {
-      lines.push(`*Empresa:* ${empresaNome}`);
-      lines.push(``);
-    }
-
-    // ── Solicitação (only if linked) — sem número: a compra tem um código só ──
-    if (sc) {
-      const setor = sc.centroCusto?.nome ?? sc.localEstoque?.nome ?? null;
-      if (setor)              lines.push(`*Setor:* ${setor}`);
-      if (sc.solicitante)     lines.push(`*Solicitante:* ${sc.solicitante}`);
-      lines.push(`*Motivo:* ${sc.motivo ?? "—"}`);
-      lines.push(`*Descrição:* ${sc.justificativa ?? "—"}`);
-      lines.push(``);
-    }
-
-    // ── PC block ──────────────────────────────────────────────────────────────
-    lines.push(`*Pedido de compra:* ${pedido.numero}`);
+    if (empresaNome) lines.push(`*Empresa:* ${empresaNome}`);
     lines.push(`*Fornecedor:* ${pedido.fornecedor.nomeFantasia || pedido.fornecedor.razaoSocial}`);
-    if (cf?.condicoesPagamento) lines.push(`*Cond. Pagamento:* ${cf.condicoesPagamento}`);
-    if (pedido.dataEntregaPrevista) lines.push(`*Entrega Prevista:* ${formatDate(pedido.dataEntregaPrevista)}`);
+
+    // ── Solicitação (quem pediu e por quê) ─────────────────────────────────────
+    if (sc) {
+      const setor = sc.setor?.nome ?? sc.centroCusto?.nome ?? sc.localEstoque?.nome ?? null;
+      if (sc.solicitante) lines.push(`*Solicitante:* ${sc.solicitante}${setor ? ` (${setor})` : ""}`);
+      else if (setor)     lines.push(`*Setor:* ${setor}`);
+      if (sc.motivo)      lines.push(`*Motivo:* ${sc.motivo}`);
+    }
+
+    // ── Condições do pedido ────────────────────────────────────────────────────
+    if (cf?.condicoesPagamento) lines.push(`*Pagamento:* ${cf.condicoesPagamento}`);
+    if (cf?.tipoFrete)          lines.push(`*Frete:* ${TIPO_FRETE_LABEL[cf.tipoFrete] ?? cf.tipoFrete}`);
+    if (pedido.dataEntregaPrevista) lines.push(`*Entrega prevista:* ${formatDate(pedido.dataEntregaPrevista)}`);
     lines.push(``);
 
     // ── Items ──────────────────────────────────────────────────────────────────
@@ -463,6 +466,12 @@ async function openWAModal() {
     lines.push(`*Total líquido:* ${formatBRL(msgTotal)}`);
 
     if (pedido.observacoes) lines.push(``, `_Obs: ${pedido.observacoes}_`);
+
+    // ── Link da compra (página única com as etapas e a Timeline) ───────────────
+    if (typeof window !== "undefined") {
+      const url = `${window.location.origin}/compras/compra/${encodeURIComponent(numeroCompra)}?empresa=${encodeURIComponent(pedido.empresaId)}`;
+      lines.push(``, `🔗 ${url}`);
+    }
 
     return lines.join("\n");
   }
@@ -1095,7 +1104,7 @@ async function openWAModal() {
                 </div>
                 <div>
                   <h2 className="font-semibold text-foreground">Encaminhar via WhatsApp</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5 font-mono">{pedido.numero}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5 font-mono">{pedido.numeroCompra ?? pedido.numero}</p>
                 </div>
               </div>
               <button onClick={() => setShowWAModal(false)} className="text-muted-foreground hover:text-muted-foreground">
