@@ -73,7 +73,9 @@ export async function GET(req: NextRequest) {
     return porDia.get(k) ?? porDia.set(k, { dia, area, pecas: 0, paletes: 0, perda: 0, veiculos: 0 }).get(k)!;
   };
   // Resumo por OP (pop-up do dia no gráfico): uma linha por etapa concluída.
-  const opsDia: { dia: string; area: string; id: string; numero: string; hora: string | null; apontadoPor: string | null; pecas: number; paletes: number; perda: number; veiculos: number; produtos: string }[] = [];
+  const opsDia: { dia: string; area: string; id: string; numero: string; fluxo: string | null; hora: string | null; apontadoPor: string | null; pecas: number; paletes: number; perda: number; veiculos: number; vagoes: number; vagonetas: number; produtos: string }[] = [];
+  // Base para download: uma linha por OP × área × produto.
+  const linhas: { dia: string; numero: string; fluxo: string | null; area: string; sequencia: number; codigo: string; descricao: string; unidade: string | null; quantidade: number; paletes: number; perda: number; hora: string | null; apontadoPor: string | null }[] = [];
 
   for (const et of etapas) {
     const chave = et.centroTrabalho ?? et.nome;
@@ -90,6 +92,8 @@ export async function GET(req: NextRequest) {
     if (diaEtapa) diaDe(diaEtapa, chave).veiculos += (et.vagoes ?? 0) + (et.vagonetas ?? 0);
 
     let opPecas = 0, opPaletes = 0, opPerda = 0;
+    const horaEtapa = et.fimReal ? new Date(et.fimReal.getTime() - 3 * 3600 * 1000).toISOString().slice(11, 16) : null;
+    const fluxoNome = et.ordemProducao.fluxoVersao?.fluxo?.nome ?? null;
     const opProdutos: string[] = [];
 
     for (const pi of et.ordemProducao.produtoItens) {
@@ -122,13 +126,20 @@ export async function GET(req: NextRequest) {
       opPecas += pecas;
       opPaletes += paletes;
       opPerda += perda;
+      if (diaEtapa) {
+        linhas.push({
+          dia: diaEtapa, numero: et.ordemProducao.numero, fluxo: fluxoNome, area: chave, sequencia: et.sequencia,
+          codigo: pi.item.codigo, descricao: pi.item.descricao, unidade: pi.item.unidade?.sigla ?? null,
+          quantidade: pecas, paletes, perda, hora: horaEtapa, apontadoPor: et.apontadoPor ?? null,
+        });
+      }
       opProdutos.push(`${Math.round(pecas).toLocaleString("pt-BR")}× ${pi.item.descricao}`);
     }
 
     if (diaEtapa) {
       opsDia.push({
-        dia: diaEtapa, area: chave, id: et.ordemProducao.id, numero: et.ordemProducao.numero,
-        hora: et.fimReal ? new Date(et.fimReal.getTime() - 3 * 3600 * 1000).toISOString().slice(11, 16) : null,
+        dia: diaEtapa, area: chave, id: et.ordemProducao.id, numero: et.ordemProducao.numero, fluxo: fluxoNome,
+        hora: horaEtapa, vagoes: et.vagoes ?? 0, vagonetas: et.vagonetas ?? 0,
         apontadoPor: et.apontadoPor ?? null,
         pecas: Math.round(opPecas * 1000) / 1000, paletes: Math.round(opPaletes * 10) / 10, perda: Math.round(opPerda * 1000) / 1000,
         veiculos: (et.vagoes ?? 0) + (et.vagonetas ?? 0),
@@ -161,5 +172,5 @@ export async function GET(req: NextRequest) {
   });
   const ultimaProducao = ultima ? diaBelem(ultima.ordemProducao.dataPrevistaInicio ?? ultima.fimReal) : null;
 
-  return NextResponse.json({ data, porDia: dias, ops: opsDia, ultimaProducao });
+  return NextResponse.json({ data, porDia: dias, ops: opsDia, linhas, ultimaProducao });
 }

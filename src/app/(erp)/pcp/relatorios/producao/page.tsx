@@ -12,7 +12,7 @@ import PrintButton from "@/components/shared/PrintButton";
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
-import { Loader2, Factory, RefreshCw } from "lucide-react";
+import { Loader2, Factory, RefreshCw, Download } from "lucide-react";
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
 
 // Cores dos gráficos (pares validados p/ daltonismo e contraste nos 2 temas):
@@ -24,7 +24,8 @@ const COR_VEICULOS = "#7c3aed";
 type ProdutoLinha = { itemId: string; codigo: string; descricao: string; unidade?: string | null; pecas: number; paletes: number; perda: number; ops: number };
 type AreaLinha = { area: string; sequencia: number; ops: number; pecas: number; paletes: number; perda: number; vagoes: number | null; vagonetas: number | null; produtos: ProdutoLinha[] };
 type DiaLinha = { dia: string; area: string; pecas: number; paletes: number; perda: number; veiculos: number };
-type OpDia = { dia: string; area: string; id: string; numero: string; hora: string | null; apontadoPor: string | null; pecas: number; paletes: number; perda: number; veiculos: number; produtos: string };
+type OpDia = { dia: string; area: string; id: string; numero: string; fluxo?: string | null; vagoes?: number; vagonetas?: number; hora: string | null; apontadoPor: string | null; pecas: number; paletes: number; perda: number; veiculos: number; produtos: string };
+type LinhaBase = { dia: string; numero: string; fluxo: string | null; area: string; sequencia: number; codigo: string; descricao: string; unidade: string | null; quantidade: number; paletes: number; perda: number; hora: string | null; apontadoPor: string | null };
 type FluxoOpt = { id: string; nome: string };
 
 const n = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
@@ -47,6 +48,7 @@ export default function RelatorioProducaoPage() {
   const [areas, setAreas] = useState<AreaLinha[] | null>(null);
   const [porDia, setPorDia] = useState<DiaLinha[]>([]);
   const [opsDia, setOpsDia] = useState<OpDia[]>([]);
+  const [linhasBase, setLinhasBase] = useState<LinhaBase[]>([]);
   // Último dia com produção registrada (qualquer período) — explica o gráfico vazio.
   const [ultimaProducao, setUltimaProducao] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -102,6 +104,7 @@ export default function RelatorioProducaoPage() {
       setAreas(j.data ?? []);
       setPorDia(j.porDia ?? []);
       setOpsDia(j.ops ?? []);
+      setLinhasBase(j.linhas ?? []);
       setUltimaProducao(j.ultimaProducao ?? null);
     } finally { setCarregando(false); }
   }, [fluxoId, from, to]);
@@ -162,6 +165,47 @@ export default function RelatorioProducaoPage() {
   const fmtEixo = (v: number) => v.toLocaleString("pt-BR", { notation: v >= 10000 ? "compact" : "standard" });
   const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
+  // Download da BASE do período (todas as áreas, não só a aba): planilha com
+  // 3 abas — linhas OP×área×produto, etapas por OP (vagões) e resumo por produto.
+  // xlsx carregado só no clique (não pesa no bundle da tela).
+  const [baixando, setBaixando] = useState(false);
+  async function baixarBase() {
+    setBaixando(true);
+    try {
+      const XLSX = await import("xlsx");
+      const data = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+      const pct = (q: number, p: number) => (q > 0 ? Math.round((p / q) * 10000) / 100 : null);
+      const ordenar = <T extends { dia: string; numero: string }>(xs: T[]) => [...xs].sort((a, b) => a.dia.localeCompare(b.dia) || a.numero.localeCompare(b.numero));
+      const base = ordenar(linhasBase).map((l) => ({
+        "Data": data(l.dia), "OP": l.numero, "Fluxo": l.fluxo ?? "", "Área": l.area, "Etapa (seq.)": l.sequencia,
+        "Código": l.codigo, "Produto": l.descricao, "Un.": l.unidade ?? "",
+        "Quantidade": l.quantidade, "Paletes": l.paletes, "Perda": l.perda, "% perda": pct(l.quantidade, l.perda),
+        "Hora conclusão": l.hora ?? "", "Apontado por": l.apontadoPor ?? "",
+      }));
+      const etapas = ordenar(opsDia).map((o) => ({
+        "Data": data(o.dia), "OP": o.numero, "Fluxo": o.fluxo ?? "", "Área": o.area,
+        "Quantidade": o.pecas, "Paletes": o.paletes, "Perda": o.perda, "% perda": pct(o.pecas, o.perda),
+        "Vagões": o.vagoes ?? 0, "Vagonetas": o.vagonetas ?? 0,
+        "Hora conclusão": o.hora ?? "", "Apontado por": o.apontadoPor ?? "", "Produtos": o.produtos,
+      }));
+      const resumo = (areas ?? []).flatMap((a) => a.produtos.map((p) => ({
+        "Área": a.area, "Código": p.codigo, "Produto": p.descricao, "Un.": p.unidade ?? "",
+        "OPs": p.ops, "Quantidade": p.pecas, "Paletes": p.paletes, "Perda": p.perda, "% perda": pct(p.pecas, p.perda),
+      })));
+      const wb = XLSX.utils.book_new();
+      const aba = (linhas: Record<string, unknown>[], nome: string) => {
+        const ws = XLSX.utils.json_to_sheet(linhas.length ? linhas : [{ "Sem dados no período": "" }]);
+        const chaves = Object.keys(linhas[0] ?? {});
+        ws["!cols"] = chaves.map((k) => ({ wch: Math.min(60, Math.max(k.length, ...linhas.map((l) => String(l[k] ?? "").length)) + 2) }));
+        XLSX.utils.book_append_sheet(wb, ws, nome);
+      };
+      aba(base, "Base");
+      aba(etapas, "Etapas por OP");
+      aba(resumo, "Resumo por produto");
+      XLSX.writeFile(wb, `producao_${from}_a_${to}.xlsx`);
+    } finally { setBaixando(false); }
+  }
+
   // Barra de filtros padrão (shared/FilterBar): o período fica na toolbar
   // (insumo principal — vazio = mês atual); o fluxo de produção vira chip.
   const filterBar = useFilterBar("pcp:rel-producao:filtros", ["fluxo"]);
@@ -214,7 +258,14 @@ export default function RelatorioProducaoPage() {
                 <p className="text-sm font-bold tabular-nums text-amber-600 leading-tight">{n(totalPerda)} <span className="text-[10px] font-normal text-muted-foreground">{unidadeArea} · {pctPerda(totalPecas, totalPerda)}</span></p>
               </div>
             </div>
-            <div className="ml-auto"><PrintButton /></div>
+            <div className="ml-auto flex items-center gap-2">
+              <button onClick={baixarBase} disabled={baixando || carregando || !linhasBase.length}
+                title="Baixa em Excel a base do período (todas as áreas): linhas por OP e produto, etapas e resumo"
+                className="h-9 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 text-sm text-muted-foreground hover:bg-muted disabled:opacity-50">
+                {baixando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Baixar base
+              </button>
+              <PrintButton />
+            </div>
           </div>
           {/* Linha de CHIPS de filtro (padrão do sistema — shared/FilterBar). */}
           <FilterBarChips bar={filterBar} chips={chipsFiltro} />
