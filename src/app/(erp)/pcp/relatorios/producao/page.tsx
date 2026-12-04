@@ -13,7 +13,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { Loader2, Factory, RefreshCw } from "lucide-react";
-import { ResponsiveContainer, ComposedChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
+import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
 
 // Cores dos gráficos (pares validados p/ daltonismo e contraste nos 2 temas):
 // produzido = ciano do PCP; perda = âmbar (tabelas/empilhado); quebra = vermelho (linha).
@@ -40,12 +40,15 @@ export default function RelatorioProducaoPage() {
   const [fluxos, setFluxos] = useState<FluxoOpt[]>([]);
   const [fluxoId, setFluxoId] = usePersistedState("rel-producao-fluxo", "");
   // Filtro de PERÍODO (1º clique = início, 2º = fim); vazio = mês atual até hoje.
-  const [periodo, setPeriodo] = useState<DateRange>({ from: "", to: "" });
+  // Persistido por usuário — trocar de página e voltar mantém o período escolhido.
+  const [periodo, setPeriodo] = usePersistedState<DateRange>("rel-producao-periodo", { from: "", to: "" });
   const from = periodo.from || inicioMes();
   const to = periodo.to || periodo.from || hoje();
   const [areas, setAreas] = useState<AreaLinha[] | null>(null);
   const [porDia, setPorDia] = useState<DiaLinha[]>([]);
   const [opsDia, setOpsDia] = useState<OpDia[]>([]);
+  // Último dia com produção registrada (qualquer período) — explica o gráfico vazio.
+  const [ultimaProducao, setUltimaProducao] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
   // Área selecionada — as ABAS (mesmo padrão do Fluxo de Produção) escolhem a área.
   const [areaSel, setAreaSel] = usePersistedState("rel-producao-area", "");
@@ -54,7 +57,7 @@ export default function RelatorioProducaoPage() {
   // Dia clicado no gráfico → pop-up com o resumo das OPs.
   const [diaPopup, setDiaPopup] = useState<string | null>(null);
   // Séries ocultas no gráfico diário — clique na legenda esconde/mostra a série.
-  const [seriesOcultas, setSeriesOcultas] = useState<Record<string, boolean>>({});
+  const [seriesOcultas, setSeriesOcultas] = usePersistedState<Record<string, boolean>>("rel-producao-series", {});
   const toggleSerie = (dataKey?: unknown) => {
     if (typeof dataKey !== "string" || !dataKey) return;
     setSeriesOcultas((s) => ({ ...s, [dataKey]: !s[dataKey] }));
@@ -67,16 +70,19 @@ export default function RelatorioProducaoPage() {
   // Áreas (chips) vêm das ETAPAS DO FLUXO — ficam visíveis mesmo sem produção
   // no período (antes vinham dos dados e sumiam quando o relatório voltava vazio).
   const [areasFluxo, setAreasFluxo] = useState<string[]>([]);
+  // Sem fluxo escolhido, as abas vêm do 1º fluxo (senão sumiam sem dados no período).
+  const fluxoAbas = fluxoId || fluxos[0]?.id || "";
   useEffect(() => {
-    if (!fluxoId) { setAreasFluxo([]); return; }
-    fetch(`/api/pcp/ordens/area/abas?fluxoId=${fluxoId}`)
+    if (!fluxoAbas) { setAreasFluxo([]); return; }
+    fetch(`/api/pcp/ordens/area/abas?fluxoId=${fluxoAbas}`)
       .then((r) => r.json())
       .then((j) => setAreasFluxo(((j.areas ?? []) as { nome: string; centroTrabalho: string | null }[]).map((a) => a.centroTrabalho ?? a.nome)))
       .catch(() => setAreasFluxo([]));
-  }, [fluxoId]);
+  }, [fluxoAbas]);
 
   // Chips: etapas do fluxo (estáveis) ou, sem fluxo selecionado, as áreas com dados.
-  const chipsAreas = areasFluxo.length ? areasFluxo : (areas ?? []).map((a) => a.area);
+  // Etapas do fluxo + áreas com dados que não estejam nele (outros fluxos).
+  const chipsAreas = [...areasFluxo, ...(areas ?? []).map((a) => a.area).filter((a) => !areasFluxo.includes(a))];
   // Sem chip "Todas as áreas": garante uma área válida selecionada.
   useEffect(() => {
     if (!chipsAreas.length) return;
@@ -96,6 +102,7 @@ export default function RelatorioProducaoPage() {
       setAreas(j.data ?? []);
       setPorDia(j.porDia ?? []);
       setOpsDia(j.ops ?? []);
+      setUltimaProducao(j.ultimaProducao ?? null);
     } finally { setCarregando(false); }
   }, [fluxoId, from, to]);
   useEffect(() => { carregar(); }, [carregar]);
@@ -147,6 +154,13 @@ export default function RelatorioProducaoPage() {
     }
     return out;
   }, [porDia, areaSel, from, to, granularidade]);
+  const temProducao = serieDias.some((d) => d.producao > 0 || d.quebra > 0);
+  // Áreas sem vagão/vagoneta (Preparação, Mistura…) não ganham o eixo da direita.
+  const temVeiculos = serieDias.some((d) => d.veiculos > 0);
+  // Poucas colunas (mês/ano) ficam largas; muitas (dia) ficam finas.
+  const larguraBarra = serieDias.length <= 6 ? 72 : serieDias.length <= 31 ? 32 : 16;
+  const fmtEixo = (v: number) => v.toLocaleString("pt-BR", { notation: v >= 10000 ? "compact" : "standard" });
+  const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
   // Barra de filtros padrão (shared/FilterBar): o período fica na toolbar
   // (insumo principal — vazio = mês atual); o fluxo de produção vira chip.
@@ -239,16 +253,28 @@ export default function RelatorioProducaoPage() {
         {/* ── Gráfico da área selecionada ─────────────────────────────────────── */}
         {(
           <div className="rounded-xl border border-border bg-card px-4 pt-4 pb-2">
-            {serieDias.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-10 text-center">Sem dados no período.</p>
+            {!temProducao ? (
+              <div className="py-16 text-center space-y-1">
+                <p className="text-sm text-foreground">Nenhuma produção apontada{areaSel ? ` em ${areaSel}` : ""} neste período.</p>
+                {ultimaProducao && (
+                  <p className="text-xs text-muted-foreground">
+                    Último apontamento registrado: <b>{dataBR(ultimaProducao)}</b>
+                    {ultimaProducao < from ? (
+                      <> — <button type="button" className="text-cyan-600 hover:underline" onClick={() => setPeriodo({ from: `${ultimaProducao.slice(0, 8)}01`, to: ultimaProducao })}>ver esse mês</button></>
+                    ) : null}
+                  </p>
+                )}
+              </div>
             ) : (
               <ResponsiveContainer width="100%" height={340}>
-                <ComposedChart data={serieDias} margin={{ top: 8, right: 8, bottom: 4, left: 0 }} style={{ cursor: "pointer" }}
+                <ComposedChart data={serieDias} margin={{ top: 8, right: 8, bottom: 4, left: 0 }} barCategoryGap="18%" style={{ cursor: "pointer" }}
                   onClick={(e) => { const dia = (e as { activePayload?: { payload?: { dia?: string } }[] })?.activePayload?.[0]?.payload?.dia; if (dia) setDiaPopup(dia); }}>
                   <CartesianGrid vertical={false} stroke="#94a3b8" strokeOpacity={0.18} />
                   <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={18} />
-                  <YAxis yAxisId="pecas" tick={{ fontSize: 11, fill: "#94a3b8" }} tickFormatter={(v: number) => v.toLocaleString("pt-BR", { notation: v >= 10000 ? "compact" : "standard" })} axisLine={false} tickLine={false} label={{ value: "pç", position: "insideTopLeft", offset: 0, fontSize: 10, fill: "#94a3b8" }} />
-                  <YAxis yAxisId="veiculos" orientation="right" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} label={{ value: "vagões", position: "insideTopRight", offset: 0, fontSize: 10, fill: "#94a3b8" }} />
+                  <YAxis yAxisId="pecas" width={56} tick={{ fontSize: 11, fill: "#94a3b8" }} tickFormatter={fmtEixo} axisLine={false} tickLine={false} />
+                  {temVeiculos && (
+                    <YAxis yAxisId="veiculos" orientation="right" width={44} allowDecimals={false} tick={{ fontSize: 11, fill: COR_VEICULOS }} axisLine={false} tickLine={false} />
+                  )}
                   <Tooltip
                     cursor={{ fill: "#94a3b8", fillOpacity: 0.08 }}
                     content={({ active, payload, label }) => {
@@ -256,10 +282,11 @@ export default function RelatorioProducaoPage() {
                       const p = (payload[0]?.payload ?? {}) as { producao?: number; paletes?: number; quebra?: number; veiculos?: number };
                       return (
                         <div className="rounded-lg border border-border bg-card px-3 py-2 shadow-md space-y-0.5" style={{ fontSize: 12 }}>
-                          <p className="font-medium text-foreground">{granularidade === "dia" ? "Dia" : granularidade === "mes" ? "Mês" : "Ano"} {label} — clique na coluna p/ ver as OPs</p>
-                          <p style={{ color: COR_PRODUZIDO }}>Produção: {n(p.producao ?? 0)} pç · <b>{n1(p.paletes ?? 0)} paletes</b></p>
-                          <p style={{ color: COR_QUEBRA }}>Quebra: {n(p.quebra ?? 0)} pç{(p.producao ?? 0) > 0 && (p.quebra ?? 0) > 0 ? ` (${pctPerda(p.producao ?? 0, p.quebra ?? 0)})` : ""}</p>
-                          <p style={{ color: COR_VEICULOS }}>Vagões descarregados: {p.veiculos ?? 0}</p>
+                          <p className="font-medium text-foreground">{granularidade === "dia" ? "Dia" : granularidade === "mes" ? "Mês" : "Ano"} {label}</p>
+                          <p style={{ color: COR_PRODUZIDO }}>Produção: {n(p.producao ?? 0)} {unidadeArea}{p.paletes ? <> · <b>{n1(p.paletes)} paletes</b></> : null}</p>
+                          <p style={{ color: COR_QUEBRA }}>Quebra: {n(p.quebra ?? 0)} {unidadeArea}{(p.producao ?? 0) > 0 && (p.quebra ?? 0) > 0 ? ` (${pctPerda(p.producao ?? 0, p.quebra ?? 0)})` : ""}</p>
+                          {temVeiculos && <p style={{ color: COR_VEICULOS }}>Vagões descarregados: {p.veiculos ?? 0}</p>}
+                          <p className="text-[11px] text-muted-foreground pt-0.5">Clique na coluna para ver as OPs</p>
                         </div>
                       );
                     }}
@@ -273,9 +300,13 @@ export default function RelatorioProducaoPage() {
                       return <span style={{ color: oculta ? "#cbd5e1" : "#64748b", fontSize: 12, cursor: "pointer", textDecoration: oculta ? "line-through" : "none" }}>{v}</span>;
                     }}
                   />
-                  <Bar yAxisId="pecas" name="Produção" dataKey="producao" stackId="p" fill={COR_PRODUZIDO} maxBarSize={30} hide={!!seriesOcultas.producao} />
-                  <Bar yAxisId="pecas" name="Quebra" dataKey="quebra" stackId="p" fill={COR_QUEBRA} radius={[4, 4, 0, 0]} maxBarSize={30} hide={!!seriesOcultas.quebra} />
-                  <Bar yAxisId="veiculos" name="Vagões descarregados" dataKey="veiculos" fill={COR_VEICULOS} radius={[4, 4, 0, 0]} maxBarSize={18} hide={!!seriesOcultas.veiculos} />
+                  <Bar yAxisId="pecas" name={`Produção (${unidadeArea})`} dataKey="producao" stackId="p" fill={COR_PRODUZIDO} maxBarSize={larguraBarra} hide={!!seriesOcultas.producao} />
+                  <Bar yAxisId="pecas" name={`Quebra (${unidadeArea})`} dataKey="quebra" stackId="p" fill={COR_QUEBRA} radius={[4, 4, 0, 0]} maxBarSize={larguraBarra} hide={!!seriesOcultas.quebra} />
+                  {/* Vagões em LINHA no eixo da direita — como barra parecia outra produção do mesmo tamanho. */}
+                  {temVeiculos && (
+                    <Line yAxisId="veiculos" name="Vagões descarregados (eixo à direita)" dataKey="veiculos" type="monotone" stroke={COR_VEICULOS} strokeWidth={2}
+                      dot={{ r: serieDias.length > 31 ? 0 : 3, fill: COR_VEICULOS }} activeDot={{ r: 4 }} hide={!!seriesOcultas.veiculos} />
+                  )}
                 </ComposedChart>
               </ResponsiveContainer>
             )}

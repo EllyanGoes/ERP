@@ -153,5 +153,13 @@ export async function GET(req: NextRequest) {
     .sort((x, y) => x.dia.localeCompare(y.dia))
     .map((d) => ({ ...d, pecas: round(d.pecas), paletes: Math.round(d.paletes * 10) / 10, perda: round(d.perda) }));
 
-  return NextResponse.json({ data, porDia: dias, ops: opsDia });
+  // Último apontamento (fora do período) — a tela explica o gráfico vazio com ele.
+  const ultima = await prisma.itemOrdemProducao.findFirst({
+    where: { status: "CONCLUIDA", ...(fluxoId ? { ordemProducao: { fluxoVersao: { fluxo: { id: fluxoId } } } } : {}) },
+    orderBy: { fimReal: "desc" },
+    select: { fimReal: true, ordemProducao: { select: { dataPrevistaInicio: true } } },
+  });
+  const ultimaProducao = ultima ? diaBelem(ultima.ordemProducao.dataPrevistaInicio ?? ultima.fimReal) : null;
+
+  return NextResponse.json({ data, porDia: dias, ops: opsDia, ultimaProducao });
 }
