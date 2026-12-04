@@ -1,10 +1,12 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
-import { prisma } from "@/lib/prisma";
+import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { generateSimpleDocNumber } from "@/lib/utils";
 import { proximaSequenciaDaEmpresa } from "@/lib/empresa";
-import { ErroCompras, dadosDaSolicitacao, empresaDoDocumento, erroDaSolicitacao } from "@/lib/compras-fluxo";
+import {
+  ErroCompras, chaveEnvioValida, dadosDaSolicitacao, ehConflitoDeChave, empresaDoDocumento, envioJaRegistrado, erroDaSolicitacao,
+} from "@/lib/compras-fluxo";
 import { novoNumeroCompra } from "@/lib/numero-compra";
 
 export async function GET(req: NextRequest) {
@@ -64,11 +66,17 @@ export async function POST(req: NextRequest) {
   const auth = await requireModulo("compras");
   if (!auth.ok) return auth.response;
 
+  let chave: string | null = null;
   try {
   const body = await req.json();
 
   const erroSolicitacao = erroDaSolicitacao(body);
   if (erroSolicitacao) return NextResponse.json({ error: erroSolicitacao }, { status: 400 });
+
+  // Envio repetido (duplo clique, reenvio da rede): devolve a SC já criada.
+  chave = chaveEnvioValida(body.chaveEnvio);
+  const repetido = await envioJaRegistrado(prismaSemEscopo, chave);
+  if (repetido) return NextResponse.json({ data: { id: repetido.id, numero: repetido.numero }, repetido: true });
 
   const empresaAlvo = await empresaDoDocumento(body.empresaId);
   const numero = generateSimpleDocNumber("SC", await proximaSequenciaDaEmpresa(empresaAlvo, "SC"));
@@ -91,6 +99,11 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ data: necessidade }, { status: 201 });
   } catch (err: unknown) {
     if (err instanceof ErroCompras) return NextResponse.json({ error: err.message }, { status: err.status });
+    if (ehConflitoDeChave(err)) {
+      // Envio paralelo com a mesma chave ganhou a corrida: devolve o dele.
+      const ganhou = await envioJaRegistrado(prismaSemEscopo, chave);
+      if (ganhou) return NextResponse.json({ data: { id: ganhou.id, numero: ganhou.numero }, repetido: true });
+    }
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[POST /necessidades]", msg);
     return NextResponse.json({ error: msg }, { status: 500 });

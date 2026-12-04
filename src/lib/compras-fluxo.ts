@@ -43,7 +43,32 @@ export type CorpoSolicitacao = {
   projeto?: string | null;
   classificacaoAuxiliar?: string | null;
   itens?: { itemId: string; quantidade: number | string; observacao?: string | null; unidade?: string | null }[];
+  /** Gerada pelo formulário a cada envio novo (ver `chaveEnvioValida`). */
+  chaveEnvio?: string | null;
 };
+
+/** Aceita só chaves curtas e "comportadas" (UUID do navegador). */
+export function chaveEnvioValida(chave: unknown): string | null {
+  return typeof chave === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(chave) ? chave : null;
+}
+
+/**
+ * Envio repetido (duplo clique, reenvio da rede): a SC criada pela mesma chave,
+ * com a cotação dela, se houver. Sem escopo de empresa — a chave é global e a
+ * compra pode ter nascido para outra empresa do grupo.
+ */
+export async function envioJaRegistrado(db: Pick<typeof prisma, "necessidadeCompra">, chave: string | null) {
+  if (!chave) return null;
+  return db.necessidadeCompra.findUnique({
+    where: { chaveEnvio: chave },
+    select: { id: true, numero: true, cotacoes: { select: { id: true, numero: true }, take: 1 } },
+  });
+}
+
+/** Erro de unique na chave de envio: o envio paralelo chegou primeiro. */
+export const ehConflitoDeChave = (e: unknown) =>
+  typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002"
+  && JSON.stringify((e as { meta?: unknown }).meta ?? "").includes("chaveEnvio");
 
 export function erroDaSolicitacao(body: CorpoSolicitacao): string | null {
   if (!body.filialId) return "Filial é obrigatória";
@@ -81,6 +106,7 @@ export function dadosDaSolicitacao(body: CorpoSolicitacao) {
     categoria:             body.categoria?.trim()             || null,
     projeto:               body.projeto?.trim()               || null,
     classificacaoAuxiliar: body.classificacaoAuxiliar?.trim() || null,
+    chaveEnvio:            chaveEnvioValida(body.chaveEnvio),
     itens: {
       create: (body.itens ?? []).map((item) => ({
         itemId:     item.itemId,
@@ -90,6 +116,22 @@ export function dadosDaSolicitacao(body: CorpoSolicitacao) {
       })),
     },
   };
+}
+
+/**
+ * Só a solicitação (itens, sem propostas): a SC nasce APROVADA — pronta para o
+ * comprador cotar — com o número único da compra. A cotação nasce quando o
+ * comprador inicia a cotação (POST /api/suprimentos/cotacoes), e aí a SC vai
+ * para EM_COTACAO. Deve rodar dentro de uma transação.
+ */
+export async function criarSolicitacao(
+  tx: Prisma.TransactionClient,
+  { empresaId, numeroSC, body }: { empresaId: string; numeroSC: string; body: CorpoSolicitacao },
+) {
+  const numeroCompra = await novoNumeroCompra(tx, empresaId);
+  return tx.necessidadeCompra.create({
+    data: { ...dadosDaSolicitacao(body), numero: numeroSC, numeroCompra, empresaId, status: "APROVADA" },
+  });
 }
 
 /** Cria SC + cotação com as propostas. Deve rodar dentro de uma transação. */

@@ -49,7 +49,8 @@ assert.deepEqual(fase({ entradasAvulsas: [s("PENDENTE")] }), { etapa: "entrada",
 
 // Colunas por etapa; concluídos à parte.
 assert.equal(colunaDoDocumento("solicitacao", "APROVADA"), "montagem");
-assert.equal(colunaDoDocumento("cotacao", "EM_ANALISE"), "montagem");
+assert.equal(colunaDoDocumento("cotacao", "EM_ANALISE"), "cotacao");
+assert.equal(colunaDoDocumento("cotacao", "PENDENTE"), "cotacao");
 assert.equal(colunaDoDocumento("cotacao", "AGUARDANDO_APROVACAO"), "aprovacao");
 assert.equal(colunaDoDocumento("pedido", "AGUARDANDO_APROVACAO"), "aprovacao");
 assert.equal(colunaDoDocumento("pedido", "RASCUNHO"), "entrega");
@@ -68,8 +69,12 @@ assert.deepEqual(entradaNaColuna("cotacao", d(1), [log(null, "PENDENTE", 1), log
 
 // Arrastar: só para a próxima coluna, e sempre levando ao lugar certo.
 const cartao = (etapa: EtapaCompra, status: string, concluido = false) => ({ etapa, status, concluido, coluna: colunaDoCartao(etapa, status, concluido), atual: { id: "X" } });
-assert.deepEqual(destinoDoArraste(cartao("solicitacao", "APROVADA"), "aprovacao"), { href: "/suprimentos/cotacoes/nova?necessidadeId=X" });
-assert.ok("erro" in destinoDoArraste(cartao("solicitacao", "RASCUNHO"), "aprovacao")!);
+assert.deepEqual(destinoDoArraste(cartao("solicitacao", "APROVADA"), "cotacao"), { href: "/suprimentos/cotacoes/nova?necessidadeId=X" });
+assert.ok("erro" in destinoDoArraste(cartao("solicitacao", "RASCUNHO"), "cotacao")!);
+// Solicitação não pula a cotação direto para a aprovação.
+assert.ok("erro" in destinoDoArraste(cartao("solicitacao", "APROVADA"), "aprovacao")!);
+const cotando = destinoDoArraste(cartao("cotacao", "EM_ANALISE"), "aprovacao")!;
+assert.ok("href" in cotando && cotando.href === "/suprimentos/cotacoes/X" && !!cotando.aviso);
 assert.deepEqual(destinoDoArraste(cartao("pedido", "CONFIRMADO"), "conferencia"), { href: "/suprimentos/conferencias/novo?pedidoId=X" });
 const aprovar = destinoDoArraste(cartao("cotacao", "AGUARDANDO_APROVACAO"), "entrega")!;
 assert.ok("href" in aprovar && aprovar.href === "/suprimentos/cotacoes/X" && !!aprovar.aviso);

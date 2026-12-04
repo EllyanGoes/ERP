@@ -58,7 +58,8 @@ type Resposta = { cartoes: Cartao[]; concluidosDias: number; geradoEm: string };
 // ── Colunas: uma por etapa; a contagem é quantos processos estão nela ─────────
 // Visual do kanban de Projetos: lista de 272px, nome em pílula na cor da etapa.
 const COLUNAS: { coluna: ColunaCompra; label: string; dono: string; vazio: string; cor: string }[] = [
-  { coluna: "montagem",    label: "Solicitação de Compras", dono: "Comprador",               vazio: "Nenhuma solicitação em aberto",       cor: "#9ca3af" },
+  { coluna: "montagem",    label: "Solicitação de Compras", dono: "Comprador",               vazio: "Nenhuma solicitação a cotar",         cor: "#9ca3af" },
+  { coluna: "cotacao",     label: "Em cotação",             dono: "Comprador",               vazio: "Nenhuma cotação em andamento",        cor: "#eab308" },
   { coluna: "aprovacao",   label: "Aguardando Aprovação",   dono: "Aprovador",               vazio: "Nada aguardando aprovação",           cor: "#f97316" },
   { coluna: "entrega",     label: "Pedido de Compras",      dono: "Fornecedor / financeiro", vazio: "Nenhum pedido em aberto",             cor: "#3b82f6" },
   { coluna: "conferencia", label: "Documento de Entrada",   dono: "Almoxarifado / fiscal",   vazio: "Nenhuma entrada em conferência",      cor: "#8b5cf6" },
@@ -176,7 +177,7 @@ function situacaoDe(c: { etapa: Etapa; status: string; concluido: boolean; colun
   }
 }
 
-const ORDEM_VISUAL: ColunaCompra[] = ["montagem", "aprovacao", "entrega", "conferencia", "concluido"];
+const ORDEM_VISUAL: ColunaCompra[] = ["montagem", "cotacao", "aprovacao", "entrega", "conferencia", "concluido"];
 
 // Status que fogem do normal da coluna e merecem aparecer no cartão.
 const STATUS_DE_ALERTA: Record<string, string> = {
@@ -289,7 +290,9 @@ export default function AcompanhamentoComprasPage() {
   const router = useRouter();
   const [arrastadoId, setArrastadoId] = useState<string | null>(null);
   const [colunaAlvo, setColunaAlvo] = useState<ColunaCompra | null>(null);
-  const [novaAberta, setNovaAberta] = useState(false);
+  // Nova solicitação (só itens; a cotação nasce depois) ou o atalho da compra
+  // completa, com as propostas na mesma tela.
+  const [nova, setNova] = useState<"solicitacao" | "completa" | null>(null);
   const [compraAberta, setCompraAberta] = useState<CompraAberta | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; href?: string; acao?: string } | null>(null);
 
@@ -299,7 +302,7 @@ export default function AcompanhamentoComprasPage() {
 
   const termo = normalizar(busca.trim());
   const porColuna = useMemo(() => {
-    const mapa: Record<ColunaCompra, Cartao[]> = { montagem: [], aprovacao: [], entrega: [], conferencia: [], concluido: [] };
+    const mapa: Record<ColunaCompra, Cartao[]> = { montagem: [], cotacao: [], aprovacao: [], entrega: [], conferencia: [], concluido: [] };
     for (const c of data?.cartoes ?? []) {
       if (filtroPagamento === "vencido" ? !(c.pagamento === "pendente" && c.pagamentoVencido)
         : filtroPagamento !== "todos" && c.pagamento !== filtroPagamento) continue;
@@ -455,8 +458,8 @@ export default function AcompanhamentoComprasPage() {
         <h1 className="text-lg font-semibold text-foreground">Fluxo de Compras</h1>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex">
-            <Button onClick={() => setNovaAberta(true)} className="h-9 rounded-r-none">
-              <Plus className="w-4 h-4 mr-1" />Nova compra
+            <Button onClick={() => setNova("solicitacao")} className="h-9 rounded-r-none">
+              <Plus className="w-4 h-4 mr-1" />Nova solicitação
             </Button>
             <Button
               onClick={() => setMenuNova((v) => !v)}
@@ -470,7 +473,15 @@ export default function AcompanhamentoComprasPage() {
                 <div className="fixed inset-0 z-40" onMouseDown={() => setMenuNova(false)} />
                 <div className="absolute right-0 top-full mt-1 z-50 w-64 bg-card border border-border rounded-xl shadow-xl text-sm overflow-hidden py-1">
                   {/* Pedido avulso saiu: pulava a aprovação. Compra com fornecedor já
-                      definido = Nova compra com uma proposta só. */}
+                      definido = compra completa com uma proposta só. */}
+                  <button
+                    type="button"
+                    onClick={() => { setMenuNova(false); setNova("completa"); }}
+                    className="block w-full text-left px-3 py-2 hover:bg-muted"
+                  >
+                    <span className="font-medium text-foreground">Compra completa</span>
+                    <span className="block text-xs text-muted-foreground">Já com as propostas dos fornecedores</span>
+                  </button>
                   <Link href="/suprimentos/conferencias/novo" className="block px-3 py-2 hover:bg-muted">
                     <span className="font-medium text-foreground">Lançar nota sem pedido</span>
                     <span className="block text-xs text-muted-foreground">Compra já feita (balcão, urgência)</span>
@@ -699,7 +710,7 @@ export default function AcompanhamentoComprasPage() {
                   <div className="px-2 pb-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setNovaAberta(true)}
+                      onClick={() => setNova("solicitacao")}
                       className="w-full flex items-center gap-1.5 px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
                     >
                       <Plus className="w-4 h-4" /> Adicionar um cartão
@@ -716,8 +727,15 @@ export default function AcompanhamentoComprasPage() {
       {/* Popup da compra; "Abrir em aba" leva à página própria. */}
       {compraAberta && <CompraPopup alvo={compraAberta} onClose={fecharCompra} />}
 
-      <CreateDrawer open={novaAberta} onOpenChange={setNovaAberta} title="Nova compra" width="2xl" onCreated={load}>
-        <SolicitacaoCreateForm modoCompra />
+      <CreateDrawer
+        open={nova !== null}
+        onOpenChange={(aberto) => { if (!aberto) setNova(null); }}
+        title={nova === "completa" ? "Compra completa" : "Nova solicitação"}
+        width="2xl"
+        onCreated={load}
+      >
+        {/* key: trocar de modo remonta o formulário (rodapé e validação mudam). */}
+        <SolicitacaoCreateForm key={nova ?? "fechado"} modoCompra comPropostas={nova === "completa"} />
       </CreateDrawer>
     </div>
   );

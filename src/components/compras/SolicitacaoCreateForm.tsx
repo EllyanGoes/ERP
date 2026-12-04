@@ -367,18 +367,28 @@ type FormSnapshot = {
   vencedorId?: string;
 };
 
-export default function SolicitacaoCreateForm({ modoCompra = false }: {
-  /** Nova compra: mesma SC, mais as propostas dos fornecedores numa tela só. */
+/** UUID do navegador (fallback para contextos sem crypto.randomUUID). */
+function novaChaveEnvio(): string {
+  const c = typeof crypto !== "undefined" ? crypto : undefined;
+  if (c?.randomUUID) return c.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+}
+
+export default function SolicitacaoCreateForm({ modoCompra = false, comPropostas: completa = false }: {
+  /** Aberto pelo Fluxo de Compras: grava por /api/compras/nova (SC já APROVADA, "a cotar"). */
   modoCompra?: boolean;
+  /** Atalho "compra completa": a SC mais as propostas dos fornecedores numa tela só. */
+  comPropostas?: boolean;
 }) {
+  const comPropostas = modoCompra && completa;
   const voltar   = useVoltarCriacao("/compras/necessidades");
   const noDrawer = !!useCreateDrawer();
   const { user } = useSession();
   const { confirmCreated, dialog } = useCreateFlow({
-    entity: modoCompra ? "compra" : "solicitação",
+    entity: comPropostas ? "compra" : "solicitação",
     gender: "f",
     onNew: () => resetForm(),
-    viewHref: (id) => (modoCompra ? `/suprimentos/cotacoes/${id}` : `/compras/necessidades/${id}`),
+    viewHref: (id) => (comPropostas ? `/suprimentos/cotacoes/${id}` : `/compras/necessidades/${id}`),
   });
 
   const { save: saveForm, load: loadForm, clear: clearForm } = useFormPersist<FormSnapshot>(modoCompra ? "compra:nova" : "sc:nova");
@@ -403,6 +413,9 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
   const [vencedorId, setVencedorId] = useState("");
   const [fornecedores, setFornecedores] = useState<{ value: string; label: string }[]>([]);
   const enviarAprovacaoRef = useRef(false);
+  // Chave deste envio: repetir o mesmo envio (duplo clique, rede) devolve o que
+  // já foi criado. Troca só depois de um envio bem-sucedido.
+  const chaveEnvioRef = useRef(novaChaveEnvio());
 
   const isDirty = !!(filialId || descricao || motivo || localEstoqueId || itens.some(r => r.itemId));
   useDirtyForm(isDirty);
@@ -582,7 +595,9 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
             itemId: r.itemId, quantidade: parseFloat(r.quantidade.replace(",", ".")),
             unidade: r.unidade || null, observacao: r.observacao || null,
           })),
-          ...(modoCompra ? {
+          chaveEnvio: chaveEnvioRef.current,
+          ...(modoCompra && !comPropostas ? { somenteSolicitacao: true } : {}),
+          ...(comPropostas ? {
             propostas: propostas.map(paraProposta),
             vencedorFornecedorId: vencedorId || null,
             enviarAprovacao: enviarAprovacaoRef.current,
@@ -590,7 +605,8 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
         }),
       });
       const json = await res.json();
-      if (!res.ok) { setServerError(json.error || (modoCompra ? "Erro ao registrar a compra" : "Erro ao criar solicitação")); return; }
+      if (!res.ok) { setServerError(json.error || (comPropostas ? "Erro ao registrar a compra" : "Erro ao criar solicitação")); return; }
+      chaveEnvioRef.current = novaChaveEnvio();
       clearForm();
       if (json.avisoAprovacao) setServerError(json.avisoAprovacao);
       confirmCreated(json.data.id);
@@ -614,7 +630,7 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
     const validItens = itens.filter(linhaValida);
     if (validItens.length === 0) { setServerError("Adicione pelo menos um item com quantidade válida"); return; }
     if (!descricao.trim()) { setServerError("Descrição é obrigatória"); return; }
-    if (modoCompra) {
+    if (comPropostas) {
       const erroPropostas = validarPropostas(itensDaCompra, propostas.map(paraProposta), enviarAprovacaoRef.current);
       if (erroPropostas) { setServerError(erroPropostas); return; }
     }
@@ -652,7 +668,7 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
         <EtapaLayout className={cn("px-0 pb-0", !modoCompra && "max-w-5xl")}>
           {serverError && <div className="bg-danger/10 border border-danger/30 text-danger px-4 py-3 rounded-lg text-sm">{serverError}</div>}
 
-          <EtapaSecao titulo={modoCompra ? "Dados da compra" : "Dados da solicitação"}>
+          <EtapaSecao titulo={comPropostas ? "Dados da compra" : "Dados da solicitação"}>
             <EtapaCampos>
               {variasEmpresas && (
                 <EtapaCampoForm rotulo="Empresa">
@@ -825,7 +841,7 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
             </div>
           </EtapaSecao>
 
-          {modoCompra && (
+          {comPropostas && (
             <EtapaSecao
               titulo="Propostas dos fornecedores"
               semPadding
@@ -849,7 +865,7 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
           <div className={cn("contents", noDrawer && "[&>div]:-mx-6 [&>div]:px-6 [&>div]:-mb-5")}>
             <EtapaRodapeAcoes info={<>Campos com <span className="text-danger">*</span> são obrigatórios.</>}>
               <Button type="button" variant="outline" onClick={voltar}>Cancelar</Button>
-              {modoCompra ? (
+              {comPropostas ? (
                 <>
                   <Button type="submit" variant="outline" disabled={saving} onClick={() => { enviarAprovacaoRef.current = false; }}>
                     <Save className="w-4 h-4 mr-1" />Salvar rascunho
@@ -860,7 +876,7 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
                 </>
               ) : (
                 <Button type="submit" disabled={saving}>
-                  {saving ? <><Loader2 className="w-4 h-4 mr-1 animate-spin" />Salvando...</> : <><Save className="w-4 h-4 mr-1" />Criar Solicitação</>}
+                  {saving ? <><Loader2 className="w-4 h-4 mr-1 animate-spin" />Salvando...</> : <><Save className="w-4 h-4 mr-1" />{modoCompra ? "Salvar solicitação" : "Criar Solicitação"}</>}
                 </Button>
               )}
             </EtapaRodapeAcoes>

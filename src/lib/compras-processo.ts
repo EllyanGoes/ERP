@@ -87,11 +87,14 @@ export function faseDoProcesso(d: DocumentosDoProcesso): { etapa: EtapaCompra; c
 
 // ── Colunas do quadro: uma por etapa, concluídos à parte ──────────────────────
 // A contagem de cada coluna responde "quantos processos estão nesta etapa".
-export type ColunaCompra = "montagem" | "aprovacao" | "entrega" | "conferencia" | "concluido";
+// "montagem" = Solicitação (SC a cotar); "cotacao" = Em cotação (comprador
+// juntando propostas). Separadas em 04/12/2026: a Nova solicitação grava só a SC
+// e a cotação nasce quando o comprador a inicia.
+export type ColunaCompra = "montagem" | "cotacao" | "aprovacao" | "entrega" | "conferencia" | "concluido";
 
-const ORDEM_COLUNAS: ColunaCompra[] = ["montagem", "aprovacao", "entrega", "conferencia", "concluido"];
+export const ORDEM_COLUNAS: ColunaCompra[] = ["montagem", "cotacao", "aprovacao", "entrega", "conferencia", "concluido"];
 const NOME_COLUNA: Record<ColunaCompra, string> = {
-  montagem: "Solicitação de Compras", aprovacao: "Aguardando Aprovação", entrega: "Pedido de Compras",
+  montagem: "Solicitação de Compras", cotacao: "Em cotação", aprovacao: "Aguardando Aprovação", entrega: "Pedido de Compras",
   conferencia: "Documento de Entrada", concluido: "Concluído",
 };
 
@@ -99,7 +102,7 @@ export function colunaDoDocumento(etapa: EtapaCompra, status: string): Exclude<C
   if (etapa === "entrada") return "conferencia";
   if (etapa === "solicitacao") return "montagem";
   if (status === "AGUARDANDO_APROVACAO") return "aprovacao";
-  if (etapa === "cotacao") return "montagem";
+  if (etapa === "cotacao") return "cotacao";
   return "entrega";
 }
 
@@ -146,14 +149,12 @@ export function destinoDoArraste(
   const pedido = `/suprimentos/pedidos-compra/${c.atual.id}`;
 
   if (c.coluna === "montagem") {
-    if (c.etapa === "solicitacao") {
-      if (c.status !== "APROVADA") return { erro: "Só solicitação aprovada pode gerar cotação." };
-      return { href: `/suprimentos/cotacoes/nova?necessidadeId=${c.atual.id}` };
-    }
-    if (c.etapa === "cotacao") {
-      return { href: cotacao, acao: "Abrir cotação", aviso: "Registre as propostas e envie a cotação para aprovação." };
-    }
-    return { href: pedido, acao: "Abrir pedido", aviso: "Conclua o rascunho do pedido para seguir." };
+    // Solicitação → Em cotação: leva ao formulário que inicia a cotação da SC.
+    if (c.status !== "APROVADA") return { erro: "Só solicitação aprovada pode gerar cotação." };
+    return { href: `/suprimentos/cotacoes/nova?necessidadeId=${c.atual.id}` };
+  }
+  if (c.coluna === "cotacao") {
+    return { href: cotacao, acao: "Abrir cotação", aviso: "Registre as propostas e envie a cotação para aprovação." };
   }
   if (c.coluna === "aprovacao") {
     return c.etapa === "cotacao"
