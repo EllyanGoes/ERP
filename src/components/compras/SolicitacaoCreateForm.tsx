@@ -549,8 +549,21 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
     }
   }
 
+  // Trava de envio único. O `saving` (estado) só desabilita o botão no próximo
+  // render, e o handleSubmit ainda espera a checagem de duplicados antes do POST:
+  // um duplo clique nesse intervalo gerava duas compras (PC-1348/PC-1349, 04/12).
+  // A ref fecha a porta de forma síncrona, desde o primeiro clique até a resposta.
+  const enviandoRef = useRef(false);
+  async function comTrava(fn: () => Promise<void>) {
+    if (enviandoRef.current) return;
+    enviandoRef.current = true;
+    setSaving(true);
+    try { await fn(); }
+    finally { enviandoRef.current = false; setSaving(false); }
+  }
+
   async function doSubmit(validItens: ItemRow[]) {
-    setSaving(true); setServerError("");
+    setServerError("");
     try {
       const res = await fetch(modoCompra ? "/api/compras/nova" : "/api/suprimentos/necessidades", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -582,11 +595,14 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
       if (json.avisoAprovacao) setServerError(json.avisoAprovacao);
       confirmCreated(json.data.id);
     } catch { setServerError("Erro de conexão. Tente novamente."); }
-    finally { setSaving(false); }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await comTrava(() => validarEEnviar());
+  }
+
+  async function validarEEnviar() {
     setSubmitted(true);
     if (!filialId) { setServerError("Filial é obrigatória"); return; }
     if (!localEstoqueId) { setServerError("Local de Estoque é obrigatório"); return; }
@@ -914,12 +930,12 @@ export default function SolicitacaoCreateForm({ modoCompra = false }: {
               <Button
                 type="button"
                 className="bg-amber-500 hover:bg-amber-600 text-white border-0"
-                onClick={async () => {
+                disabled={saving}
+                onClick={() => comTrava(async () => {
                   setUserConfirmedDuplicate(true);
                   setShowDuplicateWarning(false);
-                  const validItens = itens.filter(linhaValida);
-                  await doSubmit(validItens);
-                }}
+                  await doSubmit(itens.filter(linhaValida));
+                })}
               >
                 Prosseguir assim mesmo
               </Button>
