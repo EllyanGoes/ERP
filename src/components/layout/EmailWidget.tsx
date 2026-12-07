@@ -5,7 +5,7 @@
 // alguma caixa (módulo "email", concedido ao marcar o usuário na caixa).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Loader2 } from "lucide-react";
+import { Mail, Loader2, Check, CheckCheck } from "lucide-react";
 import { useSession } from "@/lib/session-context";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
 
@@ -60,6 +60,33 @@ export default function EmailWidget() {
     return () => { document.removeEventListener("mousedown", fora); document.removeEventListener("keydown", esc); };
   }, [open]);
 
+  // Marca como lida sem abrir (otimista; o servidor confirma em seguida).
+  async function marcarLida(caixaId: string, uids: number[] | "todas") {
+    setR((x) => {
+      if (!x) return x;
+      const tira = (m: Resumo["recentes"][number]) => m.caixaId === caixaId && (uids === "todas" || uids.includes(m.uid));
+      const qtd = uids === "todas" ? (x.caixas.find((c) => c.id === caixaId)?.naoLidas ?? 0) : uids.length;
+      return {
+        naoLidas: Math.max(0, x.naoLidas - qtd),
+        caixas: x.caixas.map((c) => (c.id === caixaId ? { ...c, naoLidas: Math.max(0, c.naoLidas - qtd) } : c)),
+        recentes: x.recentes.filter((m) => !tira(m)),
+      };
+    });
+    await fetch(`/api/email/caixas/${caixaId}/marcar-lidas?pasta=INBOX`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(uids === "todas" ? { todas: true } : { uids }),
+    }).catch(() => {});
+    window.dispatchEvent(new Event("erp:email-mudou"));
+  }
+  async function marcarTodas() {
+    if (!r) return;
+    const comNaoLidas = r.caixas.filter((c) => c.naoLidas > 0 && !c.erro);
+    if (!comNaoLidas.length) return;
+    if (!window.confirm(`Marcar as ${r.naoLidas} mensagens não lidas como lidas (${comNaoLidas.map((c) => c.nome).join(" e ")})?`)) return;
+    await Promise.all(comNaoLidas.map((c) => marcarLida(c.id, "todas")));
+    load();
+  }
+
   if (!tem) return null;
   const n = r?.naoLidas ?? 0;
   const ir = (q = "") => { setOpen(false); router.push(`/email${q}`); };
@@ -97,19 +124,36 @@ export default function EmailWidget() {
           </div>
           <div className="flex-1 overflow-y-auto">
             {!r?.recentes.length && <p className="px-4 py-6 text-center text-sm text-muted-foreground">{carregando ? "Carregando…" : "Nenhuma mensagem nova."}</p>}
-            {r?.recentes.map((m) => (
-              <button key={`${m.caixaId}-${m.uid}`} onClick={() => ir(`?caixa=${m.caixaId}&uid=${m.uid}`)}
-                className="block w-full border-b border-border px-4 py-2 text-left hover:bg-muted/60">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
-                  <span className="flex-1 truncate text-sm font-semibold">{m.de}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{quando(m.data)}</span>
+            {r?.recentes.map((m) => {
+              const cx = r.caixas.find((c) => c.id === m.caixaId);
+              return (
+                <div key={`${m.caixaId}-${m.uid}`} className="group relative border-b border-border hover:bg-muted/60">
+                  <button onClick={() => ir(`?caixa=${m.caixaId}&uid=${m.uid}`)} className="block w-full px-4 py-2 pr-10 text-left">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                      <span className="flex-1 truncate text-sm font-semibold">{m.de}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{quando(m.data)}</span>
+                    </div>
+                    <div className="truncate pl-4 text-xs text-muted-foreground">{m.assunto}</div>
+                    {cx && r.caixas.length > 1 && <div className="truncate pl-4 text-[11px] text-info">{cx.email}</div>}
+                  </button>
+                  <button
+                    onClick={() => marcarLida(m.caixaId, [m.uid])}
+                    title="Marcar como lida" aria-label="Marcar como lida"
+                    className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-background hover:text-foreground group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <Check className="h-4 w-4" />
+                  </button>
                 </div>
-                <div className="truncate pl-4 text-xs text-muted-foreground">{m.assunto}</div>
-              </button>
-            ))}
+              );
+            })}
           </div>
-          <button onClick={() => ir()} className="border-t border-border px-4 py-2 text-center text-xs font-medium text-primary hover:bg-muted">Abrir e-mail</button>
+          <div className="flex border-t border-border">
+            <button onClick={marcarTodas} disabled={!n} className="flex flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">
+              <CheckCheck className="h-3.5 w-3.5" />Marcar todas como lidas
+            </button>
+            <button onClick={() => ir()} className="flex-1 border-l border-border px-4 py-2 text-center text-xs font-medium text-primary hover:bg-muted">Abrir e-mail</button>
+          </div>
         </div>
       )}
     </div>

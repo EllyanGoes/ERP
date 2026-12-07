@@ -26,7 +26,7 @@ export async function GET() {
           const ult = uids.slice(0, 6);
           if (ult.length) {
             for await (const m of c.fetch(ult.join(","), { uid: true, envelope: true, internalDate: true }, { uid: true })) {
-              const d = m.envelope?.date ?? m.internalDate;
+              const d = m.internalDate ?? m.envelope?.date;
               recentes.push({
                 caixaId: cx.id, uid: m.uid,
                 assunto: m.envelope?.subject || "(sem assunto)",

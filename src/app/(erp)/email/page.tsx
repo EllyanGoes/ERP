@@ -16,19 +16,21 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { cn, formatDateTime } from "@/lib/utils";
 import {
   Inbox, Send, FileText, Trash2, ShieldAlert, Archive, Folder, Search, RefreshCw, Settings, PenSquare,
-  Reply, ReplyAll, Forward, Paperclip, Star, MailOpen, Mail, Image as ImageIcon, Download, Eye, Loader2,
+  Reply, ReplyAll, Forward, Paperclip, Star, MailOpen, Mail, Image as ImageIcon, Download, Eye, Loader2, Check, CheckCheck, Inbox as InboxAll,
 } from "lucide-react";
 
 type Caixa = { id: string; nome: string; email: string; temSenha: boolean; acesso: boolean; ativo: boolean };
 type Pasta = { path: string; nome: string; especial: string | null; naoLidas?: number; total?: number };
 type Pessoa = { nome: string; email: string };
-type Item = { uid: number; assunto: string; de: Pessoa[]; para: Pessoa[]; data: string | null; lida: boolean; estrela: boolean; respondida: boolean; temAnexo: boolean };
+type Item = { caixaId?: string; uid: number; assunto: string; de: Pessoa[]; para: Pessoa[]; data: string | null; lida: boolean; estrela: boolean; respondida: boolean; temAnexo: boolean };
 type Anexo = { idx: number; nome: string; tipo: string; tamanho: number };
 type Mensagem = {
-  uid: number; pasta: string; assunto: string; de: Pessoa[]; para: Pessoa[]; cc: Pessoa[]; responderPara: Pessoa[];
+  caixaId?: string; uid: number; pasta: string; assunto: string; de: Pessoa[]; para: Pessoa[]; cc: Pessoa[]; responderPara: Pessoa[];
   data: string | null; messageId: string | null; references: string[]; html: string | null; texto: string; estrela: boolean; anexos: Anexo[];
 };
 
+const TODAS = "__todas__";
+const CORES = ["bg-info/15 text-info", "bg-success/15 text-success", "bg-warning/15 text-warning", "bg-primary/15 text-primary", "bg-danger/15 text-danger"];
 const ICONE: Record<string, typeof Inbox> = { "\\Inbox": Inbox, "\\Sent": Send, "\\Drafts": FileText, "\\Trash": Trash2, "\\Junk": ShieldAlert, "\\Archive": Archive };
 const pessoa = (p?: Pessoa) => (p ? p.nome || p.email : "");
 const fmtTam = (b: number) => (b > 1_000_000 ? `${(b / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1000))} KB`);
@@ -85,6 +87,7 @@ export default function EmailPage() {
   const sp = useSearchParams();
   const pedidoUid = useRef<number | null>(null);
   const avisarTopo = () => window.dispatchEvent(new Event("erp:email-mudou"));
+  const [naoLidasUnif, setNaoLidasUnif] = useState<Record<string, number>>({});
 
   const carregarCaixas = useCallback(async () => {
     setCarregandoCaixas(true);
@@ -92,11 +95,16 @@ export default function EmailPage() {
     const lista: Caixa[] = r.data ?? [];
     setCaixas(lista); setAdmin(!!r.admin); setCarregandoCaixas(false);
     const minhas = lista.filter((c) => c.acesso);
-    setCaixaId((atual) => (atual && minhas.some((c) => c.id === atual) ? atual : minhas[0]?.id ?? null));
+    // Mais de uma caixa: abre na Caixa de entrada unificada.
+    setCaixaId((atual) => (atual === TODAS && minhas.length > 1) || (atual && minhas.some((c) => c.id === atual)) ? atual : minhas.length > 1 ? TODAS : minhas[0]?.id ?? null);
   }, [setCaixaId]);
   useEffect(() => { carregarCaixas(); }, [carregarCaixas]);
 
-  const caixa = caixas.find((c) => c.id === caixaId) ?? null;
+  const unificada = caixaId === TODAS;
+  const caixa = unificada ? null : caixas.find((c) => c.id === caixaId) ?? null;
+  const caixaDe = (id?: string | null) => caixas.find((c) => c.id === (id ?? caixaId)) ?? null;
+  const pastaAtual = unificada ? "INBOX" : pasta;
+  const idxCaixa = (id?: string) => Math.max(0, caixas.filter((c) => c.acesso).findIndex((c) => c.id === id));
 
   // Vindo do envelope do topo: ?caixa=…&uid=… abre a caixa (e a mensagem).
   useEffect(() => {
@@ -107,22 +115,24 @@ export default function EmailPage() {
   }, [sp, setCaixaId, setPasta]);
 
   const carregarPastas = useCallback(async () => {
-    if (!caixa?.temSenha) { setPastas([]); return; }
+    if (unificada || !caixa?.temSenha) { setPastas([]); return; }
     const r = await fetch(`/api/email/caixas/${caixa.id}/pastas`).then((x) => x.json()).catch(() => ({}));
     if (r.data) setPastas(r.data);
-  }, [caixa?.id, caixa?.temSenha]);
+  }, [caixa?.id, caixa?.temSenha, unificada]);
 
   const carregarLista = useCallback(async () => {
-    if (!caixa?.temSenha) { setItens([]); setTotal(0); return; }
+    if (!unificada && !caixa?.temSenha) { setItens([]); setTotal(0); return; }
     setCarregando(true); setErro(null);
     const q = new URLSearchParams({ pasta, pagina: String(pagina) });
     if (buscaAplicada) q.set("busca", buscaAplicada);
     if (soNaoLidas) q.set("filtro", "naoLidas");
-    const r = await fetch(`/api/email/caixas/${caixa.id}/mensagens?${q}`).then((x) => x.json()).catch(() => ({ error: "Falha de rede" }));
+    const url = unificada ? `/api/email/unificada?${q}` : `/api/email/caixas/${caixa!.id}/mensagens?${q}`;
+    const r = await fetch(url).then((x) => x.json()).catch(() => ({ error: "Falha de rede" }));
     setCarregando(false);
     if (r.error) { setErro(r.error); setItens([]); return; }
     setItens(r.data); setTotal(r.total);
-  }, [caixa?.id, caixa?.temSenha, pasta, pagina, buscaAplicada, soNaoLidas]);
+    if (unificada) { setNaoLidasUnif(r.naoLidas ?? {}); if (r.erro) setErro(r.erro); }
+  }, [caixa?.id, caixa?.temSenha, unificada, pasta, pagina, buscaAplicada, soNaoLidas]);
 
   useEffect(() => { carregarPastas(); }, [carregarPastas]);
   useEffect(() => { carregarLista(); }, [carregarLista]);
@@ -142,35 +152,58 @@ export default function EmailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itens, caixa?.id, pasta, carregando]);
 
+  type Ref = { uid: number; caixaId?: string };
+  const cxId = (r: Ref) => r.caixaId ?? caixa?.id ?? null;
+  const mesma = (a: Ref | null, b: Ref) => !!a && a.uid === b.uid && cxId(a) === cxId(b);
+  const urlMsg = (r: Ref) => `/api/email/caixas/${cxId(r)}/mensagens/${r.uid}?pasta=${encodeURIComponent(pastaAtual)}`;
+  function contarLida(r: Ref, delta: number) {
+    if (unificada) { const id = cxId(r)!; setNaoLidasUnif((m) => ({ ...m, [id]: Math.max(0, (m[id] ?? 0) + delta) })); }
+    else setPastas((ps) => ps.map((p) => (p.path === pasta ? { ...p, naoLidas: Math.max(0, (p.naoLidas ?? 0) + delta) } : p)));
+  }
+
   async function abrir(it: Item) {
-    if (!caixa) return;
+    const id = cxId(it);
+    if (!id) return;
     setAbrindo(it.uid); setImagens(false);
-    const r = await fetch(`/api/email/caixas/${caixa.id}/mensagens/${it.uid}?pasta=${encodeURIComponent(pasta)}`).then((x) => x.json()).catch(() => ({ error: "Falha de rede" }));
+    const r = await fetch(urlMsg(it)).then((x) => x.json()).catch(() => ({ error: "Falha de rede" }));
     setAbrindo(null);
     if (r.error) { setErro(r.error); return; }
-    setAberta(r.data);
+    setAberta({ ...r.data, caixaId: id });
     if (!it.lida) {
-      setItens((l) => l.map((x) => (x.uid === it.uid ? { ...x, lida: true } : x)));
-      setPastas((ps) => ps.map((p) => (p.path === pasta && p.naoLidas ? { ...p, naoLidas: p.naoLidas - 1 } : p)));
+      setItens((l) => l.map((x) => (mesma(x, it) ? { ...x, lida: true } : x)));
+      contarLida(it, -1);
       avisarTopo();
     }
   }
 
-  async function marcar(uid: number, mud: { lida?: boolean; estrela?: boolean }) {
-    if (!caixa) return;
-    setItens((l) => l.map((x) => (x.uid === uid ? { ...x, ...mud } : x)));
-    if (aberta?.uid === uid && mud.estrela !== undefined) setAberta({ ...aberta, estrela: mud.estrela });
-    await fetch(`/api/email/caixas/${caixa.id}/mensagens/${uid}?pasta=${encodeURIComponent(pasta)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mud) });
+  async function marcar(ref: Ref, mud: { lida?: boolean; estrela?: boolean }) {
+    if (!cxId(ref)) return;
+    const antes = itens.find((x) => mesma(x, ref));
+    setItens((l) => l.map((x) => (mesma(x, ref) ? { ...x, ...mud } : x)));
+    if (mesma(aberta, ref) && mud.estrela !== undefined) setAberta((a) => (a ? { ...a, estrela: mud.estrela! } : a));
+    if (mud.lida !== undefined && antes && antes.lida !== mud.lida) contarLida(ref, mud.lida ? -1 : 1);
+    await fetch(urlMsg(ref), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mud) });
+    avisarTopo();
+  }
+
+  async function excluir(ref: Ref) {
+    if (!cxId(ref)) return;
+    const r = await fetch(urlMsg(ref), { method: "DELETE" }).then((x) => x.json());
+    if (r.error) { setErro(r.error); return; }
+    setItens((l) => l.filter((x) => !mesma(x, ref)));
+    if (mesma(aberta, ref)) setAberta(null);
     carregarPastas(); avisarTopo();
   }
 
-  async function excluir(uid: number) {
-    if (!caixa) return;
-    const r = await fetch(`/api/email/caixas/${caixa.id}/mensagens/${uid}?pasta=${encodeURIComponent(pasta)}`, { method: "DELETE" }).then((x) => x.json());
-    if (r.error) { setErro(r.error); return; }
-    setItens((l) => l.filter((x) => x.uid !== uid));
-    if (aberta?.uid === uid) setAberta(null);
-    carregarPastas(); avisarTopo();
+  async function marcarTodasLidas() {
+    const alvos = unificada ? caixas.filter((c) => c.acesso && c.temSenha).map((c) => c.id) : caixa ? [caixa.id] : [];
+    const onde = unificada ? "de todas as caixas" : `de "${pastas.find((p) => p.path === pasta)?.nome ?? pasta}" (${caixa?.email})`;
+    if (!alvos.length || !window.confirm(`Marcar todas as mensagens ${onde} como lidas?`)) return;
+    setItens((l) => l.map((x) => ({ ...x, lida: true })));
+    await Promise.all(alvos.map((id) => fetch(`/api/email/caixas/${id}/marcar-lidas?pasta=${encodeURIComponent(pastaAtual)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ todas: true }),
+    })));
+    carregarLista(); carregarPastas(); avisarTopo();
   }
 
   function citacao(m: Mensagem) {
@@ -178,7 +211,7 @@ export default function EmailPage() {
     return `${cab}<br>${m.html ?? escHtml(m.texto).replace(/\n/g, "<br>")}`;
   }
   function responder(m: Mensagem, todos: boolean) {
-    const eu = caixa?.email.toLowerCase();
+    const eu = caixaDe(m.caixaId)?.email.toLowerCase();
     const remet = (m.responderPara.length ? m.responderPara : m.de).map((p) => p.email);
     const outros = todos ? [...m.para, ...m.cc].map((p) => p.email).filter((e) => e.toLowerCase() !== eu && !remet.includes(e)) : [];
     setRascunho({
@@ -187,7 +220,7 @@ export default function EmailPage() {
       assunto: /^re:/i.test(m.assunto) ? m.assunto : `Re: ${m.assunto}`,
       citacaoHtml: citacao(m), inReplyTo: m.messageId ?? undefined,
       references: [...m.references, ...(m.messageId ? [m.messageId] : [])].join(" "),
-      respondendo: { pasta: m.pasta, uid: m.uid },
+      respondendo: { pasta: m.pasta, uid: m.uid }, caixaId: m.caixaId,
     });
   }
   function encaminhar(m: Mensagem) {
@@ -195,12 +228,12 @@ export default function EmailPage() {
       modo: "encaminhar", para: "", cc: "",
       assunto: /^(enc|fwd?):/i.test(m.assunto) ? m.assunto : `Enc: ${m.assunto}`,
       citacaoHtml: `---------- Mensagem encaminhada ----------<br>De: ${escHtml(pessoa(m.de[0]))} &lt;${escHtml(m.de[0]?.email ?? "")}&gt;<br>Assunto: ${escHtml(m.assunto)}<br><br>${m.html ?? escHtml(m.texto).replace(/\n/g, "<br>")}`,
-      encaminhar: { pasta: m.pasta, uid: m.uid, anexos: m.anexos.map((a) => a.nome) },
+      encaminhar: { pasta: m.pasta, uid: m.uid, anexos: m.anexos.map((a) => a.nome) }, caixaId: m.caixaId,
     });
   }
 
   const urlAnexo = (a: Anexo, download = false) =>
-    `/api/email/caixas/${caixa?.id}/mensagens/${aberta?.uid}/anexos/${a.idx}?pasta=${encodeURIComponent(pasta)}${download ? "&download=1" : ""}`;
+    `/api/email/caixas/${aberta?.caixaId}/mensagens/${aberta?.uid}/anexos/${a.idx}?pasta=${encodeURIComponent(aberta?.pasta ?? pastaAtual)}${download ? "&download=1" : ""}`;
   const visualizavel = (a: Anexo) => /^(application\/pdf|image\/(png|jpe?g|gif|webp)|text\/plain)$/i.test(a.tipo);
   const temImagemExterna = !!aberta?.html && /<img[^>]+src=["']?https?:/i.test(aberta.html);
   const minhas = caixas.filter((c) => c.acesso);
@@ -228,11 +261,30 @@ export default function EmailPage() {
       {/* ── Caixas e pastas ── */}
       <aside className="flex w-56 shrink-0 flex-col border-r border-border">
         <div className="p-3">
-          <Button className="w-full" size="sm" disabled={!caixa?.temSenha} onClick={() => setRascunho({ modo: "novo", para: "", cc: "", assunto: "" })}>
+          <Button className="w-full" size="sm" disabled={!minhas.some((c) => c.temSenha)}
+            onClick={() => setRascunho({ modo: "novo", para: "", cc: "", assunto: "", caixaId: caixa?.temSenha ? caixa.id : minhas.find((c) => c.temSenha)?.id })}>
             <PenSquare className="mr-1.5 h-4 w-4" />Escrever
           </Button>
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3">
+          {minhas.length > 1 && (
+            <div className="mb-2">
+              <p className="px-2 py-1.5 text-xs font-semibold text-foreground">Todas as caixas</p>
+              <button onClick={() => { setCaixaId(TODAS); setPasta("INBOX"); }}
+                className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1 text-sm", unificada ? "bg-primary/10 font-medium text-primary" : "text-foreground hover:bg-muted")}>
+                <InboxAll className="h-4 w-4 shrink-0" /><span className="flex-1 truncate text-left">Caixa de entrada</span>
+                {Object.values(naoLidasUnif).reduce((a, b) => a + b, 0) > 0 && <span className="text-xs font-semibold">{Object.values(naoLidasUnif).reduce((a, b) => a + b, 0)}</span>}
+              </button>
+              <div className="mt-1 space-y-0.5 pl-8">
+                {minhas.map((c, i) => (
+                  <span key={c.id} className="flex items-center gap-1.5 text-[11px] text-muted-foreground" title={c.email}>
+                    <span className={cn("h-2 w-2 rounded-full", CORES[i % CORES.length].split(" ")[0])} />{c.nome}
+                    {!!naoLidasUnif[c.id] && <span className="ml-auto">{naoLidasUnif[c.id]}</span>}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {minhas.map((c) => (
             <div key={c.id} className="mb-2">
               <button
@@ -273,6 +325,7 @@ export default function EmailPage() {
             <Input value={busca} onChange={(e) => { setBusca(e.target.value); if (!e.target.value) setBuscaAplicada(""); }} placeholder="Buscar (Enter)" className="h-8 pl-7 text-sm" />
           </form>
           <Button variant={soNaoLidas ? "secondary" : "ghost"} size="sm" className="h-8 px-2" title="Só não lidas" onClick={() => setSoNaoLidas((v) => !v)}><Mail className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="sm" className="h-8 px-2" title="Marcar todas como lidas" onClick={marcarTodasLidas}><CheckCheck className="h-4 w-4" /></Button>
           <Button variant="ghost" size="sm" className="h-8 px-2" title="Atualizar" onClick={() => { carregarLista(); carregarPastas(); }}>
             <RefreshCw className={cn("h-4 w-4", carregando && "animate-spin")} />
           </Button>
@@ -282,11 +335,12 @@ export default function EmailPage() {
           {carregando && !itens.length && <p className="p-4 text-center text-sm text-muted-foreground"><Loader2 className="mr-1 inline h-4 w-4 animate-spin" />Carregando…</p>}
           {!carregando && !itens.length && !erro && <p className="p-6 text-center text-sm text-muted-foreground">Nenhuma mensagem.</p>}
           {itens.map((it) => {
-            const enviados = pastas.find((p) => p.path === pasta)?.especial === "\\Sent";
+            const enviados = !unificada && pastas.find((p) => p.path === pasta)?.especial === "\\Sent";
             const quem = enviados ? `Para: ${it.para.map(pessoa).join(", ")}` : it.de.map(pessoa).join(", ");
+            const cxItem = unificada ? caixaDe(it.caixaId) : null;
             return (
-              <button key={it.uid} onClick={() => abrir(it)}
-                className={cn("group block w-full border-b border-border px-3 py-2 text-left hover:bg-muted/60", aberta?.uid === it.uid && "bg-primary/5")}>
+              <div key={`${it.caixaId ?? ""}-${it.uid}`} className={cn("group relative border-b border-border hover:bg-muted/60", mesma(aberta, it) && "bg-primary/5")}>
+              <button onClick={() => abrir(it)} className="block w-full px-3 py-2 pr-9 text-left">
                 <div className="flex items-center gap-1.5">
                   {!it.lida && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />}
                   <span className={cn("flex-1 truncate text-sm", !it.lida ? "font-semibold" : "text-foreground/90")}>{quem || "(sem remetente)"}</span>
@@ -298,7 +352,18 @@ export default function EmailPage() {
                   <span className={cn("flex-1 truncate text-xs", !it.lida ? "font-medium text-foreground" : "text-muted-foreground")}>{it.assunto}</span>
                   {it.estrela && <Star className="h-3 w-3 shrink-0 fill-warning text-warning" />}
                 </div>
+                {cxItem && (
+                  <span className={cn("mt-1 inline-block max-w-full truncate rounded px-1.5 py-px text-[10px] font-medium", CORES[idxCaixa(cxItem.id) % CORES.length])} title={`Recebido em ${cxItem.email}`}>
+                    {cxItem.email}
+                  </span>
+                )}
               </button>
+              <button onClick={() => marcar(it, { lida: !it.lida })}
+                title={it.lida ? "Marcar como não lida" : "Marcar como lida"} aria-label={it.lida ? "Marcar como não lida" : "Marcar como lida"}
+                className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-background hover:text-foreground group-hover:opacity-100 focus:opacity-100">
+                {it.lida ? <Mail className="h-4 w-4" /> : <Check className="h-4 w-4" />}
+              </button>
+              </div>
             );
           })}
         </div>
@@ -323,12 +388,17 @@ export default function EmailPage() {
               <Button size="sm" variant="outline" onClick={() => responder(aberta, true)}><ReplyAll className="mr-1 h-4 w-4" />Responder a todos</Button>
               <Button size="sm" variant="outline" onClick={() => encaminhar(aberta)}><Forward className="mr-1 h-4 w-4" />Encaminhar</Button>
               <span className="flex-1" />
-              <Button size="sm" variant="ghost" title="Estrela" onClick={() => marcar(aberta.uid, { estrela: !aberta.estrela })}>
+              <Button size="sm" variant="ghost" title="Estrela" onClick={() => marcar(aberta, { estrela: !aberta.estrela })}>
                 <Star className={cn("h-4 w-4", aberta.estrela && "fill-warning text-warning")} />
               </Button>
-              <Button size="sm" variant="ghost" title="Marcar como não lida" onClick={() => { marcar(aberta.uid, { lida: false }); setAberta(null); }}><Mail className="h-4 w-4" /></Button>
-              <Button size="sm" variant="ghost" title="Mover para a Lixeira" onClick={() => excluir(aberta.uid)}><Trash2 className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" title="Marcar como não lida" onClick={() => { marcar(aberta, { lida: false }); setAberta(null); }}><Mail className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" title="Mover para a Lixeira" onClick={() => excluir(aberta)}><Trash2 className="h-4 w-4" /></Button>
             </div>
+            {minhas.length > 1 && caixaDe(aberta.caixaId) && (
+              <span className={cn("mb-1.5 inline-block rounded px-1.5 py-px text-[11px] font-medium", CORES[idxCaixa(aberta.caixaId) % CORES.length])}>
+                Recebido em {caixaDe(aberta.caixaId)!.email}
+              </span>
+            )}
             <h2 className="text-lg font-semibold leading-snug">{aberta.assunto}</h2>
             <div className="mt-2 text-sm">
               <span className="font-medium">{pessoa(aberta.de[0])}</span>{" "}
@@ -366,8 +436,8 @@ export default function EmailPage() {
 
       {viewer && <ArquivoViewer arquivo={viewer} onClose={() => setViewer(null)} />}
       {config && <ConfigurarCaixas onClose={() => { setConfig(false); carregarCaixas(); }} />}
-      {rascunho && caixa && (
-        <Composer caixa={caixa} rascunho={rascunho} onClose={() => setRascunho(null)}
+      {rascunho && caixaDe(rascunho.caixaId) && (
+        <Composer caixas={minhas.filter((c) => c.temSenha)} rascunho={rascunho} onClose={() => setRascunho(null)}
           onEnviado={() => { setRascunho(null); carregarLista(); carregarPastas(); }} />
       )}
     </div>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Paperclip, Send, X, Loader2 } from "lucide-react";
+import SelectMenu from "@/components/shared/SelectMenu";
 
 export type Rascunho = {
   modo: "novo" | "responder" | "responderTodos" | "encaminhar";
@@ -14,14 +15,18 @@ export type Rascunho = {
   citacaoHtml?: string; inReplyTo?: string; references?: string;
   respondendo?: { pasta: string; uid: number };
   encaminhar?: { pasta: string; uid: number; anexos: string[] };
+  /** Caixa que envia (resposta/encaminhamento = a caixa onde a mensagem chegou). */
+  caixaId?: string;
 };
 
 const TITULO: Record<Rascunho["modo"], string> = { novo: "Nova mensagem", responder: "Responder", responderTodos: "Responder a todos", encaminhar: "Encaminhar" };
 
-export default function Composer({ caixa, rascunho, onClose, onEnviado }: {
-  caixa: { id: string; nome: string; email: string };
+export default function Composer({ caixas, rascunho, onClose, onEnviado }: {
+  caixas: { id: string; nome: string; email: string }[];
   rascunho: Rascunho; onClose: () => void; onEnviado: () => void;
 }) {
+  const [caixaId, setCaixaId] = useState(rascunho.caixaId ?? caixas[0]?.id);
+  const caixa = caixas.find((c) => c.id === caixaId) ?? caixas[0];
   const [para, setPara] = useState(rascunho.para);
   const [cc, setCc] = useState(rascunho.cc);
   const [cco, setCco] = useState("");
@@ -63,7 +68,11 @@ export default function Composer({ caixa, rascunho, onClose, onEnviado }: {
       <DialogContent className="w-[min(48rem,calc(100vw-2rem))] sm:max-w-none">
         <DialogHeader><DialogTitle>{TITULO[rascunho.modo]}</DialogTitle></DialogHeader>
         <div className="space-y-2 text-sm">
-          <div className="flex items-center gap-2"><span className="w-14 text-xs text-muted-foreground">De</span><span>{caixa.nome} &lt;{caixa.email}&gt;</span></div>
+          <div className="flex items-center gap-2"><span className="w-14 text-xs text-muted-foreground">De</span>
+            {caixas.length > 1 && rascunho.modo === "novo" ? (
+              <SelectMenu value={caixa.id} onChange={setCaixaId} options={caixas.map((c) => ({ value: c.id, label: `${c.nome} <${c.email}>` }))} triggerClassName="h-8" />
+            ) : <span>{caixa.nome} &lt;{caixa.email}&gt;</span>}
+          </div>
           <div className="flex items-center gap-2">
             <span className="w-14 text-xs text-muted-foreground">Para</span>
             <Input value={para} onChange={(e) => setPara(e.target.value)} placeholder="email@exemplo.com, outro@exemplo.com" className="h-8 flex-1" autoFocus={!para} />
