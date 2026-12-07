@@ -273,7 +273,7 @@ function ProjetosEmAndamento() {
                   "w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm transition-colors",
                   active
                     ? "bg-primary/10 text-primary font-medium"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                    : "text-foreground hover:bg-muted"
                 )}
               >
                 <ProgressoCirculo
@@ -685,10 +685,10 @@ export default function Sidebar() {
                               "w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[13px] transition-colors",
                               active
                                 ? "bg-primary/10 text-primary font-medium"
-                                : "text-foreground/80 hover:bg-muted hover:text-foreground"
+                                : "text-foreground hover:bg-muted"
                             )}
                           >
-                            <Icon className={cn("w-4 h-4 shrink-0", active ? "text-primary" : "text-muted-foreground/70")} />
+                            <Icon className={cn("w-4 h-4 shrink-0", active ? "text-primary" : "text-foreground")} />
                             <span className="truncate flex-1 text-left">{item.label}</span>
                           </button>
                         );
