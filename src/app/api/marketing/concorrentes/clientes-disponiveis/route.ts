@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 
 // Clientes disponíveis para virar concorrente: exclui os que JÁ estão vinculados
 // a um concorrente. O parâmetro `exceto` mantém disponível o cliente já ligado
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   const usadosSet = new Set(usados.map((u) => u.clienteId));
 
   const clientes = await prisma.cliente.findMany({
-    where: { status: { not: "INATIVO" } },
+    where: { AND: [{ status: { not: "INATIVO" } }, await whereClientesDoEscopo()] },
     select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true, tipoPessoa: true },
     orderBy: { razaoSocial: "asc" },
     take: 1000,

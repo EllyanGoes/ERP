@@ -7,13 +7,14 @@ import { requireModulo } from "@/lib/permissions";
 import { CONTRATO_SELECT, proximoNumeroContrato, registrarEvento, sincronizarEventosProjetados } from "@/lib/contratos";
 import { camposAssinatura, listarAssinaturas } from "@/lib/assinaturas";
 import { emailsExtras } from "@/lib/asaas/cobranca";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 
 export async function GET(req: NextRequest) {
   const auth = await requireModulo("financeiro");
   if (!auth.ok) return auth.response;
   if (req.nextUrl.searchParams.get("clientes") === "1") {
     const clientes = await prismaSemEscopo.cliente.findMany({
-      where: { status: "ATIVO" }, orderBy: { razaoSocial: "asc" },
+      where: { AND: [{ status: "ATIVO" }, await whereClientesDoEscopo()] }, orderBy: { razaoSocial: "asc" },
       select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true, email: true },
     });
     return NextResponse.json({ data: clientes });

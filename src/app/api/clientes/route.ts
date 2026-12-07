@@ -5,6 +5,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { clienteSchema } from "@/lib/validations/cliente";
 import { garantirContaContabilCliente } from "@/lib/conta-contabil";
+import { whereClientesDoEscopo, vincularClienteEmpresa } from "@/lib/clientes-escopo";
+import { EMPRESA_PADRAO_ID } from "@/lib/prisma";
 
 // Mensagem amigável quando o CPF/CNPJ (campo único) já existe.
 function cpfCnpjEmUso(err: unknown): boolean {
@@ -31,6 +33,7 @@ export async function GET(req: NextRequest) {
 
   const where: any = {
     AND: [
+      await whereClientesDoEscopo(),
       q ? {
         OR: [
           { razaoSocial: { contains: q, mode: "insensitive" } },
@@ -67,7 +70,8 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
   }
-  const data = { ...parsed.data, cpfCnpj: parsed.data.cpfCnpj?.trim() || null };
+  const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
+  const data = { ...parsed.data, cpfCnpj: parsed.data.cpfCnpj?.trim() || null, empresas: [empresaId] };
   try {
     const cliente = await prisma.cliente.create({ data });
     // Cria (best-effort) a conta contábil analítica do cliente. Não bloqueia o
@@ -76,6 +80,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ data: cliente }, { status: 201 });
   } catch (err) {
     if (cpfCnpjEmUso(err)) {
+      // O cadastro é único no grupo: se outra empresa já tem este CPF/CNPJ, o
+      // cliente passa a valer também para esta (sem duplicar).
+      const existente = await prisma.cliente.findUnique({ where: { cpfCnpj: data.cpfCnpj! } });
+      if (existente && !existente.empresas.includes(empresaId)) {
+        await vincularClienteEmpresa(existente.id, empresaId);
+        return NextResponse.json({ data: { ...existente, empresas: [...existente.empresas, empresaId] }, aviso: "Este CPF/CNPJ já era cliente de outra empresa do grupo — o cadastro existente agora vale também para esta empresa." }, { status: 200 });
+      }
       return NextResponse.json(
         { error: "Já existe um cliente cadastrado com este CPF/CNPJ." },
         { status: 409 },

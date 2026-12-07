@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { listarPastasComCaminho } from "@/lib/documentos";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 
 // GET /api/contratos/lookups — fornecedores, clientes, usuários, centros e naturezas da empresa ativa.
 export async function GET() {
@@ -10,7 +11,7 @@ export async function GET() {
   if (!auth.ok) return auth.response;
   const [fornecedores, clientes, usuarios, centros, naturezas, categorias] = await Promise.all([
     prismaSemEscopo.fornecedor.findMany({ where: { ativo: true }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } }),
-    prismaSemEscopo.cliente.findMany({ where: { status: "ATIVO" }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } }),
+    prismaSemEscopo.cliente.findMany({ where: { AND: [{ status: "ATIVO" }, await whereClientesDoEscopo()] }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } }),
     prismaSemEscopo.usuario.findMany({ where: { ativo: true, convidado: false }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
     prisma.centroCusto.findMany({ where: { ativo: true }, orderBy: { codigo: "asc" }, select: { id: true, codigo: true, nome: true } }),
     prisma.naturezaFinanceira.findMany({ where: { ativo: true }, orderBy: [{ codigo: "asc" }, { nome: "asc" }], select: { id: true, codigo: true, nome: true, tipo: true } }),

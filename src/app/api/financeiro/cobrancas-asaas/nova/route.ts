@@ -13,6 +13,7 @@ import { recontabilizarTituloReceber } from "@/lib/contabilidade";
 import { generateDocNumber } from "@/lib/utils";
 import { integracaoAsaas, chaveServico } from "@/lib/asaas/config";
 import { enviarCobranca, type OpcoesCobranca } from "@/lib/asaas/cobranca";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 
 const meioDia = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`);
 function somaMeses(d: Date, n: number) {
@@ -28,7 +29,7 @@ export async function GET() {
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const integ = await integracaoAsaas(empresaId, false);
   const [clientes, naturezas] = await Promise.all([
-    prismaSemEscopo.cliente.findMany({ where: { status: "ATIVO" }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true, email: true } }),
+    prismaSemEscopo.cliente.findMany({ where: { AND: [{ status: "ATIVO" }, await whereClientesDoEscopo()] }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true, email: true } }),
     prismaSemEscopo.naturezaFinanceira.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, codigo: true } }).catch(() => []),
   ]);
   return NextResponse.json({

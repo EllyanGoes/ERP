@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 import PageHeader from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -9,9 +10,10 @@ import ExportarClientesButton from "@/components/clientes/ExportarClientesButton
 export const dynamic = "force-dynamic";
 
 export default async function ClientesPage() {
+  const esc = await whereClientesDoEscopo();
   const [clientes, counts, vinc] = await Promise.all([
-    prisma.cliente.findMany({ orderBy: { razaoSocial: "asc" } }),
-    prisma.cliente.groupBy({ by: ["status"], _count: true }),
+    prisma.cliente.findMany({ where: esc, orderBy: { razaoSocial: "asc" } }),
+    prisma.cliente.groupBy({ by: ["status"], where: esc, _count: true }),
     // Clientes mapeados na Inteligência Comercial = têm um Concorrente vinculado.
     prisma.concorrente.findMany({ where: { clienteId: { not: null } }, select: { clienteId: true } }),
   ]);

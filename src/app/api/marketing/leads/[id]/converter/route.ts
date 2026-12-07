@@ -49,6 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           cidade: lead.cidade,
           estado: lead.estado,
           observacoes: "Convertido do lead de marketing",
+          empresas: [auth.session.activeEmpresaId ?? "emp_tramontin"],
         },
       });
       clienteId = cliente.id;

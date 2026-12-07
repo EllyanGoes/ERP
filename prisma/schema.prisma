@@ -291,6 +291,9 @@ model Cliente {
   ie                     String?
   email                  String?
   emailsCobranca         String? // e-mails extras que recebem cobrança/NF (separados por vírgula)
+  // Empresas que VEEM este cliente (o cadastro é único no grupo — CPF/CNPJ único).
+  // Também vê quem tem pedido/título/contrato/cobrança com ele (lib/clientes-escopo.ts).
+  empresas               String[]               @default([])
   telefone               String?
   celular                String?
   status                 StatusCliente          @default(ATIVO)

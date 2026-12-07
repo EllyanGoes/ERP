@@ -3,10 +3,12 @@ import { notFound } from "next/navigation";
 import PageHeader from "@/components/shared/PageHeader";
 import PedidoForm from "@/components/pedidos-venda/PedidoForm";
 import { decimalToNumber } from "@/lib/utils";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 
 export const dynamic = "force-dynamic";
 
 export default async function EditarPedidoPage({ params }: { params: { id: string } }) {
+  const escClientes = await whereClientesDoEscopo();
   const [pedido, clientes, itens, itensComodatoRaw, movimentacoesComodato] = await Promise.all([
     prisma.pedidoVenda.findUnique({
       where: { id: params.id },
@@ -31,7 +33,7 @@ export default async function EditarPedidoPage({ params }: { params: { id: strin
         },
       },
     }),
-    prisma.cliente.findMany({ where: { status: "ATIVO" }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } }),
+    prisma.cliente.findMany({ where: { AND: [{ status: "ATIVO" }, escClientes] }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } }),
     prisma.item.findMany({
       where: { ativo: true, vendavel: true },
       orderBy: { codigo: "asc" },

@@ -2,13 +2,15 @@ import { prisma } from "@/lib/prisma";
 import PageHeader from "@/components/shared/PageHeader";
 import ComodatoClient from "@/components/comodato/ComodatoClient";
 import { decimalToNumber } from "@/lib/utils";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 
 export const dynamic = "force-dynamic";
 
 export default async function ComodatoPage() {
+  const escClientes = await whereClientesDoEscopo();
   const [clientes, itens, movimentos] = await Promise.all([
     prisma.cliente.findMany({
-      where: { status: "ATIVO" },
+      where: { AND: [{ status: "ATIVO" }, escClientes] },
       orderBy: { razaoSocial: "asc" },
       select: { id: true, razaoSocial: true, nomeFantasia: true },
     }),

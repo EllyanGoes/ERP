@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { getUserModulos, hasModulo } from "@/lib/permissions";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 
 // Resultado normalizado consumido pelo command palette (Cmd+K).
 export type SearchResult = {
@@ -53,6 +54,7 @@ export async function GET(req: NextRequest) {
       })
     : Promise.resolve([]);
 
+  const escClientes = await whereClientesDoEscopo();
   const [produtos, clientes, fornecedores, pedidosVenda, pedidosCompra, projetos, comprasSemPedido, entradasAvulsas] = await Promise.all([
     prisma.item.findMany({
       where: { OR: [{ codigo: ci }, { descricao: ci }] },
@@ -61,7 +63,7 @@ export async function GET(req: NextRequest) {
       orderBy: { codigo: "asc" },
     }),
     prisma.cliente.findMany({
-      where: { OR: [{ razaoSocial: ci }, { nomeFantasia: ci }, ...cpfOr] },
+      where: { AND: [{ OR: [{ razaoSocial: ci }, { nomeFantasia: ci }, ...cpfOr] }, escClientes] },
       select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true },
       take: TAKE,
       orderBy: { razaoSocial: "asc" },

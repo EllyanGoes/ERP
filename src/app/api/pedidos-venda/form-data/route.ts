@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireModulo } from "@/lib/permissions";
 import { decimalToNumber } from "@/lib/utils";
+import { whereClientesDoEscopo } from "@/lib/clientes-escopo";
 
 // Dados de apoio do formulário de pedido de venda — mesmo shape que a página
 // /pedidos-venda/novo busca no servidor. Usado pelo painel lateral de criação
@@ -11,8 +12,9 @@ export async function GET() {
   const auth = await requireModulo("comercial");
   if (!auth.ok) return auth.response;
 
+  const escClientes = await whereClientesDoEscopo();
   const [clientes, itens, itensComodatoRaw] = await Promise.all([
-    prisma.cliente.findMany({ where: { status: "ATIVO" }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } }),
+    prisma.cliente.findMany({ where: { AND: [{ status: "ATIVO" }, escClientes] }, orderBy: { razaoSocial: "asc" }, select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } }),
     prisma.item.findMany({
       where: { ativo: true, vendavel: true },
       orderBy: { codigo: "asc" },
