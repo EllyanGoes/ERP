@@ -12,6 +12,7 @@ import DataTable from "@/components/shared/DataTable";
 import EmpresaTag from "@/components/shared/EmpresaTag";
 import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import CobrancaAsaasPainel from "@/components/financeiro/CobrancaAsaasPainel";
+import ArquivoViewer, { type ArquivoVisualizavel } from "@/components/shared/ArquivoViewer";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePersistedState } from "@/lib/use-persisted-state";
@@ -24,7 +25,7 @@ import { Search, FileText, FileCode, RefreshCw, AlertTriangle, Settings } from "
 type Linha = {
   id: string; empresaId: string; numero: string | null; status: string; erro: string | null; valor: number;
   descricao: string; servico: string | null; emissao: string | null; criadaEm: string | null;
-  pdfUrl: string | null; xmlUrl: string | null; cliente: string | null; clienteId: string | null;
+  pdfUrl: string | null; xmlUrl: string | null; fiscalId: string | null; cliente: string | null; clienteId: string | null;
   titulo: { contaReceberId: string; numero: string; status: string; atual: boolean; contrato: { id: string; numero: string; titulo: string } | null } | null;
 };
 
@@ -56,6 +57,7 @@ export default function NotasAsaasPage() {
   const [semIntegracao, setSemIntegracao] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [detalhe, setDetalhe] = useState<Linha | null>(null);
+  const [pdf, setPdf] = useState<ArquivoVisualizavel | null>(null);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -133,7 +135,12 @@ export default function NotasAsaasPage() {
       const a = "inline-flex items-center gap-1 text-xs text-info hover:underline";
       return (
         <div className="flex flex-col gap-0.5" onClick={(e) => e.stopPropagation()}>
-          {l.pdfUrl && <a href={l.pdfUrl} target="_blank" rel="noreferrer" className={a} data-sem-popup><FileText className="w-3 h-3" /> PDF</a>}
+          {l.pdfUrl && (
+            <button type="button" className={a} onClick={() => setPdf({
+              url: l.fiscalId ? `/api/fiscal/notas/${l.fiscalId}/arquivo?tipo=danfe` : l.pdfUrl!,
+              nome: `NFSe-${l.numero ?? l.id}.pdf`, tipo: "application/pdf",
+            })}><FileText className="w-3 h-3" /> PDF</button>
+          )}
           {l.xmlUrl && <a href={l.xmlUrl} target="_blank" rel="noreferrer" className={a} data-sem-popup><FileCode className="w-3 h-3" /> XML</a>}
           {!l.pdfUrl && !l.xmlUrl && <span className="text-xs text-muted-foreground">—</span>}
         </div>
@@ -208,6 +215,8 @@ export default function NotasAsaasPage() {
           />
         )}
       </div>
+
+      {pdf && <ArquivoViewer arquivo={pdf} onClose={() => setPdf(null)} />}
 
       <Dialog open={!!detalhe} onOpenChange={(o) => { if (!o) { setDetalhe(null); carregar(); } }}>
         <DialogContent className="w-[min(48rem,calc(100vw-2rem))] sm:max-w-none">

@@ -1,10 +1,12 @@
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from "next/server";
 import { prismaSemEscopo, empresasDoEscopo } from "@/lib/prisma";
 import { requireModulo } from "@/lib/permissions";
 import { asaas, type ListaAsaas } from "@/lib/asaas/api";
 import { integracaoAsaas, PROVEDOR_ASAAS } from "@/lib/asaas/config";
+import { arquivarNotaAsaas } from "@/lib/asaas/fiscal";
 
 // Notas fiscais (NFS-e) da Asaas das empresas do escopo, lidas AO VIVO da
 // Asaas (GET /invoices) — inclui as avulsas criadas direto lá. Cada nota é
@@ -64,6 +66,14 @@ export async function GET(req: NextRequest) {
         try { nomesAsaas.set(cust, (await asaas<{ name: string }>(integ.cred, `/customers/${cust}`)).name); } catch { /* sem nome */ }
       }
 
+      // Arquivo fiscal (Fiscal → Notas emitidas): rede de segurança do webhook e carga das antigas.
+      for (const n of notas) if (n.number) await arquivarNotaAsaas(empresaId, integ.cred, n).catch(() => {});
+      const arquivadas = new Map<string, string>();
+      const marcar = async () => {
+        const nfs = await prismaSemEscopo.notaFiscal.findMany({ where: { empresaId, provedorRef: { in: notas.map((n) => `asaas:${n.id}`) } }, select: { id: true, provedorRef: true, danfeUrl: true } });
+        for (const f of nfs) if (f.provedorRef && f.danfeUrl) arquivadas.set(f.provedorRef.slice(6), f.id);
+      };
+      await marcar();
       for (const n of notas) {
         // A cobrança pode ter tido notas anteriores (rejeitadas/canceladas): o espelho é a nota ATUAL dela.
         const cob = cobs.find((c) => c.nfseId === n.id) ?? cobs.find((c) => !!n.payment && c.asaasPaymentId === n.payment && !c.nfseId);
@@ -74,6 +84,7 @@ export async function GET(req: NextRequest) {
             data: { nfseStatus: n.status, nfseNumero: n.number ?? null, nfsePdfUrl: n.pdfUrl ?? null, nfseXmlUrl: n.xmlUrl ?? null, nfseErro: erro },
           });
         }
+        // Arquivo fiscal (Fiscal → Notas emitidas): rede de segurança do webhook e carga das antigas.
         const cli = porCliente.get(n.customer);
         data.push({
           id: n.id,
@@ -87,6 +98,8 @@ export async function GET(req: NextRequest) {
           emissao: n.effectiveDate ?? null,
           criadaEm: n.dateCreated ?? null,
           pdfUrl: n.pdfUrl ?? null,
+          // PDF guardado no ERP (abre em popup pela rota do Fiscal); sem ele, o link da Asaas.
+          fiscalId: arquivadas.get(n.id) ?? null,
           xmlUrl: n.xmlUrl ?? null,
           cliente: cli ? cli.nomeFantasia || cli.razaoSocial : nomesAsaas.get(n.customer) ?? null,
           clienteId: cli?.id ?? null,

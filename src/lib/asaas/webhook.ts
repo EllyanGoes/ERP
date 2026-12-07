@@ -8,6 +8,7 @@ import { baixarTitulo } from "@/lib/baixa-titulo";
 import { recontabilizarTituloReceber } from "@/lib/contabilidade";
 import { STATUS_PAGO, type NotaAsaas, type PagamentoAsaas } from "./api";
 import { integracaoAsaas } from "./config";
+import { arquivarNotaAsaas, type NotaAsaasCompleta } from "./fiscal";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -80,7 +81,13 @@ export async function processarEvento(empresaId: string, ev: EventoAsaas): Promi
         nfseErro: nf.status === "ERROR" ? nf.statusDescription ?? "Erro na emissão" : null,
       },
     });
-    return n.count ? `nota ${nf.status}` : "nota desconhecida";
+    // Nota com número vai p/ o arquivo fiscal (Fiscal → Notas emitidas). Falha aqui não derruba o evento.
+    let arq = "";
+    if (nf.number) {
+      const integ = await integracaoAsaas(empresaId, false);
+      if (integ) arq = await arquivarNotaAsaas(empresaId, integ.cred, nf as NotaAsaasCompleta).then((r) => ` · fiscal ${r}`).catch((e) => ` · fiscal erro: ${(e as Error).message}`);
+    }
+    return (n.count ? `nota ${nf.status}` : "nota desconhecida") + arq;
   }
   return "ignorado";
 }

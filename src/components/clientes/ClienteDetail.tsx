@@ -10,6 +10,7 @@ import { Autoria } from "@/components/shared/Autoria";
 import { formatCPFCNPJ, formatDate, formatBRL, decimalToNumber } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { ExternalLink, MapPin, Crosshair, Loader2 } from "lucide-react";
+import ClienteNotasFiscais, { useNotasDoCliente } from "@/components/clientes/ClienteNotasFiscais";
 
 // Leaflet depende de `window` — carrega só no cliente.
 const LocalizacaoMapa = dynamic(() => import("@/components/shared/LocalizacaoMapa"), {
@@ -79,7 +80,8 @@ const STATUS_CONTA_COLOR: Record<string, string> = {
 };
 
 export default function ClienteDetail({ cliente, comodato, contaContabil, contasContabeis = [] }: ClienteDetailProps) {
-  const [tab, setTab] = useState<"dados" | "local" | "pedidos" | "contas" | "comodato" | "razao">("dados");
+  const [tab, setTab] = useState<"dados" | "local" | "pedidos" | "contas" | "notas" | "comodato" | "razao">("dados");
+  const notasFiscais = useNotasDoCliente(cliente.id);
   useTabTitle(cliente.nomeFantasia || cliente.razaoSocial);
 
   // Localização (geomarketing)
@@ -141,6 +143,7 @@ export default function ClienteDetail({ cliente, comodato, contaContabil, contas
     { key: "local",    label: "Localização" },
     { key: "pedidos",  label: `Pedidos de Venda (${cliente.pedidosVenda.length})` },
     { key: "contas",   label: `Contas a Receber (${cliente.contasReceber.length})` },
+    { key: "notas",    label: `Notas Fiscais${notasFiscais.notas ? ` (${notasFiscais.notas.length})` : ""}` },
     { key: "comodato", label: `Saldo Comodato (${comodatoSaldos.length})` },
     ...(temRazonete ? [{ key: "razao", label: "Razão Contábil" }] as const : []),
   ] as const;
@@ -422,6 +425,9 @@ export default function ClienteDetail({ cliente, comodato, contaContabil, contas
           ))}
         </div>
       )}
+
+      {/* ── NOTAS FISCAIS ─────────────────────────────────────────────── */}
+      {tab === "notas" && <ClienteNotasFiscais {...notasFiscais} />}
 
       {/* ── SALDO COMODATO ────────────────────────────────────────────── */}
       {tab === "comodato" && (

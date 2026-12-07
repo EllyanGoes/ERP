@@ -16,13 +16,14 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { usePersistedState } from "@/lib/use-persisted-state";
 import ImportarXmlFiscal from "@/components/fiscal/ImportarXmlFiscal";
 import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
+import ArquivoViewer, { type ArquivoVisualizavel } from "@/components/shared/ArquivoViewer";
 import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, TotalCompacto, cnpjFmt, useSelecao } from "@/components/fiscal/arquivo";
 import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import { cn } from "@/lib/utils";
 import { Download, Eye, FileSearch, FileText, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 
 type Nota = {
-  id: string; serie: number; numero: number | null; status: string; ambiente: string; dataEmissao: string; dataAutorizacao: string | null;
+  id: string; modelo: string; serie: number; numero: number | null; status: string; ambiente: string; dataEmissao: string; dataAutorizacao: string | null;
   chave: string | null; naturezaOperacao: string; destinatario: string; destinatarioDoc: string | null; vTotal: number; motivoRejeicao: string | null;
   pedido: { id: string; numero: string } | null; temDanfe: boolean; temXml: boolean; origem: string; etiquetas: string[];
 };
@@ -61,6 +62,7 @@ export default function NotasEmitidasPage() {
   const [aberta, setAberta] = useState<string | null>(null); // emissão pelo ERP (rascunho/acompanhamento)
   const [visual, setVisual] = useState<number | null>(null); // visualizador (DANFE)
   const [faltantes, setFaltantes] = useState(false);
+  const [pdf, setPdf] = useState<ArquivoVisualizavel | null>(null); // NFS-e: PDF em popup
   const [erro, setErro] = useState("");
   const { sel, setSel, alternar } = useSelecao(`${status}|${de}|${ate}|${busca}|${campo}|${etiqueta}`);
 
@@ -76,14 +78,15 @@ export default function NotasEmitidasPage() {
   useEffect(() => { const t = setTimeout(carregar, temCache(urlLista) ? 0 : 250); return () => clearTimeout(t); }, [carregar, temCache, urlLista]);
 
   const lista = notas ?? [];
-  const comXml = lista.filter((n) => n.temXml);
-  const abrir = (n: Nota) => { const i = comXml.findIndex((x) => x.id === n.id); if (i >= 0) setVisual(i); else setAberta(n.id); };
+  const comXml = lista.filter((n) => n.temXml && n.modelo !== "NFSE");
+  const verPdf = (n: Nota) => setPdf({ url: `/api/fiscal/notas/${n.id}/arquivo?tipo=danfe`, nome: `${n.modelo === "NFSE" ? "NFSe" : "NFe"}-${n.numero ?? ""}.pdf`, tipo: "application/pdf" });
+  const abrir = (n: Nota) => { if (n.modelo === "NFSE") { if (n.temDanfe) verPdf(n); return; } const i = comXml.findIndex((x) => x.id === n.id); if (i >= 0) setVisual(i); else setAberta(n.id); };
   return (
     <div>
       <PageHeader title="Notas emitidas"
         actions={<div className="flex gap-2">
           <AjudaBotao>
-            <p>Arquivo das NF-e/NFC-e de saída da empresa — importadas do XML ou emitidas pelo ERP.</p>
+            <p>Arquivo das NF-e/NFC-e/NFS-e de saída da empresa — importadas do XML, emitidas pelo ERP ou (NFS-e) vindas sozinhas da Asaas quando a empresa tem a integração.</p>
             <p>A SEFAZ não fornece a lista das notas que a própria empresa emitiu: elas ficam no sistema que as emitiu. Exporte os XMLs desse emissor (ou peça ao contador) e use <b className="text-foreground">Importar XMLs</b> — o ERP separa sozinho emitidas, recebidas, CT-e e cancelamentos.</p>
             <p>Notas em que a empresa também é a transportadora chegam sozinhas pela SEFAZ. <b className="text-foreground">Notas faltantes</b> mostra os buracos na numeração (XMLs que ainda faltam importar).</p>
           </AjudaBotao>
@@ -125,18 +128,18 @@ export default function NotasEmitidasPage() {
                   <tr key={n.id} className={cn("group relative hover:bg-muted/40 cursor-pointer", sel.has(n.id) && "bg-info/5")} onClick={() => abrir(n)}>
                     <td className="px-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="rounded" checked={sel.has(n.id)} onChange={() => alternar(n.id)} /></td>
                     <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">{dataBr(n.dataEmissao)}</td>
-                    <td className="px-3 py-1.5 whitespace-nowrap font-medium">{n.numero ?? "—"}<span className="text-xs text-muted-foreground font-normal">{n.numero ? ` / ${n.serie}` : ""}</span>{n.ambiente === "HOMOLOGACAO" && <span className="ml-1 text-[10px] text-warning">teste</span>}</td>
+                    <td className="px-3 py-1.5 whitespace-nowrap font-medium">{n.modelo === "NFSE" && <span className="mr-1 text-[10px] rounded bg-info/15 text-info px-1 py-0.5 font-normal">NFS-e</span>}{n.numero ?? "—"}<span className="text-xs text-muted-foreground font-normal">{n.numero ? ` / ${n.serie}` : ""}</span>{n.ambiente === "HOMOLOGACAO" && <span className="ml-1 text-[10px] text-warning">teste</span>}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{fmt(n.vTotal)}</td>
                     <td className="px-3 py-1.5"><p className="truncate max-w-[20rem]">{n.destinatario}</p><p className="text-xs text-muted-foreground">{cnpjFmt(n.destinatarioDoc)}</p></td>
                     <td className="px-3 py-1.5 text-xs text-muted-foreground">{n.naturezaOperacao}</td>
                     <td className="px-3 py-1.5"><span className={cn("text-xs rounded px-1.5 py-0.5", s.cls)} title={n.motivoRejeicao ?? undefined}>{s.label}</span></td>
-                    <td className="px-3 py-1.5 text-xs">{n.pedido?.numero ?? (n.origem === "IMPORTADA" ? <span className="text-muted-foreground">XML importado</span> : "—")}</td>
+                    <td className="px-3 py-1.5 text-xs">{n.pedido?.numero ?? (n.origem === "IMPORTADA" ? <span className="text-muted-foreground">XML importado</span> : n.origem === "ASAAS" ? <span className="text-muted-foreground">Asaas</span> : "—")}</td>
                     <td className="px-3 py-1.5 text-xs"><EtiquetasChips etiquetas={n.etiquetas} /></td>
                     <td className="p-0 w-0">
                       <AcoesLinha>
                         <AcaoLinhaBtn onClick={() => abrir(n)}><Eye className="w-3.5 h-3.5" /> Visualizar</AcaoLinhaBtn>
                         {n.temXml && <AcaoLinhaBtn onClick={() => window.open(`/api/fiscal/notas/${n.id}/arquivo?tipo=xml`, "_blank")}><Download className="w-3.5 h-3.5" /> XML</AcaoLinhaBtn>}
-                        {n.temDanfe && <AcaoLinhaBtn onClick={() => window.open(`/api/fiscal/notas/${n.id}/arquivo?tipo=danfe`, "_blank")}><FileText className="w-3.5 h-3.5" /> DANFE (PDF)</AcaoLinhaBtn>}
+                        {n.temDanfe && <AcaoLinhaBtn onClick={() => verPdf(n)}><FileText className="w-3.5 h-3.5" /> {n.modelo === "NFSE" ? "Nota (PDF)" : "DANFE (PDF)"}</AcaoLinhaBtn>}
                         {n.origem === "ERP" && <AcaoLinhaBtn onClick={() => setAberta(n.id)}><Send className="w-3.5 h-3.5" /> Emissão</AcaoLinhaBtn>}
                       </AcoesLinha>
                     </td>
@@ -147,6 +150,7 @@ export default function NotasEmitidasPage() {
           </table>
         </div>
       </div>
+      {pdf && <ArquivoViewer arquivo={pdf} onClose={() => setPdf(null)} />}
       <DocumentoViewer tipo="emitida" ids={comXml.map((n) => n.id)} indice={visual} onIndice={setVisual} onFechar={() => setVisual(null)} onAlterado={carregar} />
       <NovaNotaDialog open={nova} operacoes={operacoes} onFechar={() => setNova(false)} onCriada={(id) => { setNova(false); carregar(); setAberta(id); }} />
       <NotaDialog id={aberta} onFechar={() => { setAberta(null); carregar(); }} />
@@ -169,7 +173,7 @@ function FaltantesDialog({ open, onFechar }: { open: boolean; onFechar: () => vo
         {data?.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma nota emitida no arquivo ainda.</p>}
         {data?.map((g) => (
           <div key={`${g.modelo}-${g.serie}`} className="rounded-lg border border-border p-3 space-y-2">
-            <p className="text-sm"><b>{g.modelo === "NFCE" ? "NFC-e" : "NF-e"} série {g.serie}</b> · do nº {g.menor} ao {g.maior} · {g.total} no arquivo · {g.faltam ? <span className="text-warning font-medium">{g.faltam} faltando</span> : <span className="text-success">sequência completa</span>}</p>
+            <p className="text-sm"><b>{g.modelo === "NFCE" ? "NFC-e" : g.modelo === "NFSE" ? "NFS-e" : "NF-e"} série {g.serie}</b> · do nº {g.menor} ao {g.maior} · {g.total} no arquivo · {g.faltam ? <span className="text-warning font-medium">{g.faltam} faltando</span> : <span className="text-success">sequência completa</span>}</p>
             {g.faixas.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {g.faixas.map((f) => <span key={f.de} className="rounded bg-warning/10 text-warning px-2 py-0.5 text-xs" title={`Entre ${dataBr(f.entre[0])} e ${dataBr(f.entre[1])}`}>{f.de === f.ate ? f.de : `${f.de}–${f.ate}`}</span>)}
