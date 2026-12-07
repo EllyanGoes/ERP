@@ -32,6 +32,7 @@ import {
   Filter, UserPlus, Globe, Globe2, LineChart,
   QrCode,
   Fuel,
+  History,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { allModules } from "@/lib/nav-menu";
@@ -84,6 +85,7 @@ export type RouteEntry = {
 // ── Registry ──────────────────────────────────────────────────────────────────
 const ROTAS_MANUAIS: RouteEntry[] = [
   { href: "/inicio",                               label: "Início",                  group: "Início",         section: "Geral",            icon: LayoutDashboard, keywords: "boas-vindas home inicio" },
+  { href: "/atualizacoes",                         label: "Histórico de atualizações", group: "Início",       section: "Geral",            icon: History, keywords: "atualizações novidades changelog versão release notas o que mudou correções" },
   { href: "/",                                     label: "Dashboard",               group: "Início",         section: "Geral",            icon: LayoutDashboard },
 
   { href: "/empresa/filiais",                      label: "Filiais",                 group: "Cadastros",      section: "Geral",            icon: GitBranch },

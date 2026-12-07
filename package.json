@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "prisma generate && NODE_OPTIONS=--max-old-space-size=4096 next dev",
+    "prebuild": "node scripts/gerar-changelog.mjs",
     "build": "prisma migrate deploy && NODE_OPTIONS=--max-old-space-size=4096 next build",
     "postinstall": "prisma generate",
     "start": "next start",

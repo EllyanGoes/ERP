@@ -7,7 +7,8 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useTemaConta } from "@/lib/ui-prefs";
-import { ChevronRight, HelpCircle, LogOut, Monitor, Moon, Settings, ShieldCheck, Sun, User } from "lucide-react";
+import { ChevronRight, HelpCircle, History, LogOut, Monitor, Moon, Settings, ShieldCheck, Sun, User } from "lucide-react";
+import { ATUALIZACOES_VISTO_KEY } from "@/lib/atualizacoes";
 import { useDirtyFormContext } from "@/lib/dirty-form-context";
 import { useSession } from "@/lib/session-context";
 import { useShortcuts } from "@/lib/shortcuts-context";
@@ -48,11 +49,28 @@ export default function UserMenu() {
 
   useEffect(() => { setMounted(true); }, []);
 
+  // Há atualização que o usuário ainda não viu no Histórico? (bolinha no avatar/item)
+  const [temNovidade, setTemNovidade] = useState(false);
+  useEffect(() => {
+    let ultimo: string | null = null;
+    const checar = () => {
+      try { setTemNovidade(!!ultimo && localStorage.getItem(ATUALIZACOES_VISTO_KEY) !== ultimo); } catch { /* ignore */ }
+    };
+    fetch("/api/atualizacoes?limit=1").then((r) => (r.ok ? r.json() : null)).then((j) => {
+      ultimo = j?.ultimo ?? null;
+      // Primeiro acesso: não marca o histórico inteiro como novidade.
+      try { if (ultimo && localStorage.getItem(ATUALIZACOES_VISTO_KEY) === null) localStorage.setItem(ATUALIZACOES_VISTO_KEY, ultimo); } catch { /* ignore */ }
+      checar();
+    }).catch(() => {});
+    window.addEventListener("atualizacoes:vistas", checar);
+    return () => window.removeEventListener("atualizacoes:vistas", checar);
+  }, []);
+
   function handleToggle() {
     if (!btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
     // Abre para baixo, alinhado à direita do avatar (canto superior direito).
-    setPos({ top: r.bottom + 6, left: Math.max(8, r.right - 224) });
+    setPos({ top: r.bottom + 6, left: Math.max(8, r.right - 240) });
     setOpen((p) => !p);
   }
 
@@ -80,7 +98,7 @@ export default function UserMenu() {
         onClick={handleToggle}
         title={user ? `${user.nome} · ${user.email}` : "Usuário"}
         className={cn(
-          "flex items-center justify-center w-9 h-9 rounded-lg transition-colors",
+          "relative flex items-center justify-center w-9 h-9 rounded-lg transition-colors",
           open ? "bg-muted" : "hover:bg-muted"
         )}
         aria-label="Menu do usuário"
@@ -91,12 +109,13 @@ export default function UserMenu() {
         )}>
           {userInitials}
         </div>
+        {temNovidade && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-primary ring-2 ring-background" aria-label="Há atualizações novas" />}
       </button>
 
       {mounted && open && createPortal(
         <div
           ref={dropRef}
-          className="fixed z-[9999] w-56 rounded-xl bg-popover text-popover-foreground border border-border shadow-[0_8px_32px_rgba(0,0,0,0.14)] overflow-hidden"
+          className="fixed z-[9999] w-60 rounded-xl bg-popover text-popover-foreground border border-border shadow-[0_8px_32px_rgba(0,0,0,0.14)] overflow-hidden"
           style={{ top: pos.top, left: pos.left }}
         >
           {/* User info */}
@@ -165,6 +184,14 @@ export default function UserMenu() {
               Atalhos do teclado
               <span className="ml-auto text-xs text-muted-foreground">?</span>
             </button>
+            <button
+              onClick={() => { setOpen(false); attemptNavigate(() => router.push("/atualizacoes")); }}
+              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
+            >
+              <History className="w-4 h-4 text-muted-foreground" />
+              Histórico de atualizações
+              {temNovidade && <span className="ml-auto w-2 h-2 rounded-full bg-primary" />}
+            </button>
           </div>
 
           <div className="border-t border-border py-1">
@@ -178,9 +205,13 @@ export default function UserMenu() {
           </div>
 
           {/* Versão do sistema: data do build + commit (discreto, no rodapé do menu). */}
-          <div className="border-t border-border px-4 py-1.5 text-[10px] text-muted-foreground/70 tabular-nums select-text" title={`Commit ${VERSAO.commit} · build ${VERSAO.quando}`}>
+          <button
+            onClick={() => { setOpen(false); attemptNavigate(() => router.push("/atualizacoes")); }}
+            className="block w-full text-left border-t border-border px-4 py-1.5 text-[10px] text-muted-foreground/70 tabular-nums hover:text-muted-foreground hover:bg-muted/50 transition-colors"
+            title={`Commit ${VERSAO.commit} · build ${VERSAO.quando} — ver histórico de atualizações`}
+          >
             Versão {VERSAO.rotulo}
-          </div>
+          </button>
         </div>,
         document.body
       )}
