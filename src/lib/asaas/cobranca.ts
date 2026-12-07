@@ -244,7 +244,7 @@ async function reenviarNotaExistente(integ: IntegracaoAsaas, nfseId: string): Pr
 export async function reemitirNfse(contaReceberId: string): Promise<ResultadoEnvio> {
   const cob = await prismaSemEscopo.cobrancaAsaas.findUnique({
     where: { contaReceberId },
-    include: { contaReceber: { select: { descricao: true, contrato: { select: { numero: true, titulo: true, cobrancaDescricaoNfse: true, cobrancaServicoNfse: true } }, cliente: { select: { razaoSocial: true } }, dataCompetencia: true, dataVencimento: true } } },
+    include: { contaReceber: { select: { clienteId: true, descricao: true, contrato: { select: { numero: true, titulo: true, cobrancaDescricaoNfse: true, cobrancaServicoNfse: true } }, cliente: { select: { razaoSocial: true } }, dataCompetencia: true, dataVencimento: true } } },
   });
   if (!cob?.asaasPaymentId) return { ok: false, erro: "Título sem cobrança na Asaas." };
   if (cob.nfseStatus && !["ERROR", "CANCELED"].includes(cob.nfseStatus)) return { ok: false, erro: "A nota desta cobrança já foi emitida/agendada." };
@@ -254,6 +254,8 @@ export async function reemitirNfse(contaReceberId: string): Promise<ResultadoEnv
     const op = (cob.opcoes ?? {}) as OpcoesCobranca;
     const servico = servicoDaCobranca(integ.config.descricaoServico, cob.contaReceber, op.descricaoNfse);
     const chave = op.servico ?? cob.contaReceber.contrato?.cobrancaServicoNfse;
+    // E-mails extras do cliente (additionalEmails) atualizados antes: a nota vai por e-mail ao autorizar.
+    await garantirClienteAsaas(integ, cob.contaReceber.clienteId).catch(() => {});
     // A Asaas não aceita outra nota na cobrança enquanto a rejeitada existe
     // ("Já existe uma nota fiscal agendada"). Primeiro reenvia a própria nota
     // (as mudanças no cadastro de serviço valem p/ as agendadas); se não der,
