@@ -189,8 +189,8 @@ export default function UserMenu() {
               className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
             >
               <History className="w-4 h-4 text-muted-foreground" />
-              Histórico de atualizações
-              {temNovidade && <span className="ml-auto w-2 h-2 rounded-full bg-primary" />}
+              <span className="whitespace-nowrap">Histórico de atualizações</span>
+              {temNovidade && <span className="ml-auto w-2 h-2 shrink-0 rounded-full bg-primary" />}
             </button>
           </div>
 

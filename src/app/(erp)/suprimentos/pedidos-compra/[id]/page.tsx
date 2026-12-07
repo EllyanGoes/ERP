@@ -467,11 +467,7 @@ async function openWAModal() {
 
     if (pedido.observacoes) lines.push(``, `_Obs: ${pedido.observacoes}_`);
 
-    // ── Link da compra (página única com as etapas e a Timeline) ───────────────
-    if (typeof window !== "undefined") {
-      const url = `${window.location.origin}/compras/compra/${encodeURIComponent(numeroCompra)}?empresa=${encodeURIComponent(pedido.empresaId)}`;
-      lines.push(``, `🔗 ${url}`);
-    }
+    // Sem link no fim: o texto basta (decisão do dono 07/12).
 
     return lines.join("\n");
   }
