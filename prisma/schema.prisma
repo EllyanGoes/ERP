@@ -6249,6 +6249,7 @@ model Contrato {
   cobrancaCompetencia   String? // ANTERIOR (mês anterior ao vencimento) | ATUAL
   cobrancaDescricaoNfse String? // modelo da descrição do serviço na nota
   cobrancaEmitirNfse    Boolean                 @default(true)
+  cobrancaServicoNfse   String? // chave do serviço da NFS-e na config da Asaas (vazio = padrão)
   criadoPor            String?
   atualizadoPor        String?
   createdAt            DateTime                @default(now())
@@ -7241,6 +7242,8 @@ model CobrancaAsaas {
   nfsePdfUrl      String?
   nfseXmlUrl      String?
   nfseErro        String?
+  /// Escolhas da cobrança avulsa (forma, serviço/texto da NFS-e, juros, multa, desconto) — reusadas no reenvio.
+  opcoes          Json?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   contaReceber    ContaReceber @relation(fields: [contaReceberId], references: [id], onDelete: Cascade)

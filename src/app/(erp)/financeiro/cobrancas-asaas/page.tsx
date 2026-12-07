@@ -13,6 +13,7 @@ import EmpresaTag from "@/components/shared/EmpresaTag";
 import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
 import SelectMenu from "@/components/shared/SelectMenu";
 import CobrancaAsaasPainel from "@/components/financeiro/CobrancaAsaasPainel";
+import NovaCobrancaAsaas from "@/components/financeiro/NovaCobrancaAsaas";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useFilterBar, FilterBarToggle, FilterBarChips, CHIP_TRIGGER, type FiltroChip } from "@/components/shared/FilterBar";
@@ -21,7 +22,7 @@ import { useSession } from "@/lib/session-context";
 import { useTabTitle } from "@/lib/tabs-context";
 import { ROTULO_NFSE, ROTULO_STATUS } from "@/lib/asaas/api";
 import { formatBRL, formatDate, cn } from "@/lib/utils";
-import { Search, ListFilter, FileText, RefreshCw, Loader2, Zap, ExternalLink, AlertTriangle, Settings } from "lucide-react";
+import { Search, ListFilter, FileText, RefreshCw, Loader2, Zap, ExternalLink, AlertTriangle, Settings, Plus } from "lucide-react";
 
 type Linha = {
   id: string; empresaId: string; contaReceberId: string; titulo: string; tituloStatus: string; descricao: string;
@@ -70,6 +71,7 @@ export default function CobrancasAsaasPage() {
   const [carregando, setCarregando] = useState(true);
   const [detalhe, setDetalhe] = useState<Linha | null>(null);
   const [gerando, setGerando] = useState(false);
+  const [nova, setNova] = useState(false);
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
   const carregar = useCallback(async () => {
@@ -249,6 +251,10 @@ export default function CobrancasAsaasPage() {
             </>
           )}
           <FilterBarToggle bar={bar} chips={chips} />
+          <button onClick={() => setNova(true)} disabled={semIntegracao}
+            className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+            <Plus className="w-4 h-4" /> Criar cobrança
+          </button>
         </div>
         <FilterBarChips bar={bar} chips={chips} />
 
@@ -299,6 +305,8 @@ export default function CobrancasAsaasPage() {
           />
         )}
       </div>
+
+      <NovaCobrancaAsaas open={nova} onClose={() => setNova(false)} onCriada={(texto, comErro) => { setAviso({ tipo: comErro ? "erro" : "ok", texto }); carregar(); }} />
 
       <Dialog open={!!detalhe} onOpenChange={(o) => { if (!o) { setDetalhe(null); carregar(); } }}>
         <DialogContent className="w-[min(48rem,calc(100vw-2rem))] sm:max-w-none">

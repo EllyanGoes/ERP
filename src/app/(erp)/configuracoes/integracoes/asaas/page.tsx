@@ -18,7 +18,7 @@ const MASCARA = "••••••••";
 type Impostos = { retainIss: boolean; iss: number; pis: number; cofins: number; csll: number; inss: number; ir: number };
 type Config = {
   contaBancariaId: string | null; diasAntecedencia: number; emitirNfse: boolean;
-  servicoMunicipalId: string | null; servicoMunicipalCodigo: string | null; servicoMunicipalNome: string | null;
+  servicos: ServicoNfse[]; jurosMes: number; multa: number;
   descricaoServico: string; observacoesNfse: string; impostos: Impostos; cobrarContratos: boolean;
 };
 type Empresa = {
@@ -27,6 +27,7 @@ type Empresa = {
 };
 type Teste = { saldo: number; conta: { nome: string | null; cpfCnpj: string | null } | null; fiscal: { configurado: boolean; inscricaoMunicipal?: string | null; simplesNacional?: boolean; cnae?: string | null; credencialPrefeitura?: boolean } };
 type Servico = { id: string; descricao: string; iss: number | null };
+type ServicoNfse = { id: string | null; codigo: string | null; nome: string; iss: number; padrao: boolean };
 
 export default function IntegracaoAsaasPage() {
   const [lista, setLista] = useState<Empresa[]>([]);
@@ -134,7 +135,7 @@ export default function IntegracaoAsaasPage() {
         ) : (
           <>
             <div className="rounded-xl border border-info/30 bg-info/10 px-4 py-3 text-xs text-foreground leading-relaxed space-y-1">
-              <p><strong>Como funciona:</strong> todo dia o ERP olha os <strong>contratos de receita vigentes</strong> da empresa, gera a parcela no Contas a Receber {emp.config.diasAntecedencia} dias antes do vencimento e manda a cobrança para a Asaas, com a NFS-e emitida junto. A Asaas envia a fatura (PIX, boleto ou cartão) e a nota para o e-mail do cliente.</p>
+              <p><strong>Como funciona:</strong> todo dia o ERP olha os <strong>contratos de receita vigentes</strong> da empresa, gera a parcela no Contas a Receber no dia de emissão da assinatura (ou {emp.config.diasAntecedencia} dias antes do vencimento, se ela não tiver dia) e manda a cobrança para a Asaas, com a NFS-e emitida junto. A Asaas envia a fatura (PIX, boleto ou cartão) e a nota para o e-mail do cliente.</p>
               <p>Quando o cliente paga, a Asaas avisa o ERP e o título é <strong>baixado sozinho</strong> na conta escolhida abaixo, pelo valor líquido, com a tarifa da Asaas como taxa.</p>
             </div>
 
@@ -231,6 +232,17 @@ export default function IntegracaoAsaasPage() {
                   </div>
                 </div>
               </div>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Juros por atraso (% ao mês)</Label>
+                  <Input defaultValue={num(emp.config.jurosMes)} key={`${sel}-juros`} onBlur={(e) => setCfg({ jurosMes: lerNum(e.target.value) })} className="w-24 text-right" inputMode="decimal" placeholder="0" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Multa por atraso (%)</Label>
+                  <Input defaultValue={num(emp.config.multa)} key={`${sel}-multa`} onBlur={(e) => setCfg({ multa: lerNum(e.target.value) })} className="w-24 text-right" inputMode="decimal" placeholder="0" />
+                </div>
+                <p className="text-[11px] text-muted-foreground self-end">Padrão das cobranças automáticas; a cobrança avulsa pode mudar.</p>
+              </div>
               <label className="flex items-center gap-2.5 cursor-pointer">
                 <input type="checkbox" checked={emp.config.cobrarContratos} onChange={(e) => setCfg({ cobrarContratos: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
                 <span className="text-sm text-foreground">Cobrar os contratos de receita automaticamente
@@ -248,39 +260,62 @@ export default function IntegracaoAsaasPage() {
               {emp.config.emitirNfse && (
                 <>
                   <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Serviço municipal</Label>
-                    {emp.config.servicoMunicipalId || emp.config.servicoMunicipalCodigo ? (
-                      <div className="flex items-center gap-2 text-sm">
-                        <span className="rounded-lg border border-border bg-muted/40 px-3 py-2 flex-1">{emp.config.servicoMunicipalNome ?? emp.config.servicoMunicipalCodigo}</span>
-                        <Button type="button" variant="ghost" size="sm" onClick={() => setCfg({ servicoMunicipalId: null, servicoMunicipalCodigo: null, servicoMunicipalNome: null })}>Trocar</Button>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="flex gap-2">
-                          <Input value={buscaServico} onChange={(e) => setBuscaServico(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); buscarServicos(); } }}
-                            placeholder="Buscar na lista da prefeitura (ex.: desenvolvimento, licenciamento, 1.05)" />
-                          <Button type="button" variant="outline" onClick={buscarServicos} disabled={!emp.temChave || buscando} className="gap-1.5">
-                            {buscando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Buscar
-                          </Button>
-                        </div>
-                        {servicos && (
-                          <div className="max-h-56 overflow-y-auto rounded-lg border border-border divide-y divide-border">
-                            {servicos.length === 0 ? (
-                              <p className="px-3 py-2 text-xs text-muted-foreground">Nada encontrado. Se a prefeitura emite pelo Portal Nacional, informe o código do serviço abaixo.</p>
-                            ) : servicos.map((s) => (
-                              <button key={s.id} type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted"
-                                onClick={() => { setCfg({ servicoMunicipalId: s.id, servicoMunicipalCodigo: null, servicoMunicipalNome: s.descricao, ...(s.iss != null ? { impostos: { ...emp.config.impostos, iss: s.iss } } : {}) }); setServicos(null); }}>
-                                {s.descricao}{s.iss != null ? <span className="text-xs text-muted-foreground"> · ISS {String(s.iss).replace(".", ",")}%</span> : null}
-                              </button>
-                            ))}
+                    <Label className="text-xs text-muted-foreground">Serviços da nota</Label>
+                    <p className="text-[11px] text-muted-foreground">Os mesmos de Asaas → Notas Fiscais → Configurações → Serviços. Cada assinatura ou cobrança escolhe o seu; sem escolha vale o padrão.</p>
+                    {emp.config.servicos.length > 0 && (
+                      <div className="rounded-lg border border-border divide-y divide-border">
+                        {emp.config.servicos.map((sv, idx) => (
+                          <div key={`${sv.id ?? sv.codigo}-${idx}`} className="flex items-center gap-2 px-3 py-2 text-sm">
+                            <button type="button" title={sv.padrao ? "Serviço padrão" : "Tornar padrão"}
+                              onClick={() => setCfg({ servicos: emp.config.servicos.map((x, k) => ({ ...x, padrao: k === idx })) })}
+                              className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium", sv.padrao ? "border-success/40 bg-success/15 text-success" : "border-border text-muted-foreground hover:bg-muted")}>
+                              {sv.padrao ? "padrão" : "tornar padrão"}
+                            </button>
+                            <span className="flex-1 min-w-0 truncate" title={sv.nome}>{sv.nome || sv.codigo}</span>
+                            <span className="text-[10px] uppercase text-muted-foreground">ISS %</span>
+                            <Input className="h-7 w-16 text-right text-xs" inputMode="decimal" defaultValue={num(sv.iss)} key={`${sel}-iss-${idx}-${sv.id ?? sv.codigo}`}
+                              onBlur={(e) => setCfg({ servicos: emp.config.servicos.map((x, k) => (k === idx ? { ...x, iss: lerNum(e.target.value) } : x)) })} />
+                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground"
+                              onClick={() => { const rest = emp.config.servicos.filter((_, k) => k !== idx); setCfg({ servicos: rest.map((x, k) => ({ ...x, padrao: rest.some((y) => y.padrao) ? x.padrao : k === 0 })) }); }}>Remover</Button>
                           </div>
-                        )}
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-muted-foreground shrink-0">ou código do serviço:</span>
-                          <Input className="h-8 w-40 text-xs" placeholder="ex.: 01.05" onBlur={(e) => { const v = e.target.value.trim(); if (v) setCfg({ servicoMunicipalCodigo: v, servicoMunicipalId: null, servicoMunicipalNome: v }); }} />
-                        </div>
-                      </>
+                        ))}
+                      </div>
                     )}
+                    <div className="flex gap-2">
+                      <Input value={buscaServico} onChange={(e) => setBuscaServico(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); buscarServicos(); } }}
+                        placeholder="Adicionar: buscar na lista da prefeitura (ex.: suporte, licenciamento, 01.07)" />
+                      <Button type="button" variant="outline" onClick={buscarServicos} disabled={!emp.temChave || buscando} className="gap-1.5">
+                        {buscando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Buscar
+                      </Button>
+                    </div>
+                    {servicos && (
+                      <div className="max-h-56 overflow-y-auto rounded-lg border border-border divide-y divide-border">
+                        {servicos.length === 0 ? (
+                          <p className="px-3 py-2 text-xs text-muted-foreground">Nada encontrado. Se a prefeitura emite pelo Portal Nacional, informe o código do serviço abaixo.</p>
+                        ) : servicos.map((x) => (
+                          <button key={x.id} type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted"
+                            onClick={() => {
+                              if (!emp.config.servicos.some((y) => y.id === x.id)) {
+                                setCfg({ servicos: [...emp.config.servicos, { id: x.id, codigo: null, nome: x.descricao, iss: x.iss ?? 0, padrao: emp.config.servicos.length === 0 }] });
+                              }
+                              setServicos(null); setBuscaServico("");
+                            }}>
+                            {x.descricao}{x.iss != null ? <span className="text-xs text-muted-foreground"> · ISS da prefeitura {String(x.iss).replace(".", ",")}%</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground shrink-0">ou adicionar pelo código:</span>
+                      <Input className="h-8 w-40 text-xs" placeholder="ex.: 01.05" onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        e.preventDefault();
+                        const v = (e.target as HTMLInputElement).value.trim();
+                        if (v && !emp.config.servicos.some((y) => y.codigo === v)) setCfg({ servicos: [...emp.config.servicos, { id: null, codigo: v, nome: v, iss: 0, padrao: emp.config.servicos.length === 0 }] });
+                        (e.target as HTMLInputElement).value = "";
+                      }} />
+                    </div>
+                    {emp.config.servicos.length === 0 && <p className="text-[11px] text-warning">Sem serviço a nota não sai — adicione pelo menos um.</p>}
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs text-muted-foreground">Descrição do serviço na nota</Label>
@@ -292,12 +327,12 @@ export default function IntegracaoAsaasPage() {
                     <Textarea rows={2} value={emp.config.observacoesNfse} onChange={(e) => setCfg({ observacoesNfse: e.target.value })} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Impostos (%)</Label>
-                    <div className="grid grid-cols-6 gap-2">
-                      {(["iss", "pis", "cofins", "csll", "inss", "ir"] as const).map((k) => (
+                    <Label className="text-xs text-muted-foreground">Retenções federais (%) — o ISS fica em cada serviço</Label>
+                    <div className="grid grid-cols-5 gap-2">
+                      {(["pis", "cofins", "csll", "inss", "ir"] as const).map((k) => (
                         <div key={k} className="space-y-0.5">
                           <span className="text-[10px] uppercase text-muted-foreground">{k}</span>
-                          <Input className="h-8 text-right text-xs" inputMode="decimal" defaultValue={num(emp.config.impostos[k])} key={`${sel}-${k}-${emp.config.servicoMunicipalId ?? ""}`}
+                          <Input className="h-8 text-right text-xs" inputMode="decimal" defaultValue={num(emp.config.impostos[k])} key={`${sel}-${k}`}
                             onBlur={(e) => setImp({ [k]: lerNum(e.target.value) } as Partial<Impostos>)} />
                         </div>
                       ))}

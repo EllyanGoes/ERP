@@ -12,6 +12,13 @@ export const PROVEDOR_ASAAS = "ASAAS";
 /** Impostos da NFS-e em % (formato da Asaas: taxes.{iss, pis, ...}). */
 export type ImpostosNfse = { retainIss: boolean; iss: number; pis: number; cofins: number; csll: number; inss: number; ir: number };
 
+/**
+ * Serviço da NFS-e cadastrado na Asaas (Notas Fiscais → Configurações →
+ * Serviços). `id` = municipalServiceId da Asaas; `codigo` quando a prefeitura
+ * só aceita código. Cada assinatura/cobrança escolhe o seu; sem escolha vale o padrão.
+ */
+export type ServicoNfse = { id: string | null; codigo: string | null; nome: string; iss: number; padrao: boolean };
+
 export type ConfigAsaas = {
   /** Conta bancária do ERP que representa o saldo na Asaas (baixa automática cai aqui). */
   contaBancariaId: string | null;
@@ -19,9 +26,11 @@ export type ConfigAsaas = {
   diasAntecedencia: number;
   /** Emitir NFS-e junto com a cobrança. */
   emitirNfse: boolean;
-  servicoMunicipalId: string | null;
-  servicoMunicipalCodigo: string | null;
-  servicoMunicipalNome: string | null;
+  /** Serviços da NFS-e (vários; um é o padrão). */
+  servicos: ServicoNfse[];
+  /** Juros ao mês (%) e multa (%) por atraso, aplicados nas cobranças. */
+  jurosMes: number;
+  multa: number;
   /** Descrição padrão do serviço na nota (a assinatura pode ter a sua). Variáveis: {titulo}, {competencia}, {competencia_mm}, {contrato}, {cliente}. */
   descricaoServico: string;
   observacoesNfse: string;
@@ -34,9 +43,9 @@ export const CONFIG_PADRAO: ConfigAsaas = {
   contaBancariaId: null,
   diasAntecedencia: 10,
   emitirNfse: true,
-  servicoMunicipalId: null,
-  servicoMunicipalCodigo: null,
-  servicoMunicipalNome: null,
+  servicos: [],
+  jurosMes: 0,
+  multa: 0,
   descricaoServico: "Referente a {titulo} — competência de {competencia}",
   observacoesNfse: "",
   impostos: { retainIss: false, iss: 0, pis: 0, cofins: 0, csll: 0, inss: 0, ir: 0 },
@@ -52,9 +61,9 @@ export function normalizarConfig(v: unknown): ConfigAsaas {
     contaBancariaId: str(o.contaBancariaId),
     diasAntecedencia: Math.max(0, Math.min(60, Math.round(num(o.diasAntecedencia, CONFIG_PADRAO.diasAntecedencia)))),
     emitirNfse: o.emitirNfse ?? CONFIG_PADRAO.emitirNfse,
-    servicoMunicipalId: str(o.servicoMunicipalId),
-    servicoMunicipalCodigo: str(o.servicoMunicipalCodigo),
-    servicoMunicipalNome: str(o.servicoMunicipalNome),
+    servicos: normalizarServicos(o),
+    jurosMes: Math.max(0, Math.min(10, num(o.jurosMes))),
+    multa: Math.max(0, Math.min(10, num(o.multa))),
     descricaoServico: str(o.descricaoServico) ?? CONFIG_PADRAO.descricaoServico,
     observacoesNfse: typeof o.observacoesNfse === "string" ? o.observacoesNfse : "",
     impostos: {
@@ -63,6 +72,31 @@ export function normalizarConfig(v: unknown): ConfigAsaas {
     },
     cobrarContratos: o.cobrarContratos ?? CONFIG_PADRAO.cobrarContratos,
   };
+}
+
+type ConfigLegada = { servicos?: unknown; servicoMunicipalId?: unknown; servicoMunicipalCodigo?: unknown; servicoMunicipalNome?: unknown; impostos?: { iss?: unknown } };
+
+/** Lista de serviços; config antiga (um serviço só) vira lista de um. Garante exatamente um padrão. */
+function normalizarServicos(o: ConfigLegada): ServicoNfse[] {
+  const str = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : null);
+  const num = (x: unknown) => (typeof x === "number" && isFinite(x) ? x : typeof x === "string" && isFinite(Number(x.replace(",", "."))) ? Number(x.replace(",", ".")) : 0);
+  let lista: ServicoNfse[] = Array.isArray(o.servicos)
+    ? (o.servicos as Record<string, unknown>[]).map((x) => ({ id: str(x?.id), codigo: str(x?.codigo), nome: str(x?.nome) ?? str(x?.codigo) ?? "", iss: num(x?.iss), padrao: !!x?.padrao }))
+        .filter((x) => x.id || x.codigo)
+    : [];
+  if (!lista.length && (str(o.servicoMunicipalId) || str(o.servicoMunicipalCodigo))) {
+    lista = [{ id: str(o.servicoMunicipalId), codigo: str(o.servicoMunicipalCodigo), nome: str(o.servicoMunicipalNome) ?? str(o.servicoMunicipalCodigo) ?? "", iss: num(o.impostos?.iss), padrao: true }];
+  }
+  const iPadrao = Math.max(0, lista.findIndex((x) => x.padrao));
+  return lista.map((x, i) => ({ ...x, padrao: i === iPadrao }));
+}
+
+/** Chave estável do serviço (o que a assinatura/cobrança guarda). */
+export const chaveServico = (s: Pick<ServicoNfse, "id" | "codigo">) => s.id ?? `cod:${s.codigo}`;
+
+/** Serviço escolhido (pela chave) ou o padrão. */
+export function servicoNfse(cfg: ConfigAsaas, chave?: string | null): ServicoNfse | null {
+  return (chave ? cfg.servicos.find((s) => chaveServico(s) === chave) : null) ?? cfg.servicos.find((s) => s.padrao) ?? cfg.servicos[0] ?? null;
 }
 
 export const guardarSegredo = (v: string) => (cofreConfigurado() ? cifrar(v) : v);

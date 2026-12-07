@@ -21,6 +21,7 @@ export function camposAssinatura(b: Record<string, unknown>) {
   if (b.cobrancaForma !== undefined) out.cobrancaForma = FORMAS_ASSINATURA.includes(b.cobrancaForma as never) ? b.cobrancaForma : "BOLETO";
   if (b.cobrancaCompetencia !== undefined) out.cobrancaCompetencia = b.cobrancaCompetencia === "ANTERIOR" ? "ANTERIOR" : "ATUAL";
   if (b.cobrancaDescricaoNfse !== undefined) out.cobrancaDescricaoNfse = typeof b.cobrancaDescricaoNfse === "string" && b.cobrancaDescricaoNfse.trim() ? b.cobrancaDescricaoNfse.trim() : null;
+  if (b.cobrancaServicoNfse !== undefined) out.cobrancaServicoNfse = typeof b.cobrancaServicoNfse === "string" && b.cobrancaServicoNfse ? b.cobrancaServicoNfse : null;
   if (b.cobrancaEmitirNfse !== undefined) out.cobrancaEmitirNfse = !!b.cobrancaEmitirNfse;
   if (b.cobrancaAutomatica !== undefined) out.cobrancaAutomatica = !!b.cobrancaAutomatica;
   if (b.centroCustoId !== undefined) out.centroCustoId = b.centroCustoId ? String(b.centroCustoId) : null;
@@ -77,7 +78,7 @@ export async function listarAssinaturas(empresaIds: string[], hoje = new Date())
       valor: t.valor ?? 0, periodicidade: t.periodicidade ?? "MENSAL", valorMensal: (t.valor ?? 0) / meses,
       inicio: c.inicio, fim: t.fim,
       diaVencimento: c.diaVencimento, cobrancaDiaEmissao: c.cobrancaDiaEmissao, cobrancaForma: c.cobrancaForma ?? "UNDEFINED",
-      cobrancaCompetencia: c.cobrancaCompetencia ?? "ATUAL", cobrancaDescricaoNfse: c.cobrancaDescricaoNfse, cobrancaEmitirNfse: c.cobrancaEmitirNfse,
+      cobrancaCompetencia: c.cobrancaCompetencia ?? "ATUAL", cobrancaDescricaoNfse: c.cobrancaDescricaoNfse, cobrancaEmitirNfse: c.cobrancaEmitirNfse, cobrancaServicoNfse: c.cobrancaServicoNfse,
       cobrancaAutomatica: c.cobrancaAutomatica, centroCustoId: c.centroCustoId, naturezaFinanceiraId: c.naturezaFinanceiraId,
       proxima: prox && ger && comp ? {
         vencimento: prox, geracao: ger, competencia: `${MESES_EXTENSO[comp.getUTCMonth()]} de ${comp.getUTCFullYear()}`,

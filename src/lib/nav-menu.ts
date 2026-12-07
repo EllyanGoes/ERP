@@ -23,6 +23,7 @@ import {
   ShoppingBag,
   CreditCard,
   Settings2,
+  Settings,
   CircleDot,
   Tag,
   Ruler,
@@ -97,7 +98,7 @@ export interface NavItem {
 }
 
 export interface SubSection {
-  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads";
+  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads" | "Asaas";
   items: NavItem[];
 }
 
@@ -278,11 +279,18 @@ export const mainModules: Module[] = [
         kind: "Processos",
         items: [
           { href: "/contas-receber",       label: "Contas a Receber",  icon: TrendingUp },
-          { href: "/financeiro/cobrancas-asaas", label: "Cobranças Asaas", icon: Receipt },
-          { href: "/financeiro/assinaturas", label: "Assinaturas", icon: Receipt },
           { href: "/contas-pagar",         label: "Contas a Pagar",    icon: TrendingDown },
           { href: "/financeiro/parcelamentos", label: "Parcelamentos", icon: Layers },
           { href: "/financeiro/encontro-de-contas", label: "Compensação Pagar/Receber", icon: ArrowLeftRight },
+        ],
+      },
+      // Asaas: cobrança (boleto/Pix/cartão) + NFS-e, avulsa ou recorrente.
+      {
+        kind: "Asaas",
+        items: [
+          { href: "/financeiro/cobrancas-asaas", label: "Cobranças", icon: Receipt },
+          { href: "/financeiro/assinaturas", label: "Assinaturas", icon: Repeat },
+          { href: "/configuracoes/integracoes/asaas", label: "Configuração Asaas", icon: Settings },
         ],
       },
       // "Outros": processos que ficam para o futuro — fora do fluxo do dia a dia.

@@ -31,12 +31,13 @@ type Assinatura = {
   cliente: { id: string; nome: string; razaoSocial: string; email: string | null; cpfCnpj: string | null } | null;
   valor: number; periodicidade: string; valorMensal: number; inicio: string; fim: string | null;
   diaVencimento: number | null; cobrancaDiaEmissao: number | null; cobrancaForma: string; cobrancaCompetencia: string;
-  cobrancaDescricaoNfse: string | null; cobrancaEmitirNfse: boolean; cobrancaAutomatica: boolean;
+  cobrancaDescricaoNfse: string | null; cobrancaEmitirNfse: boolean; cobrancaServicoNfse: string | null; cobrancaAutomatica: boolean;
   proxima: { vencimento: string; geracao: string; competencia: string; geraHoje: boolean } | null;
   ultima: { id: string; numero: string; status: string; vencimento: string | null; cobranca: string | null; nfse: string | null; nfseNumero: string | null } | null;
   historico: Hist[];
   totais: { cobrancas: number; recebido: number; emAberto: number };
 };
+type ServicoOp = { chave: string; nome: string; iss: number; padrao: boolean };
 type Cliente = { id: string; razaoSocial: string; nomeFantasia: string | null; cpfCnpj: string | null; email: string | null };
 
 const FORMA: Record<string, string> = { BOLETO: "Boleto (+ Pix)", PIX: "Pix", UNDEFINED: "Cliente escolhe" };
@@ -50,12 +51,12 @@ const DESCR_PADRAO = "Referente a {titulo} competência de {competencia}";
 type Form = {
   clienteId: string; titulo: string; valor: string; periodicidade: string; inicio: string; fim: string;
   diaVencimento: string; cobrancaDiaEmissao: string; cobrancaForma: string; cobrancaCompetencia: string;
-  cobrancaDescricaoNfse: string; cobrancaEmitirNfse: boolean;
+  cobrancaDescricaoNfse: string; cobrancaEmitirNfse: boolean; cobrancaServicoNfse: string;
 };
 const formVazio = (): Form => ({
   clienteId: "", titulo: "", valor: "", periodicidade: "MENSAL", inicio: new Date().toISOString().slice(0, 10), fim: "",
   diaVencimento: "10", cobrancaDiaEmissao: "1", cobrancaForma: "BOLETO", cobrancaCompetencia: "ANTERIOR",
-  cobrancaDescricaoNfse: DESCR_PADRAO, cobrancaEmitirNfse: true,
+  cobrancaDescricaoNfse: DESCR_PADRAO, cobrancaEmitirNfse: true, cobrancaServicoNfse: "",
 });
 
 function badgeCobranca(st: string | null) {
@@ -88,6 +89,7 @@ export default function AssinaturasPage() {
   const [detalheId, setDetalheId] = useState<string | null>(null);
   const [editando, setEditando] = useState<{ id: string | null; form: Form } | null>(null);
   const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [servicosNfse, setServicosNfse] = useState<ServicoOp[]>([]);
   const [salvando, setSalvando] = useState(false);
   const [erroForm, setErroForm] = useState<string | null>(null);
   const [acao, setAcao] = useState<string | null>(null);
@@ -101,6 +103,12 @@ export default function AssinaturasPage() {
     } finally { setCarregando(false); }
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
+  useEffect(() => { fetch("/api/financeiro/cobrancas-asaas/nova").then((r) => r.json()).then((j) => setServicosNfse(j.data?.integracao?.servicos ?? [])).catch(() => {}); }, []);
+  // Vindo do "Nova cobrança → Assinatura": abre o formulário direto.
+  useEffect(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("nova") === "1") abrirForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const detalhe = lista.find((a) => a.id === detalheId) ?? null;
 
@@ -122,13 +130,14 @@ export default function AssinaturasPage() {
   async function abrirForm(a?: Assinatura) {
     setErroForm(null);
     if (!clientes.length) fetch("/api/financeiro/assinaturas?clientes=1").then((r) => r.json()).then((j) => setClientes(j.data ?? []));
+    if (!servicosNfse.length) fetch("/api/financeiro/cobrancas-asaas/nova").then((r) => r.json()).then((j) => setServicosNfse(j.data?.integracao?.servicos ?? []));
     setEditando(a ? {
       id: a.id,
       form: {
         clienteId: a.cliente?.id ?? "", titulo: a.titulo, valor: String(a.valor), periodicidade: a.periodicidade, inicio: a.inicio.slice(0, 10), fim: a.fim?.slice(0, 10) ?? "",
         diaVencimento: String(a.diaVencimento ?? ""), cobrancaDiaEmissao: a.cobrancaDiaEmissao ? String(a.cobrancaDiaEmissao) : "",
         cobrancaForma: a.cobrancaForma, cobrancaCompetencia: a.cobrancaCompetencia,
-        cobrancaDescricaoNfse: a.cobrancaDescricaoNfse ?? "", cobrancaEmitirNfse: a.cobrancaEmitirNfse,
+        cobrancaDescricaoNfse: a.cobrancaDescricaoNfse ?? "", cobrancaEmitirNfse: a.cobrancaEmitirNfse, cobrancaServicoNfse: a.cobrancaServicoNfse ?? "",
       },
     } : { id: null, form: formVazio() });
   }
@@ -139,7 +148,7 @@ export default function AssinaturasPage() {
     try {
       const f = editando.form;
       const corpo = editando.id
-        ? { titulo: f.titulo, diaVencimento: f.diaVencimento, cobrancaDiaEmissao: f.cobrancaDiaEmissao || null, cobrancaForma: f.cobrancaForma, cobrancaCompetencia: f.cobrancaCompetencia, cobrancaDescricaoNfse: f.cobrancaDescricaoNfse, cobrancaEmitirNfse: f.cobrancaEmitirNfse }
+        ? { titulo: f.titulo, diaVencimento: f.diaVencimento, cobrancaDiaEmissao: f.cobrancaDiaEmissao || null, cobrancaForma: f.cobrancaForma, cobrancaCompetencia: f.cobrancaCompetencia, cobrancaDescricaoNfse: f.cobrancaDescricaoNfse, cobrancaEmitirNfse: f.cobrancaEmitirNfse, cobrancaServicoNfse: f.cobrancaServicoNfse }
         : { ...f, cobrancaDiaEmissao: f.cobrancaDiaEmissao || null };
       const r = await fetch(editando.id ? `/api/financeiro/assinaturas/${editando.id}` : "/api/financeiro/assinaturas", {
         method: editando.id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo),
@@ -315,7 +324,7 @@ export default function AssinaturasPage() {
                 <div><p className={lbl}>Próxima</p><p>{detalhe.proxima && detalhe.cobrancaAutomatica ? `${formatDate(detalhe.proxima.vencimento)} · ${detalhe.proxima.competencia}` : "—"}</p></div>
               </div>
               {detalhe.cobrancaEmitirNfse && (
-                <p className="text-xs text-muted-foreground">Texto da nota: <span className="text-foreground">{detalhe.cobrancaDescricaoNfse || "padrão da integração"}</span></p>
+                <p className="text-xs text-muted-foreground">Texto da nota: <span className="text-foreground">{detalhe.cobrancaDescricaoNfse || "padrão da integração"}</span>{servicosNfse.length > 0 && <> · serviço: <span className="text-foreground">{(servicosNfse.find((x) => x.chave === detalhe.cobrancaServicoNfse) ?? servicosNfse.find((x) => x.padrao))?.nome ?? "padrão"}</span></>}</p>
               )}
               <div className="flex flex-wrap items-center gap-2">
                 <button onClick={() => abrirForm(detalhe)} className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 text-sm hover:bg-muted"><Pencil className="w-3.5 h-3.5" /> Editar regras</button>
@@ -421,6 +430,13 @@ export default function AssinaturasPage() {
                 <label className="col-span-2 flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={f.cobrancaEmitirNfse} onChange={(e) => setF({ cobrancaEmitirNfse: e.target.checked })} /> Emitir NFS-e junto com a cobrança
                 </label>
+                {f.cobrancaEmitirNfse && (
+                  <div className="col-span-2 space-y-1">
+                    <p className={lbl}>Serviço da nota</p>
+                    <SelectMenu value={f.cobrancaServicoNfse} onChange={(v) => setF({ cobrancaServicoNfse: v })}
+                      options={[{ value: "", label: `Padrão${servicosNfse.find((x) => x.padrao) ? ` — ${servicosNfse.find((x) => x.padrao)!.nome}` : ""}` }, ...servicosNfse.map((x) => ({ value: x.chave, label: `${x.nome} · ISS ${String(x.iss).replace(".", ",")}%` }))]} />
+                  </div>
+                )}
                 {f.cobrancaEmitirNfse && (
                   <div className="col-span-2 space-y-1">
                     <p className={lbl}>Texto da nota</p>
