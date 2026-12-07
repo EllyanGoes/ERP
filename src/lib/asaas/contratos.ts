@@ -41,9 +41,9 @@ export function vencimentosDoContrato(c: ContratoComAditivos, de: Date, ate: Dat
 
 export type ResumoGeracao = { empresaId: string; gerados: { contrato: string; titulo: string; vencimento: string; erro?: string }[]; avisos: string[] };
 
-export async function gerarCobrancasDeContratos(hoje = new Date()): Promise<ResumoGeracao[]> {
+export async function gerarCobrancasDeContratos(hoje = new Date(), empresaIds?: string[]): Promise<ResumoGeracao[]> {
   const integracoes = await prismaSemEscopo.integracaoPagamento.findMany({
-    where: { provedor: PROVEDOR_ASAAS, ativo: true, accessToken: { not: null } },
+    where: { provedor: PROVEDOR_ASAAS, ativo: true, accessToken: { not: null }, ...(empresaIds ? { empresaId: { in: empresaIds } } : {}) },
     select: { empresaId: true },
   });
   const resumo: ResumoGeracao[] = [];

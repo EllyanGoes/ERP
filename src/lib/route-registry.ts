@@ -157,6 +157,7 @@ const ROTAS_MANUAIS: RouteEntry[] = [
   { href: "/contabilidade/balanco",                label: "Balanço Patrimonial",      group: "Contabilidade",  section: "Relatórios",    icon: Calculator,     keywords: "contabilidade balanço patrimonial ativo passivo patrimonio liquido posição" },
   { href: "/contas-receber",                       label: "Contas a Receber",        group: "Financeiro",     section: "Financeiro",       icon: TrendingUp },
   { href: "/contas-pagar",                         label: "Contas a Pagar",          group: "Financeiro",     section: "Financeiro",       icon: TrendingDown },
+  { href: "/financeiro/cobrancas-asaas",           label: "Cobranças Asaas",         group: "Financeiro",     section: "Financeiro",       icon: Receipt,       keywords: "asaas cobrança boleto pix cartão nfs-e nota de serviço fatura contrato recorrente recebimento" },
   { href: "/financeiro/parcelamentos",             label: "Parcelamentos",           group: "Financeiro",     section: "Financeiro",       icon: Layers,        keywords: "parcelamento parcela grupo contas a pagar acompanhamento vencida quitado saldo" },
   { href: "/financeiro/agenda",                    label: "Agenda Financeira",       group: "Financeiro",     section: "Financeiro",       icon: CalendarClock, keywords: "agenda vencimento baixa lote a vencer" },
   { href: "/financeiro/recorrencias",              label: "Recorrências",            group: "Financeiro",     section: "Financeiro",       icon: Repeat,        keywords: "recorrência recorrente mensal aluguel salário fixa" },

@@ -278,6 +278,7 @@ export const mainModules: Module[] = [
         kind: "Processos",
         items: [
           { href: "/contas-receber",       label: "Contas a Receber",  icon: TrendingUp },
+          { href: "/financeiro/cobrancas-asaas", label: "Cobranças Asaas", icon: Receipt },
           { href: "/contas-pagar",         label: "Contas a Pagar",    icon: TrendingDown },
           { href: "/financeiro/parcelamentos", label: "Parcelamentos", icon: Layers },
           { href: "/financeiro/encontro-de-contas", label: "Compensação Pagar/Receber", icon: ArrowLeftRight },
