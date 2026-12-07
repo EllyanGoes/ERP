@@ -9,6 +9,7 @@ import { recontabilizarTituloReceber } from "@/lib/contabilidade";
 import { STATUS_PAGO, type NotaAsaas, type PagamentoAsaas } from "./api";
 import { integracaoAsaas } from "./config";
 import { arquivarNotaAsaas, type NotaAsaasCompleta } from "./fiscal";
+import { notificarPagamentoRecebido } from "@/lib/notify-pagamento";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -56,6 +57,11 @@ export async function baixarCobrancaPaga(empresaId: string, p: PagamentoAsaas): 
   );
   if (res.erro) throw new Error(`Baixa recusada: ${res.erro.msg}`);
   await recontabilizarTituloReceber(cr.id).catch((e) => console.error("[asaas] contabilizar:", e));
+  // Só avisa quando a baixa acontece de fato (evento repetido cai no "já paga" acima).
+  await notificarPagamentoRecebido({
+    contaReceberId: cr.id, bruto, liquido, taxa, juros, forma: p.billingType,
+    pagoEm: pagoEm ? new Date(`${pagoEm}T12:00:00-03:00`) : new Date(),
+  });
   return `baixado ${liquido} (+ taxa ${taxa}${juros ? `, juros ${juros}` : ""})`;
 }
 

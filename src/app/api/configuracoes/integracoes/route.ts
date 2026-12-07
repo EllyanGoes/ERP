@@ -28,6 +28,8 @@ const MANAGED_KEYS = [
   "tg_chat_pedidos_label",
   "tg_chat_pcp",
   "tg_chat_pcp_label",
+  "tg_chat_pagamentos",
+  "tg_chat_pagamentos_label",
   // Focus NFe (módulo Fiscal): master token da CONTA (registra empresas e
   // devolve os tokens de emissão por empresa, gravados em EmpresaFiscal) e
   // secret do webhook de retorno de emissão.

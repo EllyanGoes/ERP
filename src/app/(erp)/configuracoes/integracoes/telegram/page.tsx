@@ -180,6 +180,8 @@ export default function TelegramIntegracaoPage() {
   const [tgChatPedidosLabel, setTgChatPedidosLabel] = useState("Canal Pedidos");
   const [tgChatPcp,         setTgChatPcp]         = useState("");
   const [tgChatPcpLabel,    setTgChatPcpLabel]    = useState("Canal PCP");
+  const [tgChatPag,         setTgChatPag]         = useState("");
+  const [tgChatPagLabel,    setTgChatPagLabel]    = useState("Pagamentos recebidos");
 
   const [status,    setStatus]    = useState<ConnStatus>("idle");
   const [statusMsg, setStatusMsg] = useState("");
@@ -209,6 +211,8 @@ export default function TelegramIntegracaoPage() {
       setTgChatPedidosLabel(cfg.tg_chat_pedidos_label || "Canal Pedidos");
       setTgChatPcp(cfg.tg_chat_pcp ?? "");
       setTgChatPcpLabel(cfg.tg_chat_pcp_label || "Canal PCP");
+      setTgChatPag(cfg.tg_chat_pagamentos ?? "");
+      setTgChatPagLabel(cfg.tg_chat_pagamentos_label || "Pagamentos recebidos");
       setStatus(!!(cfg.tg_bot_token && cfg.tg_chat_id) ? "ok" : "unconfigured");
 
       // Load webhook info
@@ -240,6 +244,8 @@ export default function TelegramIntegracaoPage() {
           tg_chat_pedidos_label:  tgChatPedidosLabel.trim()  || null,
           tg_chat_pcp:            tgChatPcp.trim()           || null,
           tg_chat_pcp_label:      tgChatPcpLabel.trim()      || null,
+          tg_chat_pagamentos:       tgChatPag.trim()         || null,
+          tg_chat_pagamentos_label: tgChatPagLabel.trim()    || null,
         }),
       });
       if (!res.ok) {
@@ -447,6 +453,29 @@ export default function TelegramIntegracaoPage() {
             />
 
             {testMsg?.key === "tg_chat_pcp" && (
+              <div className={cn(
+                "flex items-center gap-2 px-3 py-2 rounded-lg text-xs border mt-3",
+                testMsg.type === "ok" ? "bg-success/10 border-success/30 text-success" : "bg-danger/10 border-danger/30 text-danger"
+              )}>
+                {testMsg.type === "ok" ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
+                <span>{testMsg.text}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-border pt-4">
+            <ChatRow
+              label={tgChatPagLabel}
+              onLabelChange={(v) => { setTgChatPagLabel(v); mark(); }}
+              value={tgChatPag}
+              onValueChange={(v) => { setTgChatPag(v); mark(); }}
+              placeholder="ID do chat/grupo (ou da sua conversa com o bot)"
+              description="Pagamento recebido pela Asaas (Pix, boleto, cartão): cliente, título, valor e líquido. Vazio = canal padrão."
+              onTest={handleTestChat}
+              testing={testingChat}
+              configKey="tg_chat_pagamentos"
+            />
+            {testMsg?.key === "tg_chat_pagamentos" && (
               <div className={cn(
                 "flex items-center gap-2 px-3 py-2 rounded-lg text-xs border mt-3",
                 testMsg.type === "ok" ? "bg-success/10 border-success/30 text-success" : "bg-danger/10 border-danger/30 text-danger"
