@@ -33,6 +33,7 @@ import {
   QrCode,
   Fuel,
   History,
+  Mail,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { allModules } from "@/lib/nav-menu";
@@ -185,6 +186,7 @@ const ROTAS_MANUAIS: RouteEntry[] = [
   { href: "/projetos/minhas-tarefas",              label: "Minhas Tarefas",          group: "Projetos",       section: "Geral",            icon: ListTodo, keywords: "minhas tarefas pendentes atrasadas prazo hoje semana projeto kanban" },
   { href: "/projetos/agenda",                      label: "Agenda",                  group: "Projetos",       section: "Geral",            icon: CalendarDays, keywords: "agenda prazos datas finais calendario mac google ics assinar feed" },
   { href: "/investimentos",                        label: "Carteira B3",             group: "Investimentos",  section: "Geral",            icon: LineChart, keywords: "investimentos carteira b3 ações fii bolsa cotações proventos dividendos" },
+  { href: "/email",                                label: "E-mail",                  group: "E-mail",         section: "Geral",            icon: Mail, keywords: "email e-mail caixa de entrada webmail mensagens imap financeiro@ responder" },
 
   // ── Mapa de Áreas ──
   { href: "/mapa",                                 label: "Mapa de Áreas",           group: "Mapa de Áreas",  section: "Geral",            icon: Globe2, keywords: "mapa satélite google earth polígono área hectare ha imóvel fazenda terreno jazida argila licença app reserva legal sigef incra car kml kmz shapefile geojson relevo 3d medir régua" },

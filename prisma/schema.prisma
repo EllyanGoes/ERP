@@ -7281,3 +7281,24 @@ model AsaasEvento {
 
   @@index([empresaId, createdAt])
 }
+
+// Caixa de e-mail (IMAP/SMTP) lida dentro do ERP (/email). Módulo standalone:
+// sem empresaId — o acesso é por usuariosIds (escolhidos na configuração).
+// A senha fica CIFRADA (processos-cofre, PROCESSOS_CRED_KEY) e nunca volta à tela.
+model CaixaEmail {
+  id          String   @id @default(cuid())
+  nome        String
+  email       String   @unique
+  usuario     String   // login IMAP/SMTP (normalmente o próprio e-mail)
+  senha       String?  // cifrada; null = ainda não informada
+  imapHost    String
+  imapPorta   Int      @default(993)
+  smtpHost    String
+  smtpPorta   Int      @default(465)
+  assinatura  String?
+  usuariosIds String[] @default([])
+  ativo       Boolean  @default(true)
+  criadoPorId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

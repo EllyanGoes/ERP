@@ -12,6 +12,10 @@ const nextConfig = {
     // Fix progressively as each module stabilizes.
     ignoreBuildErrors: true,
   },
+  experimental: {
+    // Clientes de e-mail (módulo /email): rodam como módulos Node, sem bundle.
+    serverComponentsExternalPackages: ["imapflow", "mailparser", "nodemailer"],
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },

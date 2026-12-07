@@ -82,6 +82,7 @@ import {
   LineChart,
   Inbox,
   Send,
+  Mail,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -584,6 +585,19 @@ export const mainModules: Module[] = [
           { href: "/projetos/agenda", label: "Agenda", icon: CalendarDays },
           { href: "/projetos/equipe", label: "Carga da equipe", icon: Users },
           { href: "/projetos", label: "Meus Projetos", icon: FolderKanban, exact: true },
+        ],
+      },
+    ],
+  },
+  {
+    id: "email",
+    label: "E-mail",
+    icon: Mail,
+    sections: [
+      {
+        kind: "Geral",
+        items: [
+          { href: "/email", label: "Caixa de e-mail", icon: Mail },
         ],
       },
     ],

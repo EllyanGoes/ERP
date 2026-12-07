@@ -21,7 +21,7 @@ const AREA_DO_MODULO: Record<string, keyof typeof AREAS> = {
   financeiro: "financeiro", contabilidade: "financeiro", fiscal: "financeiro",
   rh: "pessoas", sst: "pessoas",
   pcm: "operacao", pcp: "operacao", processos: "operacao", mapa: "operacao",
-  contratos: "gestao", projetos: "gestao", documentos: "gestao", investimentos: "gestao",
+  contratos: "gestao", projetos: "gestao", documentos: "gestao", investimentos: "gestao", email: "gestao",
   configuracoes: "cadastros",
 };
 

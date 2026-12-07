@@ -219,6 +219,14 @@ export const MODULOS: ModuloDef[] = [
     ],
   },
   {
+    key: "email",
+    label: "E-mail",
+    group: "E-mail",
+    recursos: [
+      { key: "caixas", label: "Caixas de e-mail (acesso por caixa)", acoes: ["ver"] },
+    ],
+  },
+  {
     key: "investimentos",
     label: "Investimentos",
     group: "Investimentos",
