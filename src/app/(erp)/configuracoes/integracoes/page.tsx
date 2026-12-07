@@ -6,7 +6,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import { cn } from "@/lib/utils";
 import {
   Loader2, MessageCircle, Send, Database, ChevronRight,
-  Wifi, WifiOff, HelpCircle, CreditCard, Receipt, Megaphone,
+  Wifi, WifiOff, HelpCircle, CreditCard, Receipt, Megaphone, Landmark,
 } from "lucide-react";
 
 type ConnStatus = "idle" | "ok" | "error" | "unconfigured";
@@ -38,6 +38,7 @@ export default function IntegracoesPage() {
   const [payStatus,  setPayStatus]  = useState<ConnStatus>("idle");
   const [nfeStatus,  setNfeStatus]  = useState<ConnStatus>("idle");
   const [adsStatus,  setAdsStatus]  = useState<ConnStatus>("idle");
+  const [asaasStatus, setAsaasStatus] = useState<ConnStatus>("idle");
 
   const loadStatuses = useCallback(async () => {
     setLoading(true);
@@ -77,6 +78,12 @@ export default function IntegracoesPage() {
         const algumaAtiva = Array.isArray(pay.data) && pay.data.some((c: { ativo: boolean }) => c.ativo);
         setPayStatus(algumaAtiva ? "ok" : "unconfigured");
       } catch { setPayStatus("unconfigured"); }
+
+      // Asaas (cobrança + NFS-e): "ok" se alguma empresa tem a integração ativa
+      try {
+        const as = await fetch("/api/configuracoes/integracoes/asaas").then((r) => r.json());
+        setAsaasStatus(Array.isArray(as.data) && as.data.some((c: { ativo: boolean }) => c.ativo) ? "ok" : "unconfigured");
+      } catch { setAsaasStatus("unconfigured"); }
     } catch {
       setWaStatus("unconfigured");
       setTgStatus("unconfigured");
@@ -136,6 +143,16 @@ export default function IntegracoesPage() {
       badge:   "Por empresa",
       badgeCn: "bg-success/10 text-success border-success/30",
       status:  payStatus,
+    },
+    {
+      href:    "/configuracoes/integracoes/asaas",
+      icon:    <Landmark className="w-5 h-5 text-info" />,
+      bg:      "bg-info/10 border-info/20",
+      title:   "Asaas",
+      desc:    "Cobrança automática dos contratos (PIX, boleto, cartão), NFS-e e e-mail ao cliente, com baixa automática",
+      badge:   "Por empresa",
+      badgeCn: "bg-info/10 text-info border-info/30",
+      status:  asaasStatus,
     },
     {
       href:    "/configuracoes/integracoes/focus-nfe",

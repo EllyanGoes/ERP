@@ -20,7 +20,7 @@ export type TituloAcao = {
 };
 
 export default function TituloDetalhesDialog({
-  open, onOpenChange, numero, status, campos, acoes, criadoPor, atualizadoPor, anexosApiBase,
+  open, onOpenChange, numero, status, campos, acoes, criadoPor, atualizadoPor, anexosApiBase, extra,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -33,6 +33,8 @@ export default function TituloDetalhesDialog({
   /** Base da API de anexos do título (ex.: /api/contas-pagar/<id>/anexos) —
       quando presente, o popup ganha a seção de documentos anexados. */
   anexosApiBase?: string;
+  /** Bloco extra abaixo dos campos (ex.: cobrança Asaas no Contas a Receber). */
+  extra?: ReactNode;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -54,6 +56,8 @@ export default function TituloDetalhesDialog({
             </div>
           ))}
         </div>
+
+        {extra}
 
         {/* Documentos do título (fatura, boleto, comprovante…). */}
         {anexosApiBase && (

@@ -223,6 +223,7 @@ const ROTAS_MANUAIS: RouteEntry[] = [
   { href: "/configuracoes/integracoes",            label: "Integrações",             group: "Configurações",  section: "Configurações",    icon: Plug },
   { href: "/configuracoes/integracoes/telegram",   label: "Integração Telegram",     group: "Configurações",  section: "Configurações",    icon: MessageCircle,  keywords: "telegram notificação bot" },
   { href: "/configuracoes/integracoes/whatsapp",   label: "Integração WhatsApp",     group: "Configurações",  section: "Configurações",    icon: MessageCircle,  keywords: "whatsapp notificação mensagem" },
+  { href: "/configuracoes/integracoes/asaas",      label: "Integração Asaas",        group: "Configurações",  section: "Configurações",    icon: Receipt,        keywords: "asaas cobrança boleto pix cartão nfs-e nota de serviço recorrente contrato webhook ad tech" },
   { href: "/configuracoes/integracoes/focus-nfe",  label: "Integração Focus NFe",    group: "Configurações",  section: "Configurações",    icon: Receipt,        keywords: "focus nfe nota fiscal sefaz fiscal master token webhook emissão provedor" },
 ];
 

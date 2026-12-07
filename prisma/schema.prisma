@@ -330,6 +330,7 @@ model Cliente {
   documentos             Documento[]
 
   contratos Contrato[]
+  asaas     ClienteAsaas[]
 
   @@index([cpfCnpj])
   @@index([status])
@@ -868,6 +869,12 @@ model IntegracaoPagamento {
   accessToken  String? // secret — credencial da adquirente
   pontoVendaId String? // ID do ponto de venda / serial do terminal
   ativo        Boolean  @default(false)
+  // ASAAS (cobrança + NFS-e): token que a Asaas manda no header
+  // asaas-access-token dos webhooks, id do webhook registrado e a configuração
+  // da cobrança/NFS-e (conta de destino, serviço municipal, impostos, antecedência).
+  webhookToken String?
+  webhookId    String?
+  configuracao Json?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   empresa      Empresa  @relation(fields: [empresaId], references: [id])
@@ -1079,6 +1086,10 @@ model ContaReceber {
   // nova receita). Aponta para a Compensacao que o criou.
   compensacaoOrigemId  String?
   compensacaoOrigem    Compensacao?             @relation("CompensacaoResiduoReceber", fields: [compensacaoOrigemId], references: [id])
+  // Contrato de RECEITA que gerou a parcela (cobrança recorrente).
+  contratoId           String?
+  contrato             Contrato?                @relation(fields: [contratoId], references: [id])
+  cobrancaAsaas        CobrancaAsaas?
   compensacaoItens     CompensacaoItem[]
   // Processo externo (restituição, indenização, levantamento de depósito judicial).
   processoId           String?
@@ -6242,6 +6253,7 @@ model Contrato {
   eventos              ContratoEvento[]
   documentos           Documento[]
   mapaAreas            MapaArea[]
+  contasReceber        ContaReceber[]
 
   @@unique([empresaId, numero])
   @@index([empresaId, status, fim])
@@ -7194,4 +7206,61 @@ model MapaArea {
   @@index([camadaId])
   @@index([processoId])
   @@index([contratoId])
+}
+
+// ── Asaas: cobrança (PIX/boleto/cartão) + NFS-e + e-mail ao cliente ──────────
+// Uma cobrança Asaas por título a receber. Status = o da Asaas (PENDING,
+// RECEIVED, CONFIRMED, OVERDUE, REFUNDED, DELETED…) ou ERRO (falhou ao enviar).
+model CobrancaAsaas {
+  id              String       @id @default(cuid())
+  empresaId       String
+  contaReceberId  String       @unique
+  asaasPaymentId  String?      @unique
+  asaasCustomerId String?
+  status          String       @default("ENVIANDO")
+  billingType     String?
+  valor           Decimal      @db.Decimal(15, 2)
+  valorLiquido    Decimal?     @db.Decimal(15, 2)
+  linkFatura      String?
+  linkBoleto      String?
+  pagoEm          DateTime?
+  erro            String?
+  nfseId          String?      @unique
+  nfseStatus      String?
+  nfseNumero      String?
+  nfsePdfUrl      String?
+  nfseXmlUrl      String?
+  nfseErro        String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  contaReceber    ContaReceber @relation(fields: [contaReceberId], references: [id], onDelete: Cascade)
+
+  @@index([empresaId, status])
+}
+
+// Cliente do ERP ↔ customer da conta Asaas da empresa (cada empresa tem a sua conta).
+model ClienteAsaas {
+  id              String   @id @default(cuid())
+  empresaId       String
+  clienteId       String
+  asaasCustomerId String
+  createdAt       DateTime @default(now())
+  cliente         Cliente  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+
+  @@unique([empresaId, clienteId])
+}
+
+// Eventos recebidos pelo webhook (id do evento = idempotência: a Asaas entrega
+// "pelo menos uma vez").
+model AsaasEvento {
+  id           String    @id
+  empresaId    String
+  evento       String
+  recursoId    String?
+  payload      Json
+  processadoEm DateTime?
+  erro         String?
+  createdAt    DateTime  @default(now())
+
+  @@index([empresaId, createdAt])
 }

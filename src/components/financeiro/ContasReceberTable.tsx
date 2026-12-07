@@ -23,6 +23,7 @@ import CheckboxFilter from "@/components/shared/CheckboxFilter";
 import FiltroPeriodo, { type DateRange } from "@/components/shared/FiltroPeriodo";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import TituloDetalhesDialog, { type TituloCampo, type TituloAcao } from "@/components/financeiro/TituloDetalhesDialog";
+import CobrancaAsaasPainel from "@/components/financeiro/CobrancaAsaasPainel";
 import EditarTituloDialog from "@/components/financeiro/EditarTituloDialog";
 import { useSession } from "@/lib/session-context";
 import {
@@ -1091,6 +1092,7 @@ export default function ContasReceberTable({ contas, resumo }: { contas: ContaRo
             campos={campos}
             acoes={acoes.map((a) => ({ ...a, onClick: comGuardaEmpresa(detalhe, a.onClick) }))}
             anexosApiBase={`/api/contas-receber/${detalhe.id}/anexos`}
+            extra={<CobrancaAsaasPainel contaReceberId={detalhe.id} statusTitulo={detalhe.status} onMudou={() => router.refresh()} />}
             criadoPor={detalhe.criadoPor}
             atualizadoPor={detalhe.atualizadoPor}
           />

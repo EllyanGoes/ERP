@@ -71,6 +71,10 @@
     {
       "path": "/api/cron/fiscal-dfe",
       "schedule": "20 * * * *"
+    },
+    {
+      "path": "/api/cron/asaas-cobrancas",
+      "schedule": "0 12 * * *"
     }
   ],
   "functions": {
