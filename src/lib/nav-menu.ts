@@ -290,6 +290,7 @@ export const mainModules: Module[] = [
         items: [
           { href: "/financeiro/cobrancas-asaas", label: "Cobranças", icon: Receipt },
           { href: "/financeiro/assinaturas", label: "Assinaturas", icon: Repeat },
+          { href: "/financeiro/notas-asaas", label: "Notas fiscais", icon: FileText },
           { href: "/configuracoes/integracoes/asaas", label: "Configuração Asaas", icon: Settings },
         ],
       },
