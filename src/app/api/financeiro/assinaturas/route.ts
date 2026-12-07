@@ -6,6 +6,7 @@ import { prismaSemEscopo, empresasDoEscopo, EMPRESA_PADRAO_ID } from "@/lib/pris
 import { requireModulo } from "@/lib/permissions";
 import { CONTRATO_SELECT, proximoNumeroContrato, registrarEvento, sincronizarEventosProjetados } from "@/lib/contratos";
 import { camposAssinatura, listarAssinaturas } from "@/lib/assinaturas";
+import { emailsExtras } from "@/lib/asaas/cobranca";
 
 export async function GET(req: NextRequest) {
   const auth = await requireModulo("financeiro");
@@ -58,5 +59,8 @@ export async function POST(req: NextRequest) {
     await sincronizarEventosProjetados(tx, c);
     return c;
   });
+  if (typeof b.emailsCobranca === "string") {
+    await prismaSemEscopo.cliente.update({ where: { id: cliente.id }, data: { emailsCobranca: emailsExtras(b.emailsCobranca) || null } });
+  }
   return NextResponse.json({ data: { id: criado.id, numero: criado.numero } }, { status: 201 });
 }

@@ -99,28 +99,54 @@ export async function gerarCobrancasDeContratos(hoje = new Date(), empresaIds?: 
           select: { id: true },
         });
         if (ja) continue;
-        const comp = competenciaDe(c, venc);
-        const competencia = `${MESES_EXTENSO[comp.getUTCMonth()]} de ${comp.getUTCFullYear()}`;
-        const numero = generateDocNumber("CR", await proximaSequenciaDaEmpresa(empresaId, "CR"));
-        const cr = await prismaSemEscopo.contaReceber.create({
-          data: {
-            empresaId, numero, clienteId: c.clienteId, contratoId: c.id,
-            descricao: `${c.titulo} — competência ${competencia}`,
-            valorOriginal: valor,
-            dataVencimento: venc,
-            dataCompetencia: comp,
-            dataEmissao: new Date(),
-            naturezaFinanceiraId: c.naturezaFinanceiraId,
-            centroCustoId: c.centroCustoId,
-            contaBancariaId: integ.config.contaBancariaId,
-            status: "ABERTA",
-          },
-        });
-        await recontabilizarTituloReceber(cr.id).catch((e) => console.error("[asaas] contabilizar:", e));
-        const envio = await enviarCobranca(cr.id);
-        r.gerados.push({ contrato: c.numero, titulo: numero, vencimento: diaIso(venc), ...(envio.ok ? {} : { erro: envio.erro }) });
+        const g = await criarParcela(c, c.clienteId, valor, venc, competenciaDe(c, venc), integ.config.contaBancariaId);
+        r.gerados.push({ contrato: c.numero, ...g });
       }
     }
   }
   return resumo;
+}
+
+/** Cria o título da parcela (ligado ao contrato) e envia à Asaas com as regras da assinatura. */
+async function criarParcela(c: ContratoComAditivos, clienteId: string, valor: number, venc: Date, comp: Date, contaBancariaId: string | null) {
+  const competencia = `${MESES_EXTENSO[comp.getUTCMonth()]} de ${comp.getUTCFullYear()}`;
+  const numero = generateDocNumber("CR", await proximaSequenciaDaEmpresa(c.empresaId, "CR"));
+  const cr = await prismaSemEscopo.contaReceber.create({
+    data: {
+      empresaId: c.empresaId, numero, clienteId, contratoId: c.id,
+      descricao: `${c.titulo} — competência ${competencia}`,
+      valorOriginal: valor,
+      dataVencimento: venc,
+      dataCompetencia: comp,
+      dataEmissao: new Date(),
+      naturezaFinanceiraId: c.naturezaFinanceiraId,
+      centroCustoId: c.centroCustoId,
+      contaBancariaId,
+      status: "ABERTA",
+    },
+  });
+  await recontabilizarTituloReceber(cr.id).catch((e) => console.error("[asaas] contabilizar:", e));
+  const envio = await enviarCobranca(cr.id);
+  return { titulo: numero, vencimento: diaIso(venc), ...(envio.ok ? {} : { erro: envio.erro }) };
+}
+
+/**
+ * Parcela fora do calendário (ex.: mês que ficou para trás, vencimento
+ * combinado à parte): vencimento e competência escolhidos na mão. Não duplica
+ * competência já cobrada no contrato.
+ */
+export async function emitirParcelaAvulsa(contratoId: string, venc: Date, comp: Date, valorInformado?: number) {
+  const c = await prismaSemEscopo.contrato.findUnique({ where: { id: contratoId }, select: CONTRATO_SELECT });
+  if (!c) throw new Error("Assinatura não encontrada.");
+  if (!c.clienteId) throw new Error("Assinatura sem cliente.");
+  const integ = await integracaoAsaas(c.empresaId);
+  if (!integ) throw new Error("A integração Asaas não está ativa nesta empresa.");
+  const ja = await prismaSemEscopo.contaReceber.findFirst({
+    where: { contratoId: c.id, status: { not: "CANCELADA" }, dataCompetencia: { gte: new Date(Date.UTC(comp.getUTCFullYear(), comp.getUTCMonth(), 1)), lt: new Date(Date.UTC(comp.getUTCFullYear(), comp.getUTCMonth() + 1, 1)) } },
+    select: { numero: true },
+  });
+  if (ja) throw new Error(`A competência ${MESES_EXTENSO[comp.getUTCMonth()]} de ${comp.getUTCFullYear()} já foi cobrada (${ja.numero}).`);
+  const valor = valorInformado && valorInformado > 0 ? valorInformado : termosVigentes(c, venc).valor;
+  if (!valor || valor <= 0) throw new Error("Assinatura sem valor vigente.");
+  return criarParcela(c, c.clienteId, valor, venc, comp, integ.config.contaBancariaId);
 }

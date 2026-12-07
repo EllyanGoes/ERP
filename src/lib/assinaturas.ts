@@ -31,7 +31,7 @@ export function camposAssinatura(b: Record<string, unknown>) {
 
 const SELECT_ASSINATURA = {
   ...CONTRATO_SELECT,
-  cliente: { select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true, email: true } },
+  cliente: { select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true, email: true, emailsCobranca: true } },
 } as const;
 
 export async function listarAssinaturas(empresaIds: string[], hoje = new Date()) {
@@ -74,7 +74,7 @@ export async function listarAssinaturas(empresaIds: string[], hoje = new Date())
     const meses = MESES_CICLO[t.periodicidade ?? "MENSAL"];
     return {
       id: c.id, empresaId: c.empresaId, numero: c.numero, titulo: c.titulo, status: c.status,
-      cliente: c.cliente ? { id: c.cliente.id, nome: c.cliente.nomeFantasia || c.cliente.razaoSocial, razaoSocial: c.cliente.razaoSocial, email: c.cliente.email, cpfCnpj: c.cliente.cpfCnpj } : null,
+      cliente: c.cliente ? { id: c.cliente.id, nome: c.cliente.nomeFantasia || c.cliente.razaoSocial, razaoSocial: c.cliente.razaoSocial, email: c.cliente.email, emailsCobranca: c.cliente.emailsCobranca, cpfCnpj: c.cliente.cpfCnpj } : null,
       valor: t.valor ?? 0, periodicidade: t.periodicidade ?? "MENSAL", valorMensal: (t.valor ?? 0) / meses,
       inicio: c.inicio, fim: t.fim,
       diaVencimento: c.diaVencimento, cobrancaDiaEmissao: c.cobrancaDiaEmissao, cobrancaForma: c.cobrancaForma ?? "UNDEFINED",

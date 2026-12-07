@@ -25,13 +25,29 @@ const soDigitos = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "")
 const iso = (d: Date) => new Date(d.getTime() - 3 * 3600 * 1000).toISOString().slice(0, 10); // dia em Belém
 const hojeBelem = () => iso(new Date());
 
+/** E-mails extras válidos (sem o principal, sem repetidos), no formato da Asaas: "a@x, b@y". */
+export function emailsExtras(lista: string | null | undefined, principal?: string | null): string {
+  const p = (principal ?? "").trim().toLowerCase();
+  const vistos = new Set<string>();
+  return (lista ?? "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase())
+    .filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && e !== p && !vistos.has(e) && vistos.add(e))
+    .join(",");
+}
+
 /** Customer da conta Asaas da empresa para o cliente do ERP (cria ou reaproveita pelo CPF/CNPJ). */
 export async function garantirClienteAsaas(integ: IntegracaoAsaas, clienteId: string): Promise<string> {
   const ja = await prismaSemEscopo.clienteAsaas.findUnique({ where: { empresaId_clienteId: { empresaId: integ.empresaId, clienteId } } });
-  if (ja) return ja.asaasCustomerId;
-
   const c = await prismaSemEscopo.cliente.findUnique({ where: { id: clienteId } });
   if (!c) throw new Error("Cliente do título não encontrado.");
+  const extras = emailsExtras(c.emailsCobranca, c.email);
+  if (ja) {
+    // Mantém e-mail e cópias em dia na Asaas (mudam no cadastro do ERP).
+    if (c.email) {
+      await asaas(integ.cred, `/customers/${ja.asaasCustomerId}`, { method: "PUT", body: { email: c.email, additionalEmails: extras } })
+        .catch((e) => console.error("[asaas] atualizar e-mails do cliente:", e));
+    }
+    return ja.asaasCustomerId;
+  }
   const doc = soDigitos(c.cpfCnpj);
   if (doc.length !== 11 && doc.length !== 14) throw new Error(`O cliente ${c.razaoSocial} não tem CPF/CNPJ válido — a Asaas exige para cobrar e emitir a nota.`);
   if (!c.email) throw new Error(`O cliente ${c.razaoSocial} não tem e-mail — sem ele a cobrança e a nota não chegam ao cliente.`);
@@ -55,9 +71,12 @@ export async function garantirClienteAsaas(integ: IntegracaoAsaas, clienteId: st
         ...(c.nomeFantasia ? { company: c.nomeFantasia } : {}),
         externalReference: c.id,
         notificationDisabled: false,
+        ...(extras ? { additionalEmails: extras } : {}),
       },
     });
     id = criado.id;
+  } else {
+    await asaas(integ.cred, `/customers/${id}`, { method: "PUT", body: { email: c.email, additionalEmails: extras } }).catch(() => {});
   }
   await prismaSemEscopo.clienteAsaas.upsert({
     where: { empresaId_clienteId: { empresaId: integ.empresaId, clienteId } },

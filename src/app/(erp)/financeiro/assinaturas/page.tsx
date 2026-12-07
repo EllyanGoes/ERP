@@ -28,7 +28,7 @@ type Hist = {
 };
 type Assinatura = {
   id: string; empresaId: string; numero: string; titulo: string; status: string;
-  cliente: { id: string; nome: string; razaoSocial: string; email: string | null; cpfCnpj: string | null } | null;
+  cliente: { id: string; nome: string; razaoSocial: string; email: string | null; emailsCobranca: string | null; cpfCnpj: string | null } | null;
   valor: number; periodicidade: string; valorMensal: number; inicio: string; fim: string | null;
   diaVencimento: number | null; cobrancaDiaEmissao: number | null; cobrancaForma: string; cobrancaCompetencia: string;
   cobrancaDescricaoNfse: string | null; cobrancaEmitirNfse: boolean; cobrancaServicoNfse: string | null; cobrancaAutomatica: boolean;
@@ -51,12 +51,12 @@ const DESCR_PADRAO = "Referente a {titulo} competência de {competencia}";
 type Form = {
   clienteId: string; titulo: string; valor: string; periodicidade: string; inicio: string; fim: string;
   diaVencimento: string; cobrancaDiaEmissao: string; cobrancaForma: string; cobrancaCompetencia: string;
-  cobrancaDescricaoNfse: string; cobrancaEmitirNfse: boolean; cobrancaServicoNfse: string;
+  cobrancaDescricaoNfse: string; cobrancaEmitirNfse: boolean; cobrancaServicoNfse: string; emailsCobranca: string;
 };
 const formVazio = (): Form => ({
   clienteId: "", titulo: "", valor: "", periodicidade: "MENSAL", inicio: new Date().toISOString().slice(0, 10), fim: "",
   diaVencimento: "10", cobrancaDiaEmissao: "1", cobrancaForma: "BOLETO", cobrancaCompetencia: "ANTERIOR",
-  cobrancaDescricaoNfse: DESCR_PADRAO, cobrancaEmitirNfse: true, cobrancaServicoNfse: "",
+  cobrancaDescricaoNfse: DESCR_PADRAO, cobrancaEmitirNfse: true, cobrancaServicoNfse: "", emailsCobranca: "",
 });
 
 function badgeCobranca(st: string | null) {
@@ -94,6 +94,7 @@ export default function AssinaturasPage() {
   const [erroForm, setErroForm] = useState<string | null>(null);
   const [acao, setAcao] = useState<string | null>(null);
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [avulsa, setAvulsa] = useState<{ vencimento: string; competencia: string } | null>(null);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -137,7 +138,7 @@ export default function AssinaturasPage() {
         clienteId: a.cliente?.id ?? "", titulo: a.titulo, valor: String(a.valor), periodicidade: a.periodicidade, inicio: a.inicio.slice(0, 10), fim: a.fim?.slice(0, 10) ?? "",
         diaVencimento: String(a.diaVencimento ?? ""), cobrancaDiaEmissao: a.cobrancaDiaEmissao ? String(a.cobrancaDiaEmissao) : "",
         cobrancaForma: a.cobrancaForma, cobrancaCompetencia: a.cobrancaCompetencia,
-        cobrancaDescricaoNfse: a.cobrancaDescricaoNfse ?? "", cobrancaEmitirNfse: a.cobrancaEmitirNfse, cobrancaServicoNfse: a.cobrancaServicoNfse ?? "",
+        cobrancaDescricaoNfse: a.cobrancaDescricaoNfse ?? "", cobrancaEmitirNfse: a.cobrancaEmitirNfse, cobrancaServicoNfse: a.cobrancaServicoNfse ?? "", emailsCobranca: (a.cliente?.emailsCobranca ?? "").replace(/,/g, ", "),
       },
     } : { id: null, form: formVazio() });
   }
@@ -148,7 +149,7 @@ export default function AssinaturasPage() {
     try {
       const f = editando.form;
       const corpo = editando.id
-        ? { titulo: f.titulo, diaVencimento: f.diaVencimento, cobrancaDiaEmissao: f.cobrancaDiaEmissao || null, cobrancaForma: f.cobrancaForma, cobrancaCompetencia: f.cobrancaCompetencia, cobrancaDescricaoNfse: f.cobrancaDescricaoNfse, cobrancaEmitirNfse: f.cobrancaEmitirNfse, cobrancaServicoNfse: f.cobrancaServicoNfse }
+        ? { titulo: f.titulo, diaVencimento: f.diaVencimento, cobrancaDiaEmissao: f.cobrancaDiaEmissao || null, cobrancaForma: f.cobrancaForma, cobrancaCompetencia: f.cobrancaCompetencia, cobrancaDescricaoNfse: f.cobrancaDescricaoNfse, cobrancaEmitirNfse: f.cobrancaEmitirNfse, cobrancaServicoNfse: f.cobrancaServicoNfse, emailsCobranca: f.emailsCobranca }
         : { ...f, cobrancaDiaEmissao: f.cobrancaDiaEmissao || null };
       const r = await fetch(editando.id ? `/api/financeiro/assinaturas/${editando.id}` : "/api/financeiro/assinaturas", {
         method: editando.id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo),
@@ -165,6 +166,20 @@ export default function AssinaturasPage() {
     setAcao("pausa");
     try {
       await fetch(`/api/financeiro/assinaturas/${a.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cobrancaAutomatica: !a.cobrancaAutomatica }) });
+      await carregar();
+    } finally { setAcao(null); }
+  }
+
+  async function emitirAvulsa(a: Assinatura) {
+    if (!avulsa) return;
+    setAcao("avulsa"); setAviso(null);
+    try {
+      const r = await fetch(`/api/financeiro/assinaturas/${a.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "parcela", ...avulsa }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setAviso({ tipo: "erro", texto: j.error ?? "Falha ao emitir" }); return; }
+      const g = (j.data?.[0]?.gerados ?? []) as { titulo: string; erro?: string }[];
+      setAviso({ tipo: g.some((x) => x.erro) ? "erro" : "ok", texto: g.map((x) => `${x.titulo}${x.erro ? `: ${x.erro}` : " enviado à Asaas — o cliente recebe por e-mail"}`).join(" · ") });
+      setAvulsa(null);
       await carregar();
     } finally { setAcao(null); }
   }
@@ -309,7 +324,7 @@ export default function AssinaturasPage() {
                 </DialogTitle>
                 <p className="text-sm text-muted-foreground">
                   {detalhe.titulo} · {formatBRL(detalhe.valor)} {PERIODO[detalhe.periodicidade]} · desde {formatDate(detalhe.inicio)}{detalhe.fim ? ` até ${formatDate(detalhe.fim)}` : ""}
-                  {detalhe.cliente?.email ? ` · envia p/ ${detalhe.cliente.email}` : ""}
+                  {detalhe.cliente?.email ? ` · envia p/ ${[detalhe.cliente.email, ...(detalhe.cliente.emailsCobranca ? detalhe.cliente.emailsCobranca.split(",") : [])].join(", ")}` : ""}
                 </p>
               </DialogHeader>
               {!detalhe.cliente?.email && (
@@ -341,6 +356,24 @@ export default function AssinaturasPage() {
                   </button>
                 )}
               </div>
+              {isAdmin && vigente(detalhe) && (
+                avulsa ? (
+                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border p-2">
+                    <div className="space-y-1"><p className={lbl}>Vencimento</p><DatePicker value={avulsa.vencimento} onChange={(v) => setAvulsa({ ...avulsa, vencimento: v })} /></div>
+                    <div className="space-y-1"><p className={lbl}>Competência</p>
+                      <SelectMenu value={avulsa.competencia} onChange={(v) => setAvulsa({ ...avulsa, competencia: v })}
+                        options={Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 3 + i); const v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; return { value: v, label: d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) }; })} />
+                    </div>
+                    <button onClick={() => emitirAvulsa(detalhe)} disabled={!!acao || !avulsa.vencimento} className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-50">
+                      {acao === "avulsa" && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Emitir cobrança + NF
+                    </button>
+                    <button onClick={() => setAvulsa(null)} className="h-9 rounded-lg border border-border px-3 text-sm hover:bg-muted">Cancelar</button>
+                  </div>
+                ) : (
+                  <button onClick={() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (detalhe.cobrancaCompetencia === "ANTERIOR" ? 1 : 0)); setAvulsa({ vencimento: "", competencia: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` }); }}
+                    className="text-xs text-info hover:underline self-start">Emitir uma parcela fora do calendário (mês atrasado, vencimento combinado)…</button>
+                )
+              )}
               {aviso && <div className={cn("rounded-lg px-3 py-2 text-sm", aviso.tipo === "ok" ? "bg-success/10 text-success" : "bg-danger/10 text-danger")}>{aviso.texto}</div>}
 
               <div className="rounded-lg border border-border overflow-hidden">
@@ -389,6 +422,11 @@ export default function AssinaturasPage() {
                   {f.clienteId && !clientes.find((c) => c.id === f.clienteId)?.email && clientes.length > 0 && (
                     <p className="text-[11px] text-warning">Cliente sem e-mail — complete o cadastro para a Asaas enviar a cobrança.</p>
                   )}
+                </div>
+                <div className="col-span-2 space-y-1">
+                  <p className={lbl}>Enviar também para (e-mails extras, separados por vírgula)</p>
+                  <Input value={f.emailsCobranca} onChange={(e) => setF({ emailsCobranca: e.target.value })} placeholder="financeiro@cliente.com, contador@cliente.com" />
+                  <p className="text-[11px] text-muted-foreground">Além do e-mail do cadastro{clientes.find((c) => c.id === f.clienteId)?.email ? ` (${clientes.find((c) => c.id === f.clienteId)!.email})` : ""}. Vale para todas as cobranças deste cliente.</p>
                 </div>
                 <div className="col-span-2 space-y-1">
                   <p className={lbl}>Descrição (serviço)</p>
