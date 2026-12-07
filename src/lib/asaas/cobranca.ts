@@ -231,6 +231,16 @@ export async function enviarCobranca(contaReceberId: string, opcoes: { semNfse?:
 }
 
 /** Reemite a NFS-e de uma cobrança cuja nota falhou. */
+/** Reautoriza a nota rejeitada; se a Asaas não deixar, cancela-a e devolve null (caller cria outra). */
+async function reenviarNotaExistente(integ: IntegracaoAsaas, nfseId: string): Promise<NotaAsaas | null> {
+  try {
+    return await asaas<NotaAsaas>(integ.cred, `/invoices/${nfseId}/authorize`, { method: "POST" });
+  } catch {
+    try { await asaas(integ.cred, `/invoices/${nfseId}/cancel`, { method: "POST" }); } catch { /* já cancelada/inexistente */ }
+    return null;
+  }
+}
+
 export async function reemitirNfse(contaReceberId: string): Promise<ResultadoEnvio> {
   const cob = await prismaSemEscopo.cobrancaAsaas.findUnique({
     where: { contaReceberId },
@@ -243,7 +253,13 @@ export async function reemitirNfse(contaReceberId: string): Promise<ResultadoEnv
   try {
     const op = (cob.opcoes ?? {}) as OpcoesCobranca;
     const servico = servicoDaCobranca(integ.config.descricaoServico, cob.contaReceber, op.descricaoNfse);
-    const nota = await emitirNfse(integ, cob.asaasPaymentId, Number(cob.valor), servico, op.servico ?? cob.contaReceber.contrato?.cobrancaServicoNfse);
+    const chave = op.servico ?? cob.contaReceber.contrato?.cobrancaServicoNfse;
+    // A Asaas não aceita outra nota na cobrança enquanto a rejeitada existe
+    // ("Já existe uma nota fiscal agendada"). Primeiro reenvia a própria nota
+    // (as mudanças no cadastro de serviço valem p/ as agendadas); se não der,
+    // cancela a antiga e cria uma nova.
+    const nota = (cob.nfseId ? await reenviarNotaExistente(integ, cob.nfseId) : null)
+      ?? await emitirNfse(integ, cob.asaasPaymentId, Number(cob.valor), servico, chave);
     await prismaSemEscopo.cobrancaAsaas.update({
       where: { id: cob.id },
       data: { nfseId: nota.id, nfseStatus: nota.status, nfseErro: null, nfseNumero: nota.number ?? null, nfsePdfUrl: nota.pdfUrl ?? null, nfseXmlUrl: nota.xmlUrl ?? null },

@@ -212,6 +212,7 @@ const kindStyle: Record<SubSection["kind"], string> = {
   "Produção":         "text-cyan-500 dark:text-cyan-400",
   "Estrutura":        "text-indigo-500 dark:text-indigo-400",
   "Planejamento/Apontamento":     "text-cyan-500 dark:text-cyan-400",
+  Asaas:              "text-sky-500 dark:text-sky-400",
   "Outros":           "text-gray-400 dark:text-muted-foreground",
   "Inteligência Comercial": "text-fuchsia-500 dark:text-fuchsia-400",
   "Funis & Leads":    "text-pink-500 dark:text-pink-400",
