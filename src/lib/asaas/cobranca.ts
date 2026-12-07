@@ -255,7 +255,7 @@ export async function reemitirNfse(contaReceberId: string): Promise<ResultadoEnv
     const servico = servicoDaCobranca(integ.config.descricaoServico, cob.contaReceber, op.descricaoNfse);
     const chave = op.servico ?? cob.contaReceber.contrato?.cobrancaServicoNfse;
     // E-mails extras do cliente (additionalEmails) atualizados antes: a nota vai por e-mail ao autorizar.
-    await garantirClienteAsaas(integ, cob.contaReceber.clienteId).catch(() => {});
+    if (cob.contaReceber.clienteId) await garantirClienteAsaas(integ, cob.contaReceber.clienteId).catch(() => {});
     // A Asaas não aceita outra nota na cobrança enquanto a rejeitada existe
     // ("Já existe uma nota fiscal agendada"). Primeiro reenvia a própria nota
     // (as mudanças no cadastro de serviço valem p/ as agendadas); se não der,
