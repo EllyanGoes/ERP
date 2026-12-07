@@ -5,6 +5,7 @@
 // responder/encaminhar/novo. Cada caixa é vista só pelos usuários marcados na
 // configuração (ADMIN configura em "Configurar caixas").
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import ArquivoViewer, { type ArquivoVisualizavel } from "@/components/shared/ArquivoViewer";
 import ConfigurarCaixas from "@/components/email/ConfigurarCaixas";
 import Composer, { type Rascunho } from "@/components/email/Composer";
@@ -81,6 +82,9 @@ export default function EmailPage() {
   const [viewer, setViewer] = useState<ArquivoVisualizavel | null>(null);
   const [config, setConfig] = useState(false);
   const [rascunho, setRascunho] = useState<Rascunho | null>(null);
+  const sp = useSearchParams();
+  const pedidoUid = useRef<number | null>(null);
+  const avisarTopo = () => window.dispatchEvent(new Event("erp:email-mudou"));
 
   const carregarCaixas = useCallback(async () => {
     setCarregandoCaixas(true);
@@ -93,6 +97,14 @@ export default function EmailPage() {
   useEffect(() => { carregarCaixas(); }, [carregarCaixas]);
 
   const caixa = caixas.find((c) => c.id === caixaId) ?? null;
+
+  // Vindo do envelope do topo: ?caixa=…&uid=… abre a caixa (e a mensagem).
+  useEffect(() => {
+    const cx = sp.get("caixa"); const uid = Number(sp.get("uid"));
+    if (!cx) return;
+    setCaixaId(cx); setPasta("INBOX");
+    pedidoUid.current = uid || null;
+  }, [sp, setCaixaId, setPasta]);
 
   const carregarPastas = useCallback(async () => {
     if (!caixa?.temSenha) { setPastas([]); return; }
@@ -122,6 +134,14 @@ export default function EmailPage() {
     return () => clearInterval(t);
   }, [carregarLista, carregarPastas]);
 
+  useEffect(() => {
+    const uid = pedidoUid.current;
+    if (!uid || !caixa || pasta !== "INBOX" || carregando) return;
+    pedidoUid.current = null;
+    abrir(itens.find((i) => i.uid === uid) ?? { uid, lida: false } as Item);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itens, caixa?.id, pasta, carregando]);
+
   async function abrir(it: Item) {
     if (!caixa) return;
     setAbrindo(it.uid); setImagens(false);
@@ -132,6 +152,7 @@ export default function EmailPage() {
     if (!it.lida) {
       setItens((l) => l.map((x) => (x.uid === it.uid ? { ...x, lida: true } : x)));
       setPastas((ps) => ps.map((p) => (p.path === pasta && p.naoLidas ? { ...p, naoLidas: p.naoLidas - 1 } : p)));
+      avisarTopo();
     }
   }
 
@@ -140,7 +161,7 @@ export default function EmailPage() {
     setItens((l) => l.map((x) => (x.uid === uid ? { ...x, ...mud } : x)));
     if (aberta?.uid === uid && mud.estrela !== undefined) setAberta({ ...aberta, estrela: mud.estrela });
     await fetch(`/api/email/caixas/${caixa.id}/mensagens/${uid}?pasta=${encodeURIComponent(pasta)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mud) });
-    carregarPastas();
+    carregarPastas(); avisarTopo();
   }
 
   async function excluir(uid: number) {
@@ -149,7 +170,7 @@ export default function EmailPage() {
     if (r.error) { setErro(r.error); return; }
     setItens((l) => l.filter((x) => x.uid !== uid));
     if (aberta?.uid === uid) setAberta(null);
-    carregarPastas();
+    carregarPastas(); avisarTopo();
   }
 
   function citacao(m: Mensagem) {
