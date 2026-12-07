@@ -29,9 +29,11 @@ export async function asaas<T = unknown>(
   for (const [k, v] of Object.entries(init.query ?? {})) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
   const r = await fetch(url, {
     method: init.method ?? (init.body ? "POST" : "GET"),
+    // Content-Type só com corpo: a Asaas devolve "erro desconhecido" em
+    // DELETE/POST sem corpo marcados como JSON (testado no sandbox 07/12).
     headers: {
       access_token: cred.apiKey,
-      "Content-Type": "application/json",
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
       Accept: "application/json",
       "User-Agent": "ERP-Grupo/1.0",
     },
