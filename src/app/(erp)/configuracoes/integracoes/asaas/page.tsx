@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { usePersistedState } from "@/lib/use-persisted-state";
 import { Loader2, Save, Eye, EyeOff, CheckCircle2, AlertCircle, Landmark, PlugZap, Webhook, Search } from "lucide-react";
 
 const MASCARA = "••••••••";
@@ -42,6 +43,7 @@ export default function IntegracaoAsaasPage() {
   const [buscaServico, setBuscaServico] = useState("");
   const [servicos, setServicos] = useState<Servico[] | null>(null);
   const [buscando, setBuscando] = useState(false);
+  const [aba, setAba] = usePersistedState<"conexao" | "cobranca" | "nfse">("config:asaas:aba", "conexao");
 
   const carregar = useCallback(async () => {
     setLoading(true);
@@ -134,11 +136,6 @@ export default function IntegracaoAsaasPage() {
           <p className="text-sm text-muted-foreground">Nenhuma empresa ativa.</p>
         ) : (
           <>
-            <div className="rounded-xl border border-info/30 bg-info/10 px-4 py-3 text-xs text-foreground leading-relaxed space-y-1">
-              <p><strong>Como funciona:</strong> todo dia o ERP olha os <strong>contratos de receita vigentes</strong> da empresa, gera a parcela no Contas a Receber no dia de emissão da assinatura (ou {emp.config.diasAntecedencia} dias antes do vencimento, se ela não tiver dia) e manda a cobrança para a Asaas, com a NFS-e emitida junto. A Asaas envia a fatura (PIX, boleto ou cartão) e a nota para o e-mail do cliente.</p>
-              <p>Quando o cliente paga, a Asaas avisa o ERP e o título é <strong>baixado sozinho</strong> na conta escolhida abaixo, pelo valor líquido, com a tarifa da Asaas como taxa.</p>
-            </div>
-
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-foreground uppercase tracking-wide">Empresa</Label>
               <ComboboxWithCreate
@@ -150,7 +147,19 @@ export default function IntegracaoAsaasPage() {
               />
             </div>
 
+            <div className="flex items-center gap-1 border-b border-border">
+              {([["conexao", "Conexão"], ["cobranca", "Cobrança"], ["nfse", "Nota fiscal (NFS-e)"]] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setAba(k)}
+                  className={cn("-mb-px border-b-2 px-3 py-2 text-sm transition-colors", aba === k ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+                  {l}
+                  {k === "nfse" && emp.config.emitirNfse && emp.config.servicos.length === 0 && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-warning align-middle" />}
+                  {k === "conexao" && !emp.temChave && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-warning align-middle" />}
+                </button>
+              ))}
+            </div>
+
             {/* Conexão */}
+            {aba === "conexao" && (<>
             <div className={secao}>
               {titulo(<PlugZap className="w-4 h-4 text-info" />, "Conexão", `Conta Asaas de ${emp.empresaNome} (${emp.cnpj})`)}
               <div className="grid grid-cols-3 gap-4">
@@ -207,7 +216,21 @@ export default function IntegracaoAsaasPage() {
               )}
             </div>
 
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input type="checkbox" checked={emp.ativo} onChange={(e) => setEmp({ ativo: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
+              <span className="text-sm text-foreground font-medium">Integração ativa para {emp.empresaNome}
+                <span className="block text-[11px] text-muted-foreground font-normal">Ativa: o ERP gera e envia cobranças e baixa os pagamentos. Desligada: nada sai.</span></span>
+            </label>
+
+            </>)}
+
             {/* Cobrança */}
+            {aba === "cobranca" && (<>
+            <div className="rounded-xl border border-info/30 bg-info/10 px-4 py-3 text-xs text-foreground leading-relaxed space-y-1">
+              <p><strong>Como funciona:</strong> todo dia o ERP olha os <strong>contratos de receita vigentes</strong> da empresa, gera a parcela no Contas a Receber no dia de emissão da assinatura (ou {emp.config.diasAntecedencia} dias antes do vencimento, se ela não tiver dia) e manda a cobrança para a Asaas, com a NFS-e emitida junto. A Asaas envia a fatura (PIX, boleto ou cartão) e a nota para o e-mail do cliente.</p>
+              <p>Quando o cliente paga, a Asaas avisa o ERP e o título é <strong>baixado sozinho</strong> na conta escolhida abaixo, pelo valor líquido, com a tarifa da Asaas como taxa.</p>
+            </div>
+
             <div className={secao}>
               {titulo(<Landmark className="w-4 h-4 text-info" />, "Cobrança", "Onde o dinheiro cai no ERP e quando a cobrança sai")}
               <div className="grid grid-cols-3 gap-4">
@@ -250,7 +273,10 @@ export default function IntegracaoAsaasPage() {
               </label>
             </div>
 
+            </>)}
+
             {/* NFS-e */}
+            {aba === "nfse" && (
             <div className={secao}>
               {titulo(<Search className="w-4 h-4 text-info" />, "Nota fiscal de serviço (NFS-e)", "Emitida junto com a cobrança e enviada ao cliente pela Asaas")}
               <label className="flex items-center gap-2.5 cursor-pointer">
@@ -346,12 +372,7 @@ export default function IntegracaoAsaasPage() {
                 </>
               )}
             </div>
-
-            <label className="flex items-center gap-2.5 cursor-pointer">
-              <input type="checkbox" checked={emp.ativo} onChange={(e) => setEmp({ ativo: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
-              <span className="text-sm text-foreground font-medium">Integração ativa para {emp.empresaNome}
-                <span className="block text-[11px] text-muted-foreground font-normal">Ativa: o ERP gera e envia cobranças e baixa os pagamentos. Desligada: nada sai.</span></span>
-            </label>
+            )}
 
             {msg && (
               <div className={cn("flex items-start gap-2 rounded-lg px-3 py-2 text-sm", msg.tipo === "ok" ? "bg-success/10 text-success" : "bg-danger/10 text-danger")}>
