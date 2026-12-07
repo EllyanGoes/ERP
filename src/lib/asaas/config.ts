@@ -22,7 +22,7 @@ export type ConfigAsaas = {
   servicoMunicipalId: string | null;
   servicoMunicipalCodigo: string | null;
   servicoMunicipalNome: string | null;
-  /** Descrição do serviço na nota; {contrato}, {competencia}, {cliente} são trocados. */
+  /** Descrição padrão do serviço na nota (a assinatura pode ter a sua). Variáveis: {titulo}, {competencia}, {competencia_mm}, {contrato}, {cliente}. */
   descricaoServico: string;
   observacoesNfse: string;
   impostos: ImpostosNfse;
@@ -37,7 +37,7 @@ export const CONFIG_PADRAO: ConfigAsaas = {
   servicoMunicipalId: null,
   servicoMunicipalCodigo: null,
   servicoMunicipalNome: null,
-  descricaoServico: "{contrato} — competência {competencia}",
+  descricaoServico: "Referente a {titulo} — competência de {competencia}",
   observacoesNfse: "",
   impostos: { retainIss: false, iss: 0, pis: 0, cofins: 0, csll: 0, inss: 0, ir: 0 },
   cobrarContratos: true,

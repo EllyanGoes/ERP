@@ -279,6 +279,7 @@ export const mainModules: Module[] = [
         items: [
           { href: "/contas-receber",       label: "Contas a Receber",  icon: TrendingUp },
           { href: "/financeiro/cobrancas-asaas", label: "Cobranças Asaas", icon: Receipt },
+          { href: "/financeiro/assinaturas", label: "Assinaturas", icon: Receipt },
           { href: "/contas-pagar",         label: "Contas a Pagar",    icon: TrendingDown },
           { href: "/financeiro/parcelamentos", label: "Parcelamentos", icon: Layers },
           { href: "/financeiro/encontro-de-contas", label: "Compensação Pagar/Receber", icon: ArrowLeftRight },

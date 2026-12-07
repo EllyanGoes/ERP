@@ -6239,6 +6239,16 @@ model Contrato {
   tags                 String[]                @default([])
   encerradoEm          DateTime?
   motivoEncerramento   String?
+  // ── Assinatura (cobrança recorrente pela Asaas) ────────────────────────────
+  // Só contrato com cobrancaAutomatica entra na rotina diária. Dia de emissão:
+  // a cobrança/NFS-e nasce nesse dia (do mês do vencimento, ou do anterior se
+  // for depois do dia de vencimento); vazio = antecedência da integração.
+  cobrancaAutomatica    Boolean                 @default(false)
+  cobrancaDiaEmissao    Int?
+  cobrancaForma         String? // UNDEFINED (cliente escolhe) | BOLETO | PIX
+  cobrancaCompetencia   String? // ANTERIOR (mês anterior ao vencimento) | ATUAL
+  cobrancaDescricaoNfse String? // modelo da descrição do serviço na nota
+  cobrancaEmitirNfse    Boolean                 @default(true)
   criadoPor            String?
   atualizadoPor        String?
   createdAt            DateTime                @default(now())

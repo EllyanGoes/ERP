@@ -285,7 +285,7 @@ export default function IntegracaoAsaasPage() {
                   <div className="space-y-1.5">
                     <Label className="text-xs text-muted-foreground">Descrição do serviço na nota</Label>
                     <Textarea rows={2} value={emp.config.descricaoServico} onChange={(e) => setCfg({ descricaoServico: e.target.value })} />
-                    <p className="text-[11px] text-muted-foreground">Use {"{contrato}"}, {"{competencia}"} e {"{cliente}"} — trocados em cada cobrança.</p>
+                    <p className="text-[11px] text-muted-foreground">Padrão para cobranças sem texto próprio (cada assinatura pode ter o seu). Use {"{titulo}"}, {"{competencia}"} (ex.: Novembro de 2026), {"{competencia_mm}"} (11/2026), {"{contrato}"} e {"{cliente}"}.</p>
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs text-muted-foreground">Observações da nota (opcional)</Label>

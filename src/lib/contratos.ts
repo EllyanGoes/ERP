@@ -31,6 +31,7 @@ export const CONTRATO_SELECT = {
   reajusteTipo: true, reajusteIndice: true, reajustePercentual: true, reajusteMesBase: true, reajusteProximo: true,
   multaRescisoria: true, garantia: true, documentoId: true, assinadoEm: true, observacoes: true, tags: true,
   encerradoEm: true, motivoEncerramento: true, criadoPor: true, atualizadoPor: true, createdAt: true, updatedAt: true,
+  cobrancaAutomatica: true, cobrancaDiaEmissao: true, cobrancaForma: true, cobrancaCompetencia: true, cobrancaDescricaoNfse: true, cobrancaEmitirNfse: true,
   fornecedor: { select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } },
   cliente: { select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true } },
   responsavel: { select: { id: true, nome: true } },

@@ -55,13 +55,30 @@ export async function garantirClienteAsaas(integ: IntegracaoAsaas, clienteId: st
   return id;
 }
 
-function textoServico(modelo: string, vars: { contrato: string; competencia: string; cliente: string; descricao: string }) {
+const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+
+type CrServico = {
+  descricao: string; dataCompetencia: Date | null; dataVencimento: Date | null;
+  cliente: { razaoSocial: string } | null;
+  contrato: { numero: string; titulo: string; cobrancaDescricaoNfse: string | null } | null;
+};
+
+/**
+ * Descrição do serviço na NFS-e: modelo do CONTRATO (assinatura) ou o padrão da
+ * integração. Variáveis: {competencia} = "Novembro de 2026", {competencia_mm} =
+ * "11/2026", {contrato}, {titulo}, {cliente}, {descricao}.
+ */
+export function servicoDaCobranca(modeloPadrao: string, cr: CrServico): string {
+  const comp = cr.dataCompetencia ?? cr.dataVencimento ?? new Date();
+  const modelo = cr.contrato?.cobrancaDescricaoNfse?.trim() || modeloPadrao;
   return modelo
-    .replace(/\{contrato\}/g, vars.contrato)
-    .replace(/\{competencia\}/g, vars.competencia)
-    .replace(/\{cliente\}/g, vars.cliente)
-    .replace(/\{descricao\}/g, vars.descricao)
-    .trim() || vars.descricao;
+    .replace(/\{competencia_mm\}/g, `${String(comp.getUTCMonth() + 1).padStart(2, "0")}/${comp.getUTCFullYear()}`)
+    .replace(/\{competencia\}/g, `${MESES[comp.getUTCMonth()]} de ${comp.getUTCFullYear()}`)
+    .replace(/\{contrato\}/g, cr.contrato ? `${cr.contrato.numero} ${cr.contrato.titulo}` : cr.descricao)
+    .replace(/\{titulo\}/g, cr.contrato?.titulo ?? cr.descricao)
+    .replace(/\{cliente\}/g, cr.cliente?.razaoSocial ?? "")
+    .replace(/\{descricao\}/g, cr.descricao)
+    .trim() || cr.descricao;
 }
 
 /** Agenda a NFS-e da cobrança e pede a emissão imediata. */
@@ -107,7 +124,7 @@ export async function enviarCobranca(contaReceberId: string, opcoes: { semNfse?:
       id: true, empresaId: true, numero: true, descricao: true, clienteId: true, status: true,
       valorOriginal: true, valorPago: true, dataVencimento: true, dataCompetencia: true,
       cliente: { select: { razaoSocial: true } },
-      contrato: { select: { numero: true, titulo: true } },
+      contrato: { select: { numero: true, titulo: true, cobrancaDescricaoNfse: true, cobrancaForma: true, cobrancaEmitirNfse: true } },
       cobrancaAsaas: true,
     },
   });
@@ -136,11 +153,11 @@ export async function enviarCobranca(contaReceberId: string, opcoes: { semNfse?:
   let pagamento: PagamentoAsaas;
   try {
     const customer = await garantirClienteAsaas(integ, cr.clienteId);
-    const comp = cr.dataCompetencia ?? cr.dataVencimento ?? new Date();
-    const competencia = `${String(comp.getUTCMonth() + 1).padStart(2, "0")}/${comp.getUTCFullYear()}`;
     const descricao = `${cr.descricao}`.slice(0, 480);
+    // Forma da assinatura (BOLETO traz o QR do PIX junto); sem contrato = cliente escolhe.
+    const billingType = ["BOLETO", "PIX", "UNDEFINED"].includes(cr.contrato?.cobrancaForma ?? "") ? cr.contrato!.cobrancaForma! : "UNDEFINED";
     pagamento = await asaas<PagamentoAsaas>(integ.cred, "/payments", {
-      body: { customer, billingType: "UNDEFINED", value: valor, dueDate, description: descricao, externalReference: cr.id },
+      body: { customer, billingType, value: valor, dueDate, description: descricao, externalReference: cr.id },
     });
     await prismaSemEscopo.cobrancaAsaas.update({
       where: { id: reg.id },
@@ -151,12 +168,9 @@ export async function enviarCobranca(contaReceberId: string, opcoes: { semNfse?:
     });
     await prismaSemEscopo.contaReceber.update({ where: { id: cr.id }, data: { nossoNumero: pagamento.id } });
 
-    if (integ.config.emitirNfse && !opcoes.semNfse) {
+    if (integ.config.emitirNfse && (cr.contrato?.cobrancaEmitirNfse ?? true) && !opcoes.semNfse) {
       try {
-        const servico = textoServico(integ.config.descricaoServico, {
-          contrato: cr.contrato ? `${cr.contrato.numero} ${cr.contrato.titulo}` : cr.descricao,
-          competencia, cliente: cr.cliente?.razaoSocial ?? "", descricao: cr.descricao,
-        });
+        const servico = servicoDaCobranca(integ.config.descricaoServico, cr);
         const nota = await emitirNfse(integ, pagamento.id, valor, servico);
         await prismaSemEscopo.cobrancaAsaas.update({
           where: { id: reg.id },
@@ -179,20 +193,14 @@ export async function enviarCobranca(contaReceberId: string, opcoes: { semNfse?:
 export async function reemitirNfse(contaReceberId: string): Promise<ResultadoEnvio> {
   const cob = await prismaSemEscopo.cobrancaAsaas.findUnique({
     where: { contaReceberId },
-    include: { contaReceber: { select: { descricao: true, contrato: { select: { numero: true, titulo: true } }, cliente: { select: { razaoSocial: true } }, dataCompetencia: true, dataVencimento: true } } },
+    include: { contaReceber: { select: { descricao: true, contrato: { select: { numero: true, titulo: true, cobrancaDescricaoNfse: true } }, cliente: { select: { razaoSocial: true } }, dataCompetencia: true, dataVencimento: true } } },
   });
   if (!cob?.asaasPaymentId) return { ok: false, erro: "Título sem cobrança na Asaas." };
   if (cob.nfseStatus && !["ERROR", "CANCELED"].includes(cob.nfseStatus)) return { ok: false, erro: "A nota desta cobrança já foi emitida/agendada." };
   const integ = await integracaoAsaas(cob.empresaId);
   if (!integ) return { ok: false, erro: "Integração Asaas não configurada/ativa para esta empresa." };
   try {
-    const cr = cob.contaReceber;
-    const comp = cr.dataCompetencia ?? cr.dataVencimento ?? new Date();
-    const servico = textoServico(integ.config.descricaoServico, {
-      contrato: cr.contrato ? `${cr.contrato.numero} ${cr.contrato.titulo}` : cr.descricao,
-      competencia: `${String(comp.getUTCMonth() + 1).padStart(2, "0")}/${comp.getUTCFullYear()}`,
-      cliente: cr.cliente?.razaoSocial ?? "", descricao: cr.descricao,
-    });
+    const servico = servicoDaCobranca(integ.config.descricaoServico, cob.contaReceber);
     const nota = await emitirNfse(integ, cob.asaasPaymentId, Number(cob.valor), servico);
     await prismaSemEscopo.cobrancaAsaas.update({
       where: { id: cob.id },

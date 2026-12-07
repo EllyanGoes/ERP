@@ -39,9 +39,37 @@ export function vencimentosDoContrato(c: ContratoComAditivos, de: Date, ate: Dat
   return out;
 }
 
+/** Dia em que a cobrança do vencimento nasce (meio-dia UTC). */
+export function dataGeracao(c: Pick<ContratoComAditivos, "cobrancaDiaEmissao">, venc: Date, antecedenciaPadrao: number): Date {
+  const dEm = c.cobrancaDiaEmissao;
+  if (!dEm) return new Date(venc.getTime() - antecedenciaPadrao * 86_400_000);
+  // Emissão no mesmo mês do vencimento; se o dia de emissão vem depois do
+  // vencimento (ex.: emite 25, vence 5), é no mês anterior.
+  return dEm <= venc.getUTCDate()
+    ? noDia(venc.getUTCFullYear(), venc.getUTCMonth(), dEm)
+    : noDia(venc.getUTCFullYear(), venc.getUTCMonth() - 1, dEm);
+}
+
+/** Mês de referência da parcela: o do vencimento ou o anterior (cobrança postecipada). */
+export function competenciaDe(c: Pick<ContratoComAditivos, "cobrancaCompetencia">, venc: Date): Date {
+  const m = c.cobrancaCompetencia === "ANTERIOR" ? venc.getUTCMonth() - 1 : venc.getUTCMonth();
+  return new Date(Date.UTC(venc.getUTCFullYear(), m, 1, 12));
+}
+
+export const MESES_EXTENSO = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+
+/**
+ * Próximas parcelas a cobrar HOJE: vencimento ainda não passou e a data de
+ * geração (dia de emissão ou antecedência) já chegou.
+ */
+export function parcelasACobrar(c: ContratoComAditivos, hojeMeio: Date, antecedenciaPadrao: number): Date[] {
+  const ate = new Date(hojeMeio.getTime() + 70 * 86_400_000); // janela folgada; o filtro é a data de geração
+  return vencimentosDoContrato(c, hojeMeio, ate).filter((v) => dataGeracao(c, v, antecedenciaPadrao) <= hojeMeio);
+}
+
 export type ResumoGeracao = { empresaId: string; gerados: { contrato: string; titulo: string; vencimento: string; erro?: string }[]; avisos: string[] };
 
-export async function gerarCobrancasDeContratos(hoje = new Date(), empresaIds?: string[]): Promise<ResumoGeracao[]> {
+export async function gerarCobrancasDeContratos(hoje = new Date(), empresaIds?: string[], contratoIds?: string[]): Promise<ResumoGeracao[]> {
   const integracoes = await prismaSemEscopo.integracaoPagamento.findMany({
     where: { provedor: PROVEDOR_ASAAS, ativo: true, accessToken: { not: null }, ...(empresaIds ? { empresaId: { in: empresaIds } } : {}) },
     select: { empresaId: true },
@@ -54,14 +82,16 @@ export async function gerarCobrancasDeContratos(hoje = new Date(), empresaIds?: 
     resumo.push(r);
 
     const hojeMeio = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate(), 12));
-    const ate = new Date(hojeMeio.getTime() + integ.config.diasAntecedencia * 86_400_000);
     const contratos = await prismaSemEscopo.contrato.findMany({
-      where: { empresaId, lado: "RECEITA", status: { in: ["VIGENTE", "EM_RENOVACAO"] }, modalidade: "FIXO_MENSAL" },
+      where: {
+        empresaId, lado: "RECEITA", status: { in: ["VIGENTE", "EM_RENOVACAO"] }, modalidade: "FIXO_MENSAL", cobrancaAutomatica: true,
+        ...(contratoIds ? { id: { in: contratoIds } } : {}),
+      },
       select: CONTRATO_SELECT,
     });
     for (const c of contratos) {
       if (!c.clienteId) { r.avisos.push(`${c.numero}: contrato sem cliente`); continue; }
-      for (const venc of vencimentosDoContrato(c, hojeMeio, ate)) {
+      for (const venc of parcelasACobrar(c, hojeMeio, integ.config.diasAntecedencia)) {
         const valor = termosVigentes(c, venc).valor;
         if (!valor || valor <= 0) { r.avisos.push(`${c.numero}: sem valor vigente`); break; }
         const ja = await prismaSemEscopo.contaReceber.findFirst({
@@ -69,15 +99,16 @@ export async function gerarCobrancasDeContratos(hoje = new Date(), empresaIds?: 
           select: { id: true },
         });
         if (ja) continue;
-        const competencia = `${String(venc.getUTCMonth() + 1).padStart(2, "0")}/${venc.getUTCFullYear()}`;
+        const comp = competenciaDe(c, venc);
+        const competencia = `${MESES_EXTENSO[comp.getUTCMonth()]} de ${comp.getUTCFullYear()}`;
         const numero = generateDocNumber("CR", await proximaSequenciaDaEmpresa(empresaId, "CR"));
         const cr = await prismaSemEscopo.contaReceber.create({
           data: {
             empresaId, numero, clienteId: c.clienteId, contratoId: c.id,
-            descricao: `${c.numero} ${c.titulo} — competência ${competencia}`,
+            descricao: `${c.titulo} — competência ${competencia}`,
             valorOriginal: valor,
             dataVencimento: venc,
-            dataCompetencia: new Date(Date.UTC(venc.getUTCFullYear(), venc.getUTCMonth(), 1, 12)),
+            dataCompetencia: comp,
             dataEmissao: new Date(),
             naturezaFinanceiraId: c.naturezaFinanceiraId,
             centroCustoId: c.centroCustoId,
