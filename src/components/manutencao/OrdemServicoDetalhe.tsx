@@ -529,7 +529,7 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
         <PageHeader
           title={`${o.numero} · ${tituloCurto(o.descricao)}`}
           subtitle={subtitulo}
-          breadcrumbs={[{ label: "Manutenção" }, { label: "Ordens de Serviço", href: "/pcm/os" }, { label: o.numero }]}
+          breadcrumbs={[{ label: "PCM" }, { label: "Ordens de Serviço", href: "/pcm/os" }, { label: o.numero }]}
           action={botoesCabecalho} />
       ) : (
         <div className="px-6 pt-5 pb-3 flex items-start gap-3">

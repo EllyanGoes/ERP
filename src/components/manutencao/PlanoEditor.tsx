@@ -254,7 +254,7 @@ export default function PlanoEditor({ id, modo = "pagina", onFechar, onAbrirEmJa
   return (
     <div className={cn(modo === "popup" && "flex flex-col h-full min-h-0")}>
       {modo === "pagina" ? (
-        <PageHeader title={`${p.codigo} — ${p.nome}`} subtitle={`${p.ativo ? "" : "Plano inativo (não gera OS) · "}${resumoDados}`} breadcrumbs={[{ label: "Manutenção" }, { label: "Planos", href: "/pcm/planos/cadastro" }, { label: p.codigo }]}
+        <PageHeader title={`${p.codigo} — ${p.nome}`} subtitle={`${p.ativo ? "" : "Plano inativo (não gera OS) · "}${resumoDados}`} breadcrumbs={[{ label: "PCM" }, { label: "Planos", href: "/pcm/planos/cadastro" }, { label: p.codigo }]}
           action={<Button onClick={salvar} disabled={saving}>{saving ? "Salvando…" : "Salvar plano"}</Button>} />
       ) : (
         <div className="px-6 pt-5 pb-3 flex items-start gap-3 border-b border-border shrink-0">

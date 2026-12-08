@@ -247,3 +247,84 @@ export async function backlogPorExecutante(empresaId: string): Promise<{ executa
   }).sort((a, b) => b.vencidas - a.vencidas || (b.atribuidas + b.daEquipe) - (a.atribuidas + a.daEquipe) || a.nome.localeCompare(b.nome, "pt-BR"));
   return { executantes, semExecutante, totalAbertas: ordens.length };
 }
+
+// ── Processo de Backlog do PCM (/pcm/backlog) ───────────────────────────────
+
+export type OSBacklog = {
+  id: string;
+  numero: string;
+  titulo: string;
+  tipoSigla: string;
+  tipoNome: string;
+  ativo: string | null;
+  prioridade: string;
+  status: string;
+  statusLabel: string;
+  programadaPara: string | null;
+  prazo: string | null;
+  vencida: boolean;
+  /** Aguardando material/terceiro: está no backlog mas não dá para executar. */
+  bloqueada: boolean;
+  horasEstimadas: number | null;
+  horasApontadas: number;
+  responsavelId: string | null;
+  equipe: string | null;
+  criadaEm: string;
+  emAndamento: boolean;
+};
+
+export type ExecutanteBacklog = { id: string; nome: string; telefone: string | null; link: string };
+
+/**
+ * Backlog = OS ainda por executar (STATUS_PREENCHIVEL) da empresa. Executante da
+ * OS no processo = o RESPONSÁVEL (é o que o PCM atribui arrastando); equipe e
+ * apontamentos entram só para sugerir colunas.
+ */
+export async function backlogPCM(empresaId: string): Promise<{ os: OSBacklog[]; executantes: ExecutanteBacklog[] }> {
+  const db = prismaSemEscopo;
+  const ordens = await db.manutOrdem.findMany({
+    where: { empresaId, status: { in: STATUS_PREENCHIVEL } },
+    select: {
+      id: true, numero: true, descricao: true, status: true, prioridade: true, prazo: true, programadaPara: true, createdAt: true,
+      horasEstimadas: true, responsavelId: true, localTexto: true,
+      tipo: { select: { sigla: true, nome: true } },
+      ativo: { select: { tag: true, nome: true } },
+      equipe: { select: { nome: true, membros: { select: { colaboradorId: true } } } },
+      apontamentos: { select: { colaboradorId: true, inicio: true, fim: true } },
+    },
+  });
+  const ids = new Set<string>();
+  for (const o of ordens) {
+    if (o.responsavelId) ids.add(o.responsavelId);
+    for (const m of o.equipe?.membros ?? []) ids.add(m.colaboradorId);
+    for (const a of o.apontamentos) if (a.colaboradorId) ids.add(a.colaboradorId);
+  }
+  const colabs = await db.colaborador.findMany({ where: { id: { in: Array.from(ids) }, ativo: true }, select: { id: true, nome: true, telefone: true } });
+  const agora = Date.now();
+  return {
+    os: ordens.map((o) => ({
+      id: o.id,
+      numero: o.numero,
+      titulo: o.descricao.split("\n")[0].trim() || o.tipo.nome,
+      tipoSigla: o.tipo.sigla,
+      tipoNome: o.tipo.nome,
+      ativo: o.ativo ? `${o.ativo.tag} · ${o.ativo.nome}` : o.localTexto,
+      prioridade: o.prioridade,
+      status: o.status,
+      statusLabel: STATUS_OS_PUBLICO_TODOS[o.status] ?? o.status,
+      programadaPara: o.programadaPara?.toISOString() ?? null,
+      prazo: o.prazo?.toISOString() ?? null,
+      vencida: vencidaOS(o),
+      bloqueada: o.status === "AGUARDANDO_MATERIAL" || o.status === "AGUARDANDO_TERCEIRO",
+      horasEstimadas: o.horasEstimadas != null ? Number(o.horasEstimadas) : null,
+      horasApontadas: Math.round(o.apontamentos.reduce((s, a) => s + Math.max(0, (a.fim?.getTime() ?? agora) - a.inicio.getTime()), 0) / 36_000) / 100,
+      responsavelId: o.responsavelId,
+      equipe: o.equipe?.nome ?? null,
+      criadaEm: o.createdAt.toISOString(),
+      emAndamento: o.apontamentos.some((a) => !a.fim),
+    })),
+    executantes: colabs
+      .map((c) => ({ id: c.id, nome: c.nome, telefone: c.telefone, link: `/minhas-os/${tokenMinhasOS(c.id)}` }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+  };
+}

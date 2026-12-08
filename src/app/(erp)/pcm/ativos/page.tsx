@@ -558,7 +558,7 @@ export default function AtivosPage() {
       <PageHeader
         title="Ativos"
         subtitle="Árvore de ativos da empresa. Cadastre, organize e classifique a criticidade (A, B ou C) de cada ativo."
-        breadcrumbs={[{ label: "Manutenção" }, { label: "Ativos" }]}
+        breadcrumbs={[{ label: "PCM" }, { label: "Ativos" }]}
         action={
           <div className="flex items-center gap-2">
             <Button onClick={() => novoAtivo()} className="bg-blue-600 hover:bg-blue-700 gap-1.5">

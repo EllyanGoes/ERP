@@ -42,7 +42,7 @@ const VISUAL: Record<string, { cor: string; icone: LucideIcon }> = {
   "Vendas":                { cor: "#ec4899", icone: Receipt },
   "Fiscal":                { cor: "#6366f1", icone: FileCode },
   "SST":                   { cor: "#eab308", icone: HardHat },
-  "Manutenção":            { cor: "#f97316", icone: Wrench },
+  "PCM":                   { cor: "#f97316", icone: Wrench },
   "Produção (PCP)":        { cor: "#ef4444", icone: Factory },
   "RH":                    { cor: "#14b8a6", icone: Users },
   "Marketing / IC":        { cor: "#d946ef", icone: Megaphone },

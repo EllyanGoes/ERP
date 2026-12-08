@@ -61,7 +61,7 @@ export default function PlanosCadastroPage() {
 
   return (
     <div>
-      <PageHeader title="Planos de manutenção" subtitle="Preventivas, inspeções e lubrificação — por calendário ou por horímetro" breadcrumbs={[{ label: "Manutenção" }, { label: "Planos", href: "/pcm/planos" }, { label: "Cadastro" }]}
+      <PageHeader title="Planos de manutenção" subtitle="Preventivas, inspeções e lubrificação — por calendário ou por horímetro" breadcrumbs={[{ label: "PCM" }, { label: "Planos", href: "/pcm/planos" }, { label: "Cadastro" }]}
         action={<Button onClick={() => { setErro(""); setNovo({ nome: "", tipoId: lk.tipos.find((t) => t.natureza === "PREVENTIVA")?.id ?? "", equipeId: "" }); }} className="bg-blue-600 hover:bg-blue-700 gap-1.5"><Plus className="w-4 h-4" /> Novo plano</Button>} />
       <div className="px-8 pb-8 space-y-4">
         <div className="flex flex-wrap items-center gap-3">

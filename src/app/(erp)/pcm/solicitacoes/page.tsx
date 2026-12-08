@@ -41,7 +41,7 @@ export default function SolicitacoesServicoPage() {
   return (
     <div>
       <PageHeader title="Solicitar manutenção" subtitle="Peça manutenção e acompanhe suas solicitações"
-        breadcrumbs={[{ label: "Manutenção" }, { label: "Minhas solicitações" }]}
+        breadcrumbs={[{ label: "PCM" }, { label: "Minhas solicitações" }]}
         action={<Button onClick={() => setNova(true)} className="bg-blue-600 hover:bg-blue-700 gap-1.5"><Plus className="w-4 h-4" /> Nova solicitação</Button>} />
       <div className="px-8 pb-8 space-y-4">
         <div className="flex flex-wrap items-center gap-2">

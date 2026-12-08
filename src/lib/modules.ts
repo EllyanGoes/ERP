@@ -167,8 +167,8 @@ export const MODULOS: ModuloDef[] = [
   },
   {
     key: "pcm",
-    label: "Manutenção (PCM)",
-    group: "Manutenção",
+    label: "PCM (Manutenção)",
+    group: "PCM",
     recursos: [
       { key: "dashboard",    label: "Dashboard PCM",          acoes: ["ver"] },
       { key: "solicitacoes", label: "Solicitações (triagem)", acoes: ["ver", "inserir", "editar"] },

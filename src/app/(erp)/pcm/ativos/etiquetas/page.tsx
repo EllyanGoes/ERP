@@ -142,7 +142,7 @@ export default function EtiquetasQrPage() {
         <PageHeader
           title="Etiquetas QR"
           subtitle="Imprima etiquetas para colar nas máquinas: o QR abre a página pública do equipamento (sem login) com histórico, OS abertas, saúde, planos e o botão para pedir manutenção."
-          breadcrumbs={[{ label: "Manutenção" }, { label: "Ativos", href: "/pcm/ativos" }, { label: "Etiquetas QR" }]}
+          breadcrumbs={[{ label: "PCM" }, { label: "Ativos", href: "/pcm/ativos" }, { label: "Etiquetas QR" }]}
           action={
             <Button onClick={() => window.print()} disabled={escolhidos.length === 0 || !prontas} className="bg-blue-600 hover:bg-blue-700 gap-1.5">
               <Printer className="w-4 h-4" /> Imprimir {escolhidos.length > 0 ? `(${escolhidos.length})` : ""}

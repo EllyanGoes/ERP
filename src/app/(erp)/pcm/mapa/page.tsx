@@ -9,7 +9,7 @@ export default function MapaPlantaPage() {
   useTabTitle("Mapa da planta");
   return (
     <div>
-      <PageHeader title="Mapa da planta" subtitle="Áreas e equipamentos com o status de agora — clique na área para aprofundar, no equipamento para abrir" breadcrumbs={[{ label: "Manutenção", href: "/pcm" }, { label: "Mapa da planta" }]} />
+      <PageHeader title="Mapa da planta" subtitle="Áreas e equipamentos com o status de agora — clique na área para aprofundar, no equipamento para abrir" breadcrumbs={[{ label: "PCM", href: "/pcm" }, { label: "Mapa da planta" }]} />
       <div className="px-8 pb-10">
         <MapaPlanta telaCheia />
       </div>

@@ -231,7 +231,7 @@ function QuadroOS() {
       <div className="px-6 pt-3 pb-2 shrink-0 flex items-center gap-3 flex-wrap">
         <h1 className="font-bold text-lg text-foreground whitespace-nowrap">Ordens de Serviço</h1>
         <nav className="flex items-center gap-0.5 border-b border-transparent">
-          <Link href="/pcm" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Painel da Manutenção">
+          <Link href="/pcm" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" title="Painel do PCM">
             <LayoutDashboard className="w-4 h-4" /> Painel
           </Link>
           <SeletorVisao opcoes={VISOES} valor={visao} onChange={setVisao} />

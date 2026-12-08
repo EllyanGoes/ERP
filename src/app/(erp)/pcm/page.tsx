@@ -32,7 +32,7 @@ const COR = { maoObra: "#3b82f6", material: "#0d9488", terceiros: "#d97706" };
 const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(0)}%`);
 
 export default function PainelManutencaoPage() {
-  useTabTitle("Manutenção");
+  useTabTitle("PCM");
   const [d, setD] = useState<Painel | null>(null);
   const [erro, setErro] = useState("");
   const [sobressalentes, setSobressalentes] = useState<Sobressalente[] | null>(null);
@@ -46,7 +46,7 @@ export default function PainelManutencaoPage() {
 
   return (
     <div>
-      <PageHeader title="Manutenção" subtitle="Situação da fábrica agora e indicadores do mês" breadcrumbs={[{ label: "Manutenção" }, { label: "Painel" }]} />
+      <PageHeader title="PCM" subtitle="Situação da fábrica agora e indicadores do mês" breadcrumbs={[{ label: "PCM" }, { label: "Painel" }]} />
       <div className="px-8 pb-10 space-y-4">
         {erro && <p className="text-sm text-danger">{erro}</p>}
         {!d && !erro && <div className="flex justify-center py-24"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>}

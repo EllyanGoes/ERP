@@ -20,7 +20,7 @@ const BACKUPS = "Backups de correções";
 
 const REGRAS_TABELA: Array<[RegExp, string]> = [
   [/^Sst/i, "SST"],
-  [/^(Manut|AtivoCriticidade|AtivoRegime|FechamentoMtbf)/i, "Manutenção"],
+  [/^(Manut|AtivoCriticidade|AtivoRegime|FechamentoMtbf)/i, "PCM"],
   [/^Processo/i, "Processos Externos"],
   [/^Contrato/i, "Contratos"],
   [/^(NotaFiscal|DocumentoFiscal|EmpresaFiscal|SerieFiscal|Inutilizacao|GrupoTributacao|OperacaoFiscal|RegraTributacao|Fiscal)/i, "Fiscal"],
@@ -63,7 +63,7 @@ const REGRAS_ARQUIVO: Array<[string, string, string]> = [
   ["titulos/receber/", "Financeiro", "Anexos de contas a receber"],
   ["projetos/", "Projetos", "Anexos de tarefas"],
   ["ordens-producao/", "Produção (PCP)", "Anexos de OP"],
-  ["pcm/", "Manutenção", "Planta (mapa)"],
+  ["pcm/", "PCM", "Planta (mapa)"],
   ["suporte/", "Sistema", "Anexos de suporte"],
 ];
 

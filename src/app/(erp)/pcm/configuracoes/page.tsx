@@ -27,11 +27,11 @@ const NATUREZAS = ["CORRETIVA", "PREVENTIVA", "PREDITIVA", "INSPECAO", "LUBRIFIC
 const TIPOS_CAT = [{ value: "SINTOMA", label: "Sintomas (defeitos)" }, { value: "CAUSA", label: "Causas" }, { value: "SERVICO", label: "Serviços" }];
 
 export default function ManutencaoConfigPage() {
-  useTabTitle("Manutenção — Configurações");
+  useTabTitle("PCM — Configurações");
   const [aba, setAba] = usePersistedState<string>("pcm:config:aba", "tipos");
   return (
     <div>
-      <PageHeader title="Configurações da Manutenção" subtitle="Cadastros de apoio usados nas OS, planos e indicadores" breadcrumbs={[{ label: "Manutenção" }, { label: "Configurações" }]} />
+      <PageHeader title="Configurações do PCM" subtitle="Cadastros de apoio usados nas OS, planos e indicadores" breadcrumbs={[{ label: "PCM" }, { label: "Configurações" }]} />
       <div className="px-8 pb-8 space-y-4">
         <div className="flex flex-wrap gap-1 border-b border-border">
           {ABAS.map((a) => <button key={a.id} onClick={() => setAba(a.id)} className={cn("text-sm px-3 py-2 -mb-px border-b-2", aba === a.id ? "border-info text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}>{a.label}</button>)}

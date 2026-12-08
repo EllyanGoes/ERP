@@ -89,7 +89,7 @@ function Indicadores() {
       <PageHeader
         title="Indicadores de confiabilidade"
         subtitle="MTBF, MTTR, disponibilidade e confiabilidade calculados das OS validadas pelo PCM"
-        breadcrumbs={[{ label: "Manutenção", href: "/pcm" }, { label: "Indicadores" }]}
+        breadcrumbs={[{ label: "PCM", href: "/pcm" }, { label: "Indicadores" }]}
       />
       <div className="px-8 pb-10 space-y-4">
         {/* Filtros */}

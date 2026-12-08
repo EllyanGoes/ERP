@@ -531,7 +531,7 @@ export const mainModules: Module[] = [
   },
   {
     id: "pcm",
-    label: "Manutenção",
+    label: "PCM",
     icon: Wrench,
     sections: [
       {
@@ -549,6 +549,7 @@ export const mainModules: Module[] = [
           { href: "/pcm/mapa",            label: "Mapa da planta",   icon: MapIcon },
           { href: "/pcm/os",              label: "Ordens de Serviço", icon: Wrench },
           { href: "/pcm/quadro-os",       label: "Setor x OS",       icon: Kanban },
+          { href: "/pcm/backlog",         label: "Backlog",          icon: Users },
         ],
       },
       {
