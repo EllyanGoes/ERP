@@ -12,7 +12,7 @@ import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import SelectMenu from "@/components/shared/SelectMenu";
 import DatePicker from "@/components/shared/DatePicker";
 import { useCreateDrawer } from "@/components/shared/CreateDrawer";
-import { TIPOS_CONTRATO, cpfValido, formatarCpf, soDigitos } from "@/lib/rh-admissao-const";
+import { ESCOLARIDADES, TIPOS_CONTRATO, cpfValido, formatarCpf, soDigitos } from "@/lib/rh-admissao-const";
 import { TIPOS_DESLIGAMENTO } from "@/lib/rh-desligamento-const";
 import { AlertTriangle, Loader2, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -53,6 +53,10 @@ export default function NovaAdmissao({ colaboradorInicial, inicial }: { colabora
   const [d1, setD1] = useState("45");
   const [d2, setD2] = useState("45");
   const [gestorId, setGestorId] = useState("");
+  const [escolaridade, setEscolaridade] = useState("");
+  const [valeTransporte, setValeTransporte] = useState("");
+  const [numeroCalcado, setNumeroCalcado] = useState("");
+  const [primeiroEmprego, setPrimeiroEmprego] = useState("");
   const [obs, setObs] = useState("");
   const [confirmarNaoElegivel, setConfirmarNaoElegivel] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -103,7 +107,7 @@ export default function NovaAdmissao({ colaboradorInicial, inicial }: { colabora
     setSalvando(true);
     const res = await fetch("/api/rh/admissoes", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cpf, nome, telefone, email, tipoContrato, cargoId: cargoId || null, setorId: setorId || null, salario: salario || null, dataPrevistaInicio: inicio, horarioId: horarioId || null, experienciaDias1: d1, experienciaDias2: d2, gestorId: gestorId || null, observacoes: obs, confirmarNaoElegivel, candidaturaId: inicial?.candidaturaId ?? null }),
+      body: JSON.stringify({ cpf, nome, telefone, email, tipoContrato, cargoId: cargoId || null, setorId: setorId || null, salario: salario || null, dataPrevistaInicio: inicio, horarioId: horarioId || null, experienciaDias1: d1, experienciaDias2: d2, gestorId: gestorId || null, observacoes: obs, escolaridade: escolaridade || null, valeTransporte: valeTransporte ? valeTransporte === "SIM" : null, numeroCalcado, primeiroEmprego: primeiroEmprego ? primeiroEmprego === "SIM" : null, confirmarNaoElegivel, candidaturaId: inicial?.candidaturaId ?? null }),
     });
     const j = await res.json().catch(() => ({}));
     setSalvando(false);
@@ -180,6 +184,13 @@ export default function NovaAdmissao({ colaboradorInicial, inicial }: { colabora
           <p className={cn("text-[11px] pb-2", Number(d1) + Number(d2) > 90 ? "text-danger" : "text-muted-foreground")}>Total {Number(d1) + Number(d2)} dias (máx. 90 — CLT art. 445). O gestor decide em cada marco.</p>
         </div>
       )}
+
+      <div className="grid grid-cols-4 gap-3">
+        <div><Label>Grau de instrução</Label><SelectMenu value={escolaridade} onChange={setEscolaridade} placeholder="—" options={Object.entries(ESCOLARIDADES).map(([value, label]) => ({ value, label }))} /></div>
+        <div><Label>Vale-transporte</Label><SelectMenu value={valeTransporte} onChange={setValeTransporte} placeholder="—" options={[{ value: "SIM", label: "Opta" }, { value: "NAO", label: "Não opta" }]} /></div>
+        <div><Label>Nº do calçado</Label><Input value={numeroCalcado} onChange={(e) => setNumeroCalcado(e.target.value)} placeholder="p/ a bota (EPI)" /></div>
+        <div><Label>Emprego</Label><SelectMenu value={primeiroEmprego} onChange={setPrimeiroEmprego} placeholder="—" options={[{ value: "SIM", label: "1º emprego" }, { value: "NAO", label: "Reemprego" }]} /></div>
+      </div>
 
       <div><Label>Observações</Label><Textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} /></div>
       <p className="text-xs text-muted-foreground">Ao registrar, o cadastro fica em <strong>pré-admissão</strong> (inativo) para o SST agendar o ASO admissional. Ele só vira colaborador ativo quando a admissão for concluída — com os documentos obrigatórios e o ASO apto.</p>

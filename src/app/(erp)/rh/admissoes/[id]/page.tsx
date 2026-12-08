@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
-import { DECISOES_EXPERIENCIA, STATUS_ADMISSAO, TIPOS_CONTRATO } from "@/lib/rh-admissao-const";
+import { DECISOES_EXPERIENCIA, ESCOLARIDADES, STATUS_ADMISSAO, TIPOS_CONTRATO } from "@/lib/rh-admissao-const";
 import { AlertTriangle, CalendarPlus, CheckCircle2, Loader2, Plus, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
 
 type Doc = { id: string; tipo: string; nome: string; obrigatorio: boolean; status: string; documentoId: string | null; observacao: string | null; recebidoEm: string | null; recebidoPor: string | null };
@@ -32,7 +32,7 @@ type Situacao = {
 type Detalhe = {
   id: string; numero: string; nome: string; cpf: string | null; status: string; recontratacao: boolean; tipoContrato: string; tipoColaborador: string;
   salario: string | null; dataPrevistaInicio: string; dataInicio: string | null; experienciaDias1: number; experienciaDias2: number;
-  asoExcecaoMotivo: string | null; asoExcecaoPor: string | null; canceladaMotivo: string | null; observacoes: string | null; criadoPor: string | null; concluidaEm: string | null;
+  asoExcecaoMotivo: string | null; asoExcecaoPor: string | null; escolaridade: string | null; valeTransporte: boolean | null; numeroCalcado: string | null; primeiroEmprego: boolean | null; canceladaMotivo: string | null; observacoes: string | null; criadoPor: string | null; concluidaEm: string | null;
   cargo: { id: string; nome: string; salarioMin: string | null; salarioMax: string | null } | null;
   colaborador: { id: string; nome: string; ativo: boolean; telefone: string | null; email: string | null; usuarioId: string | null };
   documentos: Doc[]; experiencias: Marco[]; tarefas: Tarefa[]; situacao: Situacao | null;
@@ -132,6 +132,18 @@ export default function AdmissaoDetalhePage() {
           <Campo l="Horário">{a.horarioNome ?? "—"}</Campo>
           <Campo l="Gestor direto">{a.gestorNome ?? "—"}</Campo>
           {TIPOS_CONTRATO[a.tipoContrato]?.experiencia && <Campo l="Experiência">{a.experienciaDias1}{a.experienciaDias2 ? ` + ${a.experienciaDias2}` : ""} dias</Campo>}
+          <Campo l="Grau de instrução">{andamento
+            ? <SelectMenu value={a.escolaridade ?? ""} onChange={(v) => chamar(`/api/rh/admissoes/${id}`, "PATCH", { escolaridade: v || null })} placeholder="—" options={Object.entries(ESCOLARIDADES).map(([value, label]) => ({ value, label }))} />
+            : a.escolaridade ? ESCOLARIDADES[a.escolaridade] ?? a.escolaridade : "—"}</Campo>
+          <Campo l="Vale-transporte">{andamento
+            ? <SelectMenu value={a.valeTransporte == null ? "" : a.valeTransporte ? "SIM" : "NAO"} onChange={(v) => chamar(`/api/rh/admissoes/${id}`, "PATCH", { valeTransporte: v ? v === "SIM" : null })} placeholder="—" options={[{ value: "SIM", label: "Opta" }, { value: "NAO", label: "Não opta" }]} />
+            : a.valeTransporte == null ? "—" : a.valeTransporte ? "Opta" : "Não opta"}</Campo>
+          <Campo l="Nº do calçado">{andamento
+            ? <Input className="h-8" defaultValue={a.numeroCalcado ?? ""} onBlur={(e) => e.target.value !== (a.numeroCalcado ?? "") && chamar(`/api/rh/admissoes/${id}`, "PATCH", { numeroCalcado: e.target.value })} />
+            : a.numeroCalcado ?? "—"}</Campo>
+          <Campo l="Emprego">{andamento
+            ? <SelectMenu value={a.primeiroEmprego == null ? "" : a.primeiroEmprego ? "SIM" : "NAO"} onChange={(v) => chamar(`/api/rh/admissoes/${id}`, "PATCH", { primeiroEmprego: v ? v === "SIM" : null })} placeholder="—" options={[{ value: "SIM", label: "1º emprego" }, { value: "NAO", label: "Reemprego" }]} />
+            : a.primeiroEmprego == null ? "—" : a.primeiroEmprego ? "1º emprego" : "Reemprego"}</Campo>
           {a.observacoes && <Campo l="Observações" span>{a.observacoes}</Campo>}
         </div>
 

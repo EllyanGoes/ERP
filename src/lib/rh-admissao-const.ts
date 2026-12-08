@@ -16,20 +16,35 @@ type DocPadrao = { tipo: string; nome: string; obrigatorio: boolean };
 
 /** Documentos padrão da admissão CLT (configuráveis na própria admissão: dispensar/adicionar). */
 export const DOCUMENTOS_FUNCIONARIO: DocPadrao[] = [
-  { tipo: "RG", nome: "RG (ou CNH)", obrigatorio: true },
+  // Base: checklist "Medidas para admissão" do RH (Ivanete, 2017) + o que o eSocial/S-2200 pede.
+  { tipo: "CTPS", nome: "Carteira de Trabalho (CTPS digital — print ou número)", obrigatorio: true },
+  { tipo: "CTPS_ANTERIOR", nome: "Cópia dos registros anteriores da CTPS", obrigatorio: false },
+  { tipo: "PIS", nome: "PIS / PASEP / NIS", obrigatorio: true },
+  { tipo: "FOTO", nome: "Foto 3×4", obrigatorio: true },
+  { tipo: "RG", nome: "Carteira de identidade (RG)", obrigatorio: true },
   { tipo: "CPF", nome: "CPF", obrigatorio: true },
-  { tipo: "CTPS", nome: "CTPS digital (print) ou número", obrigatorio: true },
-  { tipo: "PIS", nome: "PIS / NIS", obrigatorio: true },
+  { tipo: "CNH", nome: "CNH (se tiver / se o cargo exigir)", obrigatorio: false },
+  { tipo: "RESIDENCIA", nome: "Comprovante de endereço atual", obrigatorio: true },
+  { tipo: "CERTIDAO", nome: "Certidão de casamento (se casado) ou de nascimento", obrigatorio: false },
   { tipo: "TITULO", nome: "Título de eleitor", obrigatorio: true },
-  { tipo: "RESERVISTA", nome: "Reservista (homens 18–45 anos)", obrigatorio: false },
-  { tipo: "RESIDENCIA", nome: "Comprovante de residência", obrigatorio: true },
-  { tipo: "FOTO", nome: "Foto 3×4", obrigatorio: false },
-  { tipo: "BANCO", nome: "Dados bancários (conta salário) / PIX", obrigatorio: true },
+  { tipo: "VACINA", nome: "Carteira de vacina (febre amarela e tétano)", obrigatorio: true },
+  { tipo: "CARTEIRA_SAUDE", nome: "Carteira de saúde", obrigatorio: false },
+  { tipo: "SUS", nome: "Cartão do SUS", obrigatorio: true },
+  { tipo: "RESERVISTA", nome: "Certificado de reservista (homens 18–45 anos)", obrigatorio: false },
+  { tipo: "ANTECEDENTES", nome: "Certidão de antecedentes criminais (só se a função justificar)", obrigatorio: false },
+  { tipo: "RECOMENDACAO", nome: "Carta de recomendação", obrigatorio: false },
   { tipo: "ESCOLARIDADE", nome: "Comprovante de escolaridade", obrigatorio: false },
-  { tipo: "CNH", nome: "CNH (se o cargo exigir)", obrigatorio: false },
-  { tipo: "CERTIDAO", nome: "Certidão de nascimento ou casamento", obrigatorio: true },
-  { tipo: "FILHOS", nome: "Certidão e cartão de vacina dos filhos menores de 14 (salário-família)", obrigatorio: false },
+  { tipo: "BANCO", nome: "Dados bancários (conta salário) / PIX", obrigatorio: true },
+  { tipo: "FILHOS_CERTIDAO", nome: "Certidão de nascimento dos filhos menores de 14 anos", obrigatorio: false },
+  { tipo: "FILHOS_VACINA", nome: "Carteira de vacinação dos filhos até 6 anos", obrigatorio: false },
+  { tipo: "FILHOS_ESCOLA", nome: "Declaração de frequência escolar dos filhos (a partir de 4 anos)", obrigatorio: false },
 ];
+
+export const ESCOLARIDADES: Record<string, string> = {
+  ANALFABETO: "Analfabeto", FUND_INCOMPLETO: "Fundamental incompleto", FUND_COMPLETO: "Fundamental completo",
+  MEDIO_INCOMPLETO: "Médio incompleto", MEDIO_COMPLETO: "Médio completo", SUPERIOR_INCOMPLETO: "Superior incompleto",
+  SUPERIOR_COMPLETO: "Superior completo", POS: "Pós-graduação",
+};
 
 export const DOCUMENTOS_PRESTADOR: DocPadrao[] = [
   { tipo: "RG", nome: "RG (ou CNH)", obrigatorio: true },

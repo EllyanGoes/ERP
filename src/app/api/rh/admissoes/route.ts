@@ -90,6 +90,8 @@ export async function POST(req: NextRequest) {
         cargoId: cargo?.id ?? null, setorId, sstFuncaoId: cargo?.sstFuncaoId ?? null, tipoColaborador, tipoContrato: b.tipoContrato,
         salario: b.salario ? Number(b.salario) : null, dataPrevistaInicio, horarioId: b.horarioId || null,
         experienciaDias1: d1, experienciaDias2: d2, gestorId: b.gestorId || null, observacoes: String(b.observacoes ?? "").trim() || null,
+        escolaridade: b.escolaridade || null, valeTransporte: typeof b.valeTransporte === "boolean" ? b.valeTransporte : null,
+        numeroCalcado: String(b.numeroCalcado ?? "").trim() || null, primeiroEmprego: typeof b.primeiroEmprego === "boolean" ? b.primeiroEmprego : null,
         criadoPor: auth.session.nome,
         documentos: { create: docs.map((d, i) => ({ ...d, ordem: i })) },
       },

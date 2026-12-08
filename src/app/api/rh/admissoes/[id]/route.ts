@@ -43,7 +43,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const a = await prisma.rhAdmissao.findUnique({ where: { id: params.id } });
   if (!a) return NextResponse.json({ error: "Admissão não encontrada" }, { status: 404 });
   const b = await req.json().catch(() => ({}));
-  if (a.status !== "EM_ANDAMENTO" && Object.keys(b).some((k) => k !== "observacoes" && k !== "gestorId")) {
+  if (a.status !== "EM_ANDAMENTO" && Object.keys(b).some((k) => !["observacoes", "gestorId", "escolaridade", "valeTransporte", "numeroCalcado", "primeiroEmprego"].includes(k))) {
     return NextResponse.json({ error: "Admissão já encerrada — só observações e gestor podem mudar." }, { status: 409 });
   }
   const data: Record<string, unknown> = { atualizadoPor: auth.session.nome };
@@ -64,6 +64,10 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (b.horarioId !== undefined) data.horarioId = b.horarioId || null;
   if (b.gestorId !== undefined) data.gestorId = b.gestorId || null;
   if (b.observacoes !== undefined) data.observacoes = String(b.observacoes ?? "").trim() || null;
+  if (b.escolaridade !== undefined) data.escolaridade = b.escolaridade || null;
+  if (b.valeTransporte !== undefined) data.valeTransporte = typeof b.valeTransporte === "boolean" ? b.valeTransporte : null;
+  if (b.numeroCalcado !== undefined) data.numeroCalcado = String(b.numeroCalcado ?? "").trim() || null;
+  if (b.primeiroEmprego !== undefined) data.primeiroEmprego = typeof b.primeiroEmprego === "boolean" ? b.primeiroEmprego : null;
   const d1 = b.experienciaDias1 !== undefined ? Number(b.experienciaDias1) : a.experienciaDias1;
   const d2 = b.experienciaDias2 !== undefined ? Number(b.experienciaDias2) : a.experienciaDias2;
   if (b.experienciaDias1 !== undefined || b.experienciaDias2 !== undefined) {

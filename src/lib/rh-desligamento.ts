@@ -66,13 +66,22 @@ export async function reprogramarTarefas(tx: Tx, desligamentoId: string, deltaDi
 
 // Admissão/onboarding: prazo relativo à data prevista de início (negativo = antes).
 const ITENS_PADRAO_ADMISSAO: ItemPadrao[] = [
+  // Base: checklist "Medidas para admissão" do RH (2017), atualizado (CTPS digital, FGTS sem opção).
   { titulo: "Receber os documentos do candidato", area: "RH", prazoDias: -5, obrigatorio: true, somenteFuncionario: false, acao: "DOCUMENTOS" },
-  { titulo: "ASO admissional apto (antes do início — NR-07)", area: "SST", prazoDias: -2, obrigatorio: true, somenteFuncionario: true, acao: "ASO" },
+  { titulo: "Consulta de qualificação cadastral (eSocial)", area: "RH", prazoDias: -4, obrigatorio: true, somenteFuncionario: true, acao: null },
+  { titulo: "Encaminhar para o ASO admissional — apto antes do início (NR-07)", area: "SST", prazoDias: -2, obrigatorio: true, somenteFuncionario: true, acao: "ASO" },
   { titulo: "Enviar ao contador para o registro (eSocial S-2200)", area: "RH", prazoDias: -1, obrigatorio: true, somenteFuncionario: true, acao: null },
   { titulo: "Assinar o contrato de trabalho / experiência", area: "RH", prazoDias: 0, obrigatorio: true, somenteFuncionario: true, acao: null },
-  { titulo: "Entregar EPIs e uniforme da função", area: "SST", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: "EPI" },
-  { titulo: "Integração de segurança", area: "SST", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: "INTEGRACAO" },
-  { titulo: "Crachá, armário e apresentação à equipe", area: "GESTOR", prazoDias: 0, obrigatorio: false, somenteFuncionario: false, acao: null },
+  { titulo: "Assinar a ficha / livro de registro", area: "RH", prazoDias: 0, obrigatorio: true, somenteFuncionario: true, acao: null },
+  { titulo: "Termo de opção de vale-transporte", area: "RH", prazoDias: 0, obrigatorio: true, somenteFuncionario: true, acao: null },
+  { titulo: "Declaração de dependentes e termo de responsabilidade (se tiver filhos)", area: "RH", prazoDias: 0, obrigatorio: false, somenteFuncionario: true, acao: null },
+  { titulo: "Autorização ou não do desconto da contribuição sindical", area: "RH", prazoDias: 0, obrigatorio: false, somenteFuncionario: true, acao: null },
+  { titulo: "Termos e normas internas assinados (conduta, limpeza, intervalo de descanso, celular, vestiário, endereço, recebimento de documentos)", area: "RH", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: null },
+  { titulo: "Entregar EPIs e uniforme da função, com assinatura", area: "SST", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: "EPI" },
+  { titulo: "Integração de saúde e segurança, com assinatura", area: "SST", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: "INTEGRACAO" },
+  { titulo: "Assinar a Ordem de Serviço de segurança da função (NR-01)", area: "SST", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: null },
+  { titulo: "Cadastrar a digital no ponto eletrônico", area: "RH", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: null },
+  { titulo: "Encaminhar ao setor: crachá, armário e apresentação à equipe", area: "GESTOR", prazoDias: 0, obrigatorio: false, somenteFuncionario: false, acao: null },
   { titulo: "Acesso ao ERP (se o cargo usar)", area: "TI", prazoDias: 1, obrigatorio: false, somenteFuncionario: false, acao: "USUARIO_ERP" },
   { titulo: "Treinamentos exigidos pela função", area: "SST", prazoDias: 30, obrigatorio: false, somenteFuncionario: false, acao: "TREINAMENTOS_CARGO" },
   { titulo: "Conversa de acompanhamento — 30 dias", area: "GESTOR", prazoDias: 30, obrigatorio: false, somenteFuncionario: true, acao: null },

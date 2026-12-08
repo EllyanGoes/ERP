@@ -7683,6 +7683,11 @@ model RhAdmissao {
   dataPrevistaInicio DateTime
   dataInicio         DateTime? // real, informada ao concluir
   horarioId          String?
+  // Informações iniciais da ficha de admissão do RH
+  escolaridade       String?
+  valeTransporte     Boolean?
+  numeroCalcado      String?
+  primeiroEmprego    Boolean?
   experienciaDias1   Int                    @default(45)
   experienciaDias2   Int                    @default(45)
   gestorId           String? // Usuario responsável direto (decide a experiência)
