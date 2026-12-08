@@ -8,14 +8,19 @@ import SelectMenu from "@/components/shared/SelectMenu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTabTitle } from "@/lib/tabs-context";
+import { usePersistedState } from "@/lib/use-persisted-state";
 import { ArrowDown, ArrowUp, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 
-const ROTULO_ACAO: Record<string, string> = { ASO: "ASO demissional", EPI: "EPIs devolvidos", USUARIO_ERP: "Usuário do ERP desativado", RESCISAO_PAGA: "Data da rescisão paga", ENTREVISTA: "Entrevista registrada" };
+const ROTULO_ACAO: Record<string, Record<string, string>> = {
+  DESLIGAMENTO: { ASO: "ASO demissional", EPI: "EPIs devolvidos", USUARIO_ERP: "Usuário do ERP desativado", RESCISAO_PAGA: "Data da rescisão paga", ENTREVISTA: "Entrevista registrada" },
+  ADMISSAO: { DOCUMENTOS: "Documentos recebidos", ASO: "ASO admissional apto", EPI: "EPIs da função entregues", INTEGRACAO: "Integração feita", USUARIO_ERP: "Usuário do ERP criado", TREINAMENTOS_CARGO: "Treinamentos da função em dia" },
+};
 
 type Item = { titulo: string; area: string; prazoDias: number | string; obrigatorio: boolean; somenteFuncionario: boolean; acao: string | null };
 
 export default function ChecklistsPage() {
-  useTabTitle("RH — Checklist de desligamento");
+  useTabTitle("RH — Checklists");
+  const [tipo, setTipo] = usePersistedState("rh-checklists:tipo", "ADMISSAO");
   const [itens, setItens] = useState<Item[] | null>(null);
   const [areas, setAreas] = useState<Record<string, string>>({});
   const [acoes, setAcoes] = useState<Record<string, string>>({});
@@ -25,11 +30,12 @@ export default function ChecklistsPage() {
   const [ok, setOk] = useState(false);
 
   useEffect(() => {
-    fetch("/api/rh/checklists").then((r) => r.json()).then((j) => {
+    setItens(null); setSujo(false); setOk(false);
+    fetch(`/api/rh/checklists?tipo=${tipo}`).then((r) => r.json()).then((j) => {
       setItens((j.data?.itens ?? []).map((i: Item) => ({ titulo: i.titulo, area: i.area, prazoDias: i.prazoDias, obrigatorio: i.obrigatorio, somenteFuncionario: i.somenteFuncionario, acao: i.acao })));
       setAreas(j.areas ?? {}); setAcoes(j.acoes ?? {});
     }).catch(() => setErro("Erro ao carregar"));
-  }, []);
+  }, [tipo]);
 
   function mudar(i: number, p: Partial<Item>) { setItens((l) => l!.map((x, k) => (k === i ? { ...x, ...p } : x))); setSujo(true); setOk(false); }
   function mover(i: number, d: -1 | 1) {
@@ -38,7 +44,7 @@ export default function ChecklistsPage() {
   }
   async function salvar() {
     setErro(""); setSalvando(true);
-    const r = await fetch("/api/rh/checklists", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itens }) });
+    const r = await fetch(`/api/rh/checklists?tipo=${tipo}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itens }) });
     const j = await r.json().catch(() => ({}));
     setSalvando(false);
     if (!r.ok) { setErro(j.error || "Erro ao salvar"); return; }
@@ -48,10 +54,12 @@ export default function ChecklistsPage() {
   const usadas = new Set((itens ?? []).map((i) => i.acao).filter(Boolean));
   return (
     <div>
-      <PageHeader title="Checklist de desligamento" subtitle="Tarefas geradas em cada desligamento — prazo em dias a partir da data do término"
-        breadcrumbs={[{ label: "Gestão de Pessoas" }, { label: "Checklist de desligamento" }]}
+      <PageHeader title="Checklists de admissão e desligamento" subtitle={tipo === "ADMISSAO" ? "Tarefas geradas em cada admissão — prazo em dias a partir do início (negativo = antes)" : "Tarefas geradas em cada desligamento — prazo em dias a partir da data do término"}
+        breadcrumbs={[{ label: "Gestão de Pessoas" }, { label: "Checklists" }]}
         action={<div className="flex items-center gap-3">{ok && <span className="text-xs text-success">Salvo.</span>}<Button onClick={salvar} disabled={!sujo || salvando}>{salvando ? "Salvando…" : "Salvar"}</Button></div>} />
       <div className="px-8 pb-8 space-y-3">
+        <SelectMenu value={tipo} onChange={(v) => { if (sujo) { setErro("Salve as alterações antes de trocar de checklist."); return; } setErro(""); setTipo(v); }} className="w-60"
+          options={[{ value: "ADMISSAO", label: "Admissão e onboarding" }, { value: "DESLIGAMENTO", label: "Desligamento" }]} />
         {erro && <p className="text-sm text-danger">{erro}</p>}
         {!itens ? <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div> : (
           <div className="bg-card rounded-xl border border-border overflow-hidden">
@@ -71,7 +79,7 @@ export default function ChecklistsPage() {
                   <td className="px-3 py-1.5"><SelectMenu value={it.area} onChange={(v) => mudar(i, { area: v })} options={Object.entries(areas).map(([k, l]) => ({ value: k, label: l }))} /></td>
                   <td className="px-3 py-1.5"><Input className="h-8" type="number" value={it.prazoDias} onChange={(e) => mudar(i, { prazoDias: e.target.value })} /></td>
                   <td className="px-3 py-1.5"><SelectMenu value={it.acao ?? ""} onChange={(v) => mudar(i, { acao: v || null })} placeholder="Manual"
-                    options={[{ value: "", label: "Manual" }, ...Object.entries(acoes).filter(([k]) => k === it.acao || !usadas.has(k)).map(([k]) => ({ value: k, label: ROTULO_ACAO[k] ?? k }))]} />
+                    options={[{ value: "", label: "Manual" }, ...Object.entries(acoes).filter(([k]) => k === it.acao || !usadas.has(k)).map(([k]) => ({ value: k, label: ROTULO_ACAO[tipo]?.[k] ?? k }))]} />
                     {it.acao && <span className="text-[10px] text-info inline-flex items-center gap-0.5 mt-0.5"><Sparkles className="w-3 h-3" />{acoes[it.acao]}</span>}</td>
                   <td className="text-center"><input type="checkbox" className="rounded" checked={it.obrigatorio} onChange={(e) => mudar(i, { obrigatorio: e.target.checked })} /></td>
                   <td className="text-center"><input type="checkbox" className="rounded" checked={it.somenteFuncionario} onChange={(e) => mudar(i, { somenteFuncionario: e.target.checked })} /></td>

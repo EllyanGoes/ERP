@@ -84,6 +84,7 @@ import {
   Send,
   MessageSquareText,
   UserMinus,
+  Hourglass,
   Briefcase,
   ListChecks as ListChecksIcon,
 
@@ -398,7 +399,7 @@ export const mainModules: Module[] = [
           { href: "/empresa/colaboradores", label: "Colaboradores", icon: UserCog },
           { href: "/rh/horarios", label: "Horários de Trabalho", icon: CalendarDays },
           { href: "/rh/cargos", label: "Cargos", icon: Briefcase },
-          { href: "/rh/checklists", label: "Checklist de desligamento", icon: ListChecksIcon },
+          { href: "/rh/checklists", label: "Checklists (admissão/desligamento)", icon: ListChecksIcon },
         ],
       },
       {
@@ -407,6 +408,8 @@ export const mainModules: Module[] = [
           { href: "/rh/folhas", label: "Folhas de Pagamento", icon: FileText },
           { href: "/rh/diaristas", label: "Diárias", icon: CalendarDays },
           { href: "/rh/diaristas/pagamentos", label: "Pagamento de Diárias", icon: Banknote },
+          { href: "/rh/admissoes", label: "Admissões", icon: UserPlus },
+          { href: "/rh/experiencia", label: "Experiência (45/90 dias)", icon: Hourglass },
           { href: "/rh/desligamentos", label: "Desligamentos", icon: UserMinus },
         ],
       },

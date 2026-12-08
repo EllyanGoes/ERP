@@ -127,9 +127,11 @@ export function useLookups() {
  * Upload de um anexo que vira Documento no GED (categoria SST do tipo) e
  * devolve o documentoId para gravar no registro. Controlado: value/onChange.
  */
-export function UploadAnexo({ tipo, titulo, colaboradorId, validade, value, onChange, label = "Anexar arquivo" }: {
-  tipo: "termo-epi" | "aso" | "exame" | "certificado" | "lista-presenca" | "dds-lista" | "outro"; titulo: string; colaboradorId?: string | null; validade?: string | null;
+export function UploadAnexo({ tipo, titulo, colaboradorId, validade, value, onChange, label = "Anexar arquivo", endpoint = "/api/sst/anexos" }: {
+  tipo: "termo-epi" | "aso" | "exame" | "certificado" | "lista-presenca" | "dds-lista" | "outro" | "admissao" | "desligamento"; titulo: string; colaboradorId?: string | null; validade?: string | null;
   value: string | null; onChange: (documentoId: string | null) => void; label?: string;
+  /** /api/rh/anexos p/ os tipos do RH (admissao, desligamento). */
+  endpoint?: string;
 }) {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
@@ -141,7 +143,7 @@ export function UploadAnexo({ tipo, titulo, colaboradorId, validade, value, onCh
     fd.append("file", file); fd.append("tipo", tipo); fd.append("titulo", titulo || file.name);
     if (colaboradorId) fd.append("colaboradorId", colaboradorId);
     if (validade) fd.append("validade", validade);
-    const res = await fetch("/api/sst/anexos", { method: "POST", body: fd }).catch(() => null);
+    const res = await fetch(endpoint, { method: "POST", body: fd }).catch(() => null);
     const j = await res?.json().catch(() => ({}));
     setEnviando(false);
     if (!res?.ok) { setErro(j?.error || "Falha no upload"); return; }

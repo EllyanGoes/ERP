@@ -15,12 +15,11 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
 import {
-  AREAS_TAREFA, AVISO_PREVIO, DIMENSOES_ENTREVISTA, MOTIVOS_SAIDA, TIPOS_DESLIGAMENTO,
+  AVISO_PREVIO, DIMENSOES_ENTREVISTA, MOTIVOS_SAIDA, TIPOS_DESLIGAMENTO,
 } from "@/lib/rh-desligamento-const";
-import { StatusDesligamento, PrazoRescisao } from "@/components/rh/desligamento-ui";
-import { Check, CheckCircle2, Circle, Loader2, MinusCircle, RotateCcw, Sparkles, UserX, XCircle } from "lucide-react";
+import { StatusDesligamento, PrazoRescisao, ChecklistTarefas, type Tarefa } from "@/components/rh/desligamento-ui";
+import { Check, CheckCircle2, Loader2, UserX, XCircle } from "lucide-react";
 
-type Tarefa = { id: string; ordem: number; titulo: string; area: string; prazo: string; obrigatorio: boolean; acao: string | null; concluidaEm: string | null; concluidaPor: string | null; automatica: boolean; dispensadaMotivo: string | null; observacao: string | null };
 type Entrevista = { id: string; realizadaEm?: string; conduzidaPor?: string | null; formato?: string; recusou?: boolean; motivoPrincipal?: string | null; motivosSecundarios?: string[]; notas?: Record<string, number> | null; voltaria?: string | null; recomendaria?: string | null; oQueManter?: string | null; oQueMudar?: string | null; comentarios?: string | null };
 type Detalhe = {
   id: string; numero: string; tipo: string; iniciativa: string; status: string; avisoPrevio: string | null; avisoDias: number | null;
@@ -89,7 +88,6 @@ export default function DesligamentoDetalhePage() {
   const andamento = d.status === "EM_ANDAMENTO";
   const funcionario = d.colaborador.tipoColaborador === "FUNCIONARIO";
   const faltamObrig = d.tarefas.filter((t) => t.obrigatorio && !t.concluidaEm).length;
-  const agora = Date.now();
 
   return (
     <div>
@@ -141,39 +139,7 @@ export default function DesligamentoDetalhePage() {
             {aba === "checklist" ? (
               <div className="space-y-3">
                 {d.contexto && andamento && <Contexto c={d.contexto} funcionario={funcionario} onDesativar={() => acao("desativarUsuario")} ocupado={ocupado} />}
-                <div className="bg-card rounded-xl border border-border overflow-hidden">
-                  {d.tarefas.length === 0 ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">Sem tarefas.</p> : (
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted text-xs text-muted-foreground"><tr>
-                        <th className="w-8" /><th className="text-left px-3 py-2 font-semibold">Tarefa</th><th className="text-left px-3 py-2 font-semibold">Área</th>
-                        <th className="text-left px-3 py-2 font-semibold">Prazo</th><th className="text-left px-3 py-2 font-semibold">Feito</th><th className="w-40" />
-                      </tr></thead>
-                      <tbody>{d.tarefas.map((t) => {
-                        const atrasada = !t.concluidaEm && new Date(t.prazo).getTime() < agora - 86_400_000;
-                        return (
-                          <tr key={t.id} className="border-t border-border/60">
-                            <td className="pl-4 py-2">{t.concluidaEm ? (t.dispensadaMotivo && !t.automatica ? <MinusCircle className="w-4 h-4 text-muted-foreground" /> : <CheckCircle2 className="w-4 h-4 text-success" />) : <Circle className="w-4 h-4 text-muted-foreground/50" />}</td>
-                            <td className="px-3 py-2">
-                              <span className={cn(t.concluidaEm && "text-muted-foreground")}>{t.titulo}</span>
-                              {!t.obrigatorio && <span className="ml-1.5 text-[10px] text-muted-foreground">(opcional)</span>}
-                              {t.acao && <span className="ml-1.5 inline-flex items-center gap-0.5 text-[10px] text-info" title="Conclui sozinha pela evidência"><Sparkles className="w-3 h-3" />auto</span>}
-                              {t.dispensadaMotivo && <span className="block text-[11px] text-muted-foreground">{t.automatica ? "" : "Dispensada: "}{t.dispensadaMotivo}</span>}
-                            </td>
-                            <td className="px-3 py-2 text-muted-foreground text-xs">{AREAS_TAREFA[t.area] ?? t.area}</td>
-                            <td className={cn("px-3 py-2 text-xs whitespace-nowrap", atrasada ? "text-danger font-medium" : "text-muted-foreground")}>{fmt(t.prazo)}{atrasada && " · atrasada"}</td>
-                            <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">{t.concluidaEm ? <>{fmt(t.concluidaEm)}<span className="block text-[11px]">{t.concluidaPor}</span></> : "—"}</td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">{andamento && (t.concluidaEm
-                              ? (!t.automatica && <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => tarefa(t.id, "reabrir")}><RotateCcw className="w-3.5 h-3.5" /> Reabrir</Button>)
-                              : <>
-                                {!t.acao && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => tarefa(t.id, "concluir")}>Concluir</Button>}
-                                <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => { setTexto(""); setDlg({ tipo: "dispensar", tarefaId: t.id }); }}>Dispensar</Button>
-                              </>)}</td>
-                          </tr>
-                        );
-                      })}</tbody>
-                    </table>
-                  )}
-                </div>
+                <ChecklistTarefas tarefas={d.tarefas} editavel={andamento} onAcao={(id, ac) => tarefa(id, ac)} onDispensar={(id) => { setTexto(""); setDlg({ tipo: "dispensar", tarefaId: id }); }} />
               </div>
             ) : (
               <EntrevistaForm d={d} onSalvo={load} />

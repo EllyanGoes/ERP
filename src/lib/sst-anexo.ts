@@ -1,5 +1,5 @@
-// Upload de anexo do SST para o GED (pasta de sistema dentro de "SST", achada
-// pelo SLUG). Usado por /api/sst/anexos e pelas fotos do DDS.
+// Upload de anexo do SST/RH para o GED (pasta de sistema dentro de "SST" ou
+// "RH", achada pelo SLUG). Usado por /api/sst/anexos, /api/rh/anexos e pelas fotos do DDS.
 import { prisma, prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { garantirPastaSistema, salvarArquivoDocumento } from "@/lib/documentos";
 
@@ -18,24 +18,46 @@ export const CATEGORIAS_SST: Record<string, { nome: string; slug: string }> = {
 
 export type AnexoSstErro = { erro: string; status: number };
 
+/** Pastas do RH no GED (dentro de "RH"). Documentos de admissão são confidenciais (LGPD). */
+export const CATEGORIAS_RH: Record<string, { nome: string; slug: string; confidencial?: boolean }> = {
+  "admissao":     { nome: "Admissão", slug: "rh-admissao", confidencial: true },
+  "desligamento": { nome: "Desligamento", slug: "rh-desligamento", confidencial: true },
+  "outro":        { nome: "Outros", slug: "rh-outros" },
+};
+
 /** Cria o Documento no GED com o arquivo (v1). Devolve o id ou o erro. */
 export async function criarAnexoSst(opts: {
   file: File; tipo: string; titulo: string; empresaId?: string | null; usuarioNome: string;
   colaboradorId?: string | null; validade?: Date | null; confidencial?: boolean;
 }): Promise<{ documentoId: string } | AnexoSstErro> {
-  const { file, tipo } = opts;
+  const def = CATEGORIAS_SST[opts.tipo] ?? CATEGORIAS_SST.outro;
+  return criarAnexoGed({
+    ...opts, categoria: def, pai: { slug: "sst", nome: "SST" }, tags: ["sst", opts.tipo],
+    // ASO/exames são dado de saúde: confidencial por padrão (LGPD).
+    confidencial: opts.tipo === "aso" || opts.tipo === "exame" || !!opts.confidencial,
+  });
+}
+
+/** Anexo do RH (admissão/desligamento) na pasta RH do GED. */
+export async function criarAnexoRh(opts: { file: File; tipo: string; titulo: string; empresaId?: string | null; usuarioNome: string; colaboradorId?: string | null }) {
+  const def = CATEGORIAS_RH[opts.tipo] ?? CATEGORIAS_RH.outro;
+  return criarAnexoGed({ ...opts, categoria: def, pai: { slug: "rh", nome: "RH" }, tags: ["rh", opts.tipo], confidencial: !!def.confidencial });
+}
+
+async function criarAnexoGed(opts: {
+  file: File; titulo: string; empresaId?: string | null; usuarioNome: string; colaboradorId?: string | null; validade?: Date | null;
+  confidencial: boolean; categoria: { nome: string; slug: string }; pai: { slug: string; nome: string }; tags: string[];
+}): Promise<{ documentoId: string } | AnexoSstErro> {
+  const { file } = opts;
   if (file.size > MAX_MB_ANEXO_SST * 1024 * 1024) return { erro: `Máx. ${MAX_MB_ANEXO_SST} MB.`, status: 400 };
-  const def = CATEGORIAS_SST[tipo] ?? CATEGORIAS_SST.outro;
   const categoria = await garantirPastaSistema(
-    { nome: def.nome, slug: def.slug, exigeValidade: false, diasAlerta: 30, ordem: 90 },
-    { slug: "sst", nome: "SST" },
+    { nome: opts.categoria.nome, slug: opts.categoria.slug, exigeValidade: false, diasAlerta: 30, ordem: 90 },
+    opts.pai,
   );
   const documento = await prisma.documento.create({
     data: {
       empresaId: opts.empresaId ?? EMPRESA_PADRAO_ID, categoriaId: categoria.id, titulo: opts.titulo, validade: opts.validade ?? null,
-      // ASO/exames são dado de saúde: confidencial por padrão (LGPD).
-      confidencial: tipo === "aso" || tipo === "exame" || !!opts.confidencial,
-      colaboradorId: opts.colaboradorId ?? null, tags: ["sst", tipo],
+      confidencial: opts.confidencial, colaboradorId: opts.colaboradorId ?? null, tags: opts.tags,
     },
     select: { id: true, empresaId: true },
   });
@@ -51,7 +73,7 @@ export async function criarAnexoSst(opts: {
     await prismaSemEscopo.documento.update({ where: { id: documento.id }, data: { versaoVigenteId: versao.id } });
   } catch (e) {
     await prismaSemEscopo.documento.delete({ where: { id: documento.id } }).catch(() => {});
-    console.error("[sst/anexo] upload falhou:", e);
+    console.error("[anexo] upload falhou:", e);
     return { erro: "Falha ao gravar o arquivo.", status: 502 };
   }
   return { documentoId: documento.id };

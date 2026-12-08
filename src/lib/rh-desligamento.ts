@@ -16,7 +16,7 @@ export const somaDias = (d: Date, n: number) => new Date(d.getTime() + n * DIA);
 export const PROCESSO_DESLIGAMENTO = "DESLIGAMENTO";
 
 export {
-  TIPOS_DESLIGAMENTO, AVISO_PREVIO, STATUS_DESLIGAMENTO, MOTIVOS_SAIDA, DIMENSOES_ENTREVISTA, AREAS_TAREFA, ACOES_TAREFA,
+  TIPOS_DESLIGAMENTO, AVISO_PREVIO, STATUS_DESLIGAMENTO, MOTIVOS_SAIDA, DIMENSOES_ENTREVISTA, AREAS_TAREFA, ACOES_TAREFA, ACOES_POR_PROCESSO, TIPOS_CHECKLIST,
   PRAZO_RESCISAO_DIAS, avisoDiasSugerido,
 } from "@/lib/rh-desligamento-const";
 import { TIPOS_DESLIGAMENTO, PRAZO_RESCISAO_DIAS } from "@/lib/rh-desligamento-const";
@@ -25,7 +25,9 @@ export const ehFuncionario = (c: { tipoColaborador: string }) => c.tipoColaborad
 
 // ── Checklist ────────────────────────────────────────────────────────────────
 
-const ITENS_PADRAO: { titulo: string; area: string; prazoDias: number; obrigatorio: boolean; somenteFuncionario: boolean; acao: string | null }[] = [
+type ItemPadrao = { titulo: string; area: string; prazoDias: number; obrigatorio: boolean; somenteFuncionario: boolean; acao: string | null };
+
+const ITENS_PADRAO_DESLIGAMENTO: { titulo: string; area: string; prazoDias: number; obrigatorio: boolean; somenteFuncionario: boolean; acao: string | null }[] = [
   { titulo: "Comunicar o desligamento e colher a assinatura do aviso", area: "RH", prazoDias: 0, obrigatorio: true, somenteFuncionario: true, acao: null },
   { titulo: "ASO demissional (agendar ou dispensar pela NR-07)", area: "SST", prazoDias: 10, obrigatorio: true, somenteFuncionario: true, acao: "ASO" },
   { titulo: "Recolher EPIs e uniforme em posse", area: "SST", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: "EPI" },
@@ -38,21 +40,8 @@ const ITENS_PADRAO: { titulo: string; area: string; prazoDias: number; obrigator
 ];
 
 /** Modelo de checklist de desligamento da empresa (cria o padrão na 1ª vez). */
-export async function garantirModeloDesligamento(empresaId: string, usuarioNome?: string | null) {
-  const existente = await prismaSemEscopo.rhChecklistModelo.findFirst({
-    where: { empresaId, tipo: PROCESSO_DESLIGAMENTO, ativo: true },
-    include: { itens: { orderBy: { ordem: "asc" } } },
-    orderBy: { createdAt: "asc" },
-  });
-  if (existente) return existente;
-  return prismaSemEscopo.rhChecklistModelo.create({
-    data: {
-      empresaId, nome: "Desligamento — padrão", tipo: PROCESSO_DESLIGAMENTO, criadoPor: usuarioNome ?? null,
-      itens: { create: ITENS_PADRAO.map((it, i) => ({ ...it, ordem: i })) },
-    },
-    include: { itens: { orderBy: { ordem: "asc" } } },
-  });
-}
+export const garantirModeloDesligamento = (empresaId: string, usuarioNome?: string | null) =>
+  garantirModeloChecklist(empresaId, PROCESSO_DESLIGAMENTO, usuarioNome);
 
 /** Gera as tarefas do desligamento a partir do modelo (prazo relativo à data do desligamento). */
 export async function gerarTarefasDesligamento(tx: Tx, d: { id: string; empresaId: string; colaboradorId: string; dataDesligamento: Date }, funcionario: boolean) {
@@ -73,6 +62,45 @@ export async function reprogramarTarefas(tx: Tx, desligamentoId: string, deltaDi
   if (!deltaDias) return;
   const tarefas = await tx.rhTarefa.findMany({ where: { processoTipo: PROCESSO_DESLIGAMENTO, processoId: desligamentoId }, select: { id: true, prazo: true } });
   for (const t of tarefas) await tx.rhTarefa.update({ where: { id: t.id }, data: { prazo: somaDias(t.prazo, deltaDias) } });
+}
+
+// Admissão/onboarding: prazo relativo à data prevista de início (negativo = antes).
+const ITENS_PADRAO_ADMISSAO: ItemPadrao[] = [
+  { titulo: "Receber os documentos do candidato", area: "RH", prazoDias: -5, obrigatorio: true, somenteFuncionario: false, acao: "DOCUMENTOS" },
+  { titulo: "ASO admissional apto (antes do início — NR-07)", area: "SST", prazoDias: -2, obrigatorio: true, somenteFuncionario: true, acao: "ASO" },
+  { titulo: "Enviar ao contador para o registro (eSocial S-2200)", area: "RH", prazoDias: -1, obrigatorio: true, somenteFuncionario: true, acao: null },
+  { titulo: "Assinar o contrato de trabalho / experiência", area: "RH", prazoDias: 0, obrigatorio: true, somenteFuncionario: true, acao: null },
+  { titulo: "Entregar EPIs e uniforme da função", area: "SST", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: "EPI" },
+  { titulo: "Integração de segurança", area: "SST", prazoDias: 0, obrigatorio: true, somenteFuncionario: false, acao: "INTEGRACAO" },
+  { titulo: "Crachá, armário e apresentação à equipe", area: "GESTOR", prazoDias: 0, obrigatorio: false, somenteFuncionario: false, acao: null },
+  { titulo: "Acesso ao ERP (se o cargo usar)", area: "TI", prazoDias: 1, obrigatorio: false, somenteFuncionario: false, acao: "USUARIO_ERP" },
+  { titulo: "Treinamentos exigidos pela função", area: "SST", prazoDias: 30, obrigatorio: false, somenteFuncionario: false, acao: "TREINAMENTOS_CARGO" },
+  { titulo: "Conversa de acompanhamento — 30 dias", area: "GESTOR", prazoDias: 30, obrigatorio: false, somenteFuncionario: true, acao: null },
+  { titulo: "Conversa de acompanhamento — 60 dias", area: "GESTOR", prazoDias: 60, obrigatorio: false, somenteFuncionario: true, acao: null },
+];
+
+const PADRAO: Record<string, { nome: string; itens: ItemPadrao[] }> = {
+  DESLIGAMENTO: { nome: "Desligamento — padrão", itens: ITENS_PADRAO_DESLIGAMENTO },
+  ADMISSAO: { nome: "Admissão e onboarding — padrão", itens: ITENS_PADRAO_ADMISSAO },
+};
+
+/** Modelo de checklist da empresa por tipo (DESLIGAMENTO | ADMISSAO); cria o padrão na 1ª vez. */
+export async function garantirModeloChecklist(empresaId: string, tipo: string, usuarioNome?: string | null) {
+  const existente = await prismaSemEscopo.rhChecklistModelo.findFirst({
+    where: { empresaId, tipo, ativo: true },
+    include: { itens: { orderBy: { ordem: "asc" } } },
+    orderBy: { createdAt: "asc" },
+  });
+  if (existente) return existente;
+  const p = PADRAO[tipo];
+  if (!p) throw new Error(`Checklist sem padrão: ${tipo}`);
+  return prismaSemEscopo.rhChecklistModelo.create({
+    data: {
+      empresaId, nome: p.nome, tipo, criadoPor: usuarioNome ?? null,
+      itens: { create: p.itens.map((it, i) => ({ ...it, ordem: i })) },
+    },
+    include: { itens: { orderBy: { ordem: "asc" } } },
+  });
 }
 
 // ── Situação das ações automáticas ───────────────────────────────────────────
@@ -198,7 +226,7 @@ export async function avisarAprovadorDesligamento(aprovadorId: string, d: { id: 
   try {
     const u = await prismaSemEscopo.usuario.findUnique({ where: { id: aprovadorId }, select: { colaborador: { select: { telegramChatId: true } } } });
     const chat = u?.colaborador?.telegramChatId;
-    if (chat) await sendTelegramDM(chat, { text: `👋 *Desligamento aguardando aprovação*\n${escMD(solicitante)} pediu o desligamento de *${escMD(colaborador)}* — ${escMD(TIPOS_DESLIGAMENTO[tipo]?.label ?? tipo)}\nAprove ou reprove em Minhas Aprovações.` });
+    if (chat) await sendTelegramDM(chat, { text: `👋 *Desligamento aguardando aprovação*\n${escMD(solicitante)} pediu o desligamento de *${escMD(colaborador)}* — ${escMD(TIPOS_DESLIGAMENTO[tipo]?.label ?? tipo)}\nAprove ou reprove em Minhas Aprovações\\.` });
   } catch { /* best-effort */ }
 }
 

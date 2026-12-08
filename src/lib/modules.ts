@@ -207,6 +207,8 @@ export const MODULOS: ModuloDef[] = [
       { key: "diaristas", label: "Diárias", acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "horarios", label: "Horários de Trabalho", acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "cargos", label: "Cargos", acoes: ["ver", "inserir", "editar", "excluir"] },
+      { key: "admissoes", label: "Admissões e onboarding", acoes: ["ver", "inserir", "editar", "excluir"] },
+      { key: "experiencia", label: "Contrato de experiência", acoes: ["ver", "editar"] },
       { key: "desligamentos", label: "Desligamentos e entrevista", acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "indicadores", label: "Turnover e motivos de saída", acoes: ["ver"] },
       { key: "relatorios", label: "Relatórios (Folha & Diárias)", acoes: ["ver"] },

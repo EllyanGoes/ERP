@@ -64,6 +64,21 @@ export const ACOES_TAREFA: Record<string, string> = {
   ENTREVISTA: "Conclui ao registrar a entrevista (ou a recusa)",
 };
 
+/** Ações automáticas da admissão/onboarding (fase 2). */
+export const ACOES_ADMISSAO: Record<string, string> = {
+  DOCUMENTOS: "Conclui quando os documentos obrigatórios forem recebidos (ou dispensados)",
+  ASO: "Conclui com o ASO admissional apto lançado no SST",
+  EPI: "Conclui quando os EPIs obrigatórios da função forem entregues",
+  INTEGRACAO: "Conclui quando ele estiver numa turma de Integração no SST",
+  USUARIO_ERP: "Conclui quando o colaborador tiver usuário no ERP",
+  TREINAMENTOS_CARGO: "Conclui quando não houver treinamento da função pendente",
+};
+
+/** Ações automáticas por tipo de processo/checklist. */
+export const ACOES_POR_PROCESSO: Record<string, Record<string, string>> = { DESLIGAMENTO: ACOES_TAREFA, ADMISSAO: ACOES_ADMISSAO };
+
+export const TIPOS_CHECKLIST: Record<string, string> = { ADMISSAO: "Admissão e onboarding", DESLIGAMENTO: "Desligamento" };
+
 /** Aviso prévio proporcional (Lei 12.506/2011): 30 dias + 3 por ano completo, máx. 90. */
 export function avisoDiasSugerido(admissao: Date | null, comunicacao: Date): number {
   if (!admissao) return 30;

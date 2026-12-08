@@ -128,7 +128,7 @@ export default function IndicadoresRhPage() {
               </div>
             </div>
           </div>
-          <p className="text-[11px] text-muted-foreground">Turnover = ((admissões + desligamentos) ÷ 2) ÷ headcount médio do mês. Fonte: datas de admissão e demissão do cadastro. Voluntário = pedido do colaborador.</p>
+          <p className="text-[11px] text-muted-foreground">Turnover = ((admissões + desligamentos) ÷ 2) ÷ headcount médio do mês. Fonte: admissões e demissões do histórico (recontratação conta como novo vínculo). Voluntário = pedido do colaborador.</p>
         </>}
       </div>
     </div>

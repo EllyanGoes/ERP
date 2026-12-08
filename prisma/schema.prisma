@@ -399,6 +399,8 @@ model Colaborador {
   sstDds                     SstDdsParticipante[]
   cargoCadastro              RhCargo?                     @relation(fields: [cargoId], references: [id], onDelete: SetNull)
   rhDesligamentos            RhDesligamento[]
+  rhAdmissoes                RhAdmissao[]
+  rhExperiencias             RhExperienciaDecisao[]
   sstIncidentes              SstIncidente[]
   sstCipa                    SstCipaMembro[]
   documentos                 Documento[]
@@ -1842,6 +1844,8 @@ model Empresa {
   rhCargos                      RhCargo[]
   rhDesligamentos               RhDesligamento[]
   rhChecklistModelos            RhChecklistModelo[]
+  rhAdmissoes                   RhAdmissao[]
+  rhExperiencias                RhExperienciaDecisao[]
   sstDds                        SstDds[]
   sstIncidentes                 SstIncidente[]
   sstInspecoes                  SstInspecao[]
@@ -7413,6 +7417,7 @@ model RhCargo {
   setor              Setor?              @relation(fields: [setorId], references: [id], onDelete: SetNull)
   sstFuncao          SstFuncao?          @relation(fields: [sstFuncaoId], references: [id], onDelete: SetNull)
   colaboradores      Colaborador[]
+  admissoes          RhAdmissao[]
 
   @@unique([empresaId, nome])
 }
@@ -7547,4 +7552,97 @@ model RhEntrevistaDesligamento {
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   desligamento       RhDesligamento @relation(fields: [desligamentoId], references: [id], onDelete: Cascade)
+}
+
+// ── RH fase 2 — entrada (docs/rh-ciclo-vida-prd.md 4.3/4.5) ─────────────────
+// A admissão nasce com o Colaborador em PRÉ-ADMISSÃO (inativo, sem data de
+// admissão) — o SST precisa do cadastro para agendar e registrar o ASO
+// admissional. Recontratação reaproveita o cadastro (CPF é único).
+model RhAdmissao {
+  id                 String                 @id @default(cuid())
+  empresaId          String
+  numero             String // ADM-0001
+  colaboradorId      String
+  recontratacao      Boolean                @default(false)
+  nome               String // retrato
+  cpf                String?
+  cargoId            String?
+  setorId            String?
+  sstFuncaoId        String?
+  tipoColaborador    TipoColaborador        @default(FUNCIONARIO)
+  // EXPERIENCIA | INDETERMINADO | PRAZO_DETERMINADO | PRESTACAO (diarista/prestador)
+  tipoContrato       String                 @default("EXPERIENCIA")
+  salario            Decimal?               @db.Decimal(15, 2)
+  dataPrevistaInicio DateTime
+  dataInicio         DateTime? // real, informada ao concluir
+  horarioId          String?
+  experienciaDias1   Int                    @default(45)
+  experienciaDias2   Int                    @default(45)
+  gestorId           String? // Usuario responsável direto (decide a experiência)
+  // EM_ANDAMENTO | CONCLUIDA | CANCELADA (situação de docs/ASO é calculada)
+  status             String                 @default("EM_ANDAMENTO")
+  // Exceção ao bloqueio do ASO (só ADMIN, com motivo — NR-07).
+  asoExcecaoMotivo   String?
+  asoExcecaoPor      String?
+  concluidaEm        DateTime?
+  canceladaMotivo    String?
+  observacoes        String?
+  criadoPor          String?
+  atualizadoPor      String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  empresa            Empresa                @relation(fields: [empresaId], references: [id])
+  colaborador        Colaborador            @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  cargo              RhCargo?               @relation(fields: [cargoId], references: [id], onDelete: SetNull)
+  documentos         RhAdmissaoDocumento[]
+  experiencias       RhExperienciaDecisao[]
+
+  @@unique([empresaId, numero])
+  @@index([colaboradorId])
+  @@index([empresaId, status])
+}
+
+model RhAdmissaoDocumento {
+  id          String     @id @default(cuid())
+  admissaoId  String
+  ordem       Int        @default(0)
+  tipo        String // chave (RG, CPF, CTPS…) ou OUTRO
+  nome        String
+  obrigatorio Boolean    @default(true)
+  // PENDENTE | RECEBIDO | DISPENSADO
+  status      String     @default("PENDENTE")
+  documentoId String? // GED › RH › Admissão (confidencial)
+  observacao  String?
+  recebidoEm  DateTime?
+  recebidoPor String?
+  admissao    RhAdmissao @relation(fields: [admissaoId], references: [id], onDelete: Cascade)
+
+  @@index([admissaoId])
+}
+
+// Marcos do contrato de experiência (CLT art. 445/451: até 90 dias, 1 prorrogação).
+model RhExperienciaDecisao {
+  id             String      @id @default(cuid())
+  empresaId      String
+  colaboradorId  String
+  admissaoId     String?
+  marco          Int // 1 ou 2
+  venceEm        DateTime
+  // EFETIVAR | PRORROGAR | ENCERRAR | NAO_SE_APLICA (null = pendente)
+  decisao        String?
+  decididoPorId  String?
+  decididoPor    String?
+  decididoEm     DateTime?
+  observacao     String?
+  desligamentoId String?
+  // Último aviso enviado (dias antes do vencimento: 10, 5, 1) — o cron não repete.
+  avisoDias      Int?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  empresa        Empresa     @relation(fields: [empresaId], references: [id])
+  colaborador    Colaborador @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  admissao       RhAdmissao? @relation(fields: [admissaoId], references: [id], onDelete: SetNull)
+
+  @@index([empresaId, decisao, venceEm])
+  @@index([colaboradorId])
 }

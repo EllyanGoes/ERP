@@ -20,7 +20,7 @@ import { cn, formatDate, formatBRL } from "@/lib/utils";
 import { useTabTitle } from "@/lib/tabs-context";
 import EscClose from "@/components/shared/EscClose";
 import {
-  Pencil, Trash2, Loader2, AlertTriangle, Save, X, Phone, UserCheck, Share2, Search, UserMinus,
+  Pencil, Trash2, Loader2, AlertTriangle, Save, X, Phone, UserCheck, Share2, Search, UserMinus, UserPlus,
 } from "lucide-react";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -420,6 +420,11 @@ export default function ColaboradorDetailPage() {
                 <Button variant="outline" onClick={enterEdit}>
                   <Pencil className="w-4 h-4 mr-1" /> Editar
                 </Button>
+                {!colaborador.ativo && canAccess("rh") && (
+                  <Button variant="outline" onClick={() => router.push(`/rh/admissoes?recontratar=${colaborador.id}`)} title="Abre uma admissão (recontratação) com o CPF dele">
+                    <UserPlus className="w-4 h-4 mr-1" /> Recontratar
+                  </Button>
+                )}
                 {colaborador.ativo && canAccess("rh") && (
                   <Button variant="outline" onClick={() => router.push(`/rh/desligamentos?novo=${colaborador.id}`)} title="Abre o processo de desligamento (checklist, prazos e entrevista)">
                     <UserMinus className="w-4 h-4 mr-1" /> Desligar
