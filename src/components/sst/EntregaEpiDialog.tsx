@@ -23,8 +23,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, BookOpen, CheckCircle2, ExternalLink, Printer, ShieldCheck, User, Users } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle2, ExternalLink, Printer, ShieldCheck, Smartphone, User, Users } from "lucide-react";
 import AssinaturaEpiDialog from "@/components/sst/AssinaturaEpiDialog";
+import EnviarLinkAssinaturaDialog from "@/components/sst/EnviarLinkAssinaturaDialog";
 import Link from "next/link";
 import { PROCEDIMENTO_EPI_RETROATIVO } from "@/lib/documentacao/procedimentos-sst";
 import { fmtData, hojeISO, UploadAnexo, TIPO_ENTREGA, participaSst, type Lookups } from "@/components/sst/comum";
@@ -59,7 +60,7 @@ function saldoLinha(e: EpiOpt, tamanho: string): { valor: number; rotulo: string
   return null;
 }
 export type ColabOpt = { id: string; nome: string; ativo: boolean; afastamento?: unknown | null; funcao: { nome: string } | null };
-type FichaCriada = { id: string; numero: number; historico: boolean; colaborador: { id: string; nome: string }; itens: { id: string }[] };
+type FichaCriada = { id: string; numero: number; historico: boolean; colaborador: { id: string; nome: string; telefone?: string | null }; itens: { id: string }[] };
 /** Local padrão da baixa: o Almoxarifado (de onde saem os EPIs). */
 const localAlmox = (lk: Lookups) => lk.locais.find((l) => /^almoxarifado$/i.test(l.nome.trim()))?.id ?? "";
 
@@ -101,6 +102,8 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
   const [criadas, setCriadas] = useState<string[]>([]);
   const [assinar, setAssinar] = useState<string[] | null>(null);
   const [assinadoCodigo, setAssinadoCodigo] = useState<string | null>(null);
+  const [linkPara, setLinkPara] = useState<{ entregaIds: string[]; nome: string; telefone?: string | null } | null>(null);
+  const [linkEnviado, setLinkEnviado] = useState(false);
   const [avulsa, setAvulsa] = useState(false);
   const [docAssinado, setDocAssinado] = useState<string | null>(null);
   const [cautela, setCautela] = useState<string | null>(null);
@@ -206,7 +209,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
     const j = await res.json().catch(() => ({}));
     setSaving(false);
     if (!res.ok) { setErro(j.error || "Erro ao registrar"); return; }
-    setFicha(j.data); setFichaNova(!!j.nova); setCriadas(j.criadas ?? []); setAssinadoCodigo(null); onSaved();
+    setFicha(j.data); setFichaNova(!!j.nova); setCriadas(j.criadas ?? []); setAssinadoCodigo(null); setLinkEnviado(false); onSaved();
   }
   async function anexarAssinado(documentoId: string | null) {
     setDocAssinado(documentoId);
@@ -257,7 +260,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
                 <p className="text-muted-foreground mt-0.5">Escreva as linhas no papel da ficha e colha a assinatura do colaborador em cada uma. Quando o papel encher (ou no fim do mês), feche a ficha e arquive o escaneado na aba Fichas.</p>
               </div>
             </div>
-            <AssinarNaTela codigo={assinadoCodigo} onAssinar={() => setAssinar(criadas)} disabled={!criadas.length} />
+            <AssinarNaTela codigo={assinadoCodigo} linkEnviado={linkEnviado} onAssinar={() => setAssinar(criadas)} onLink={() => setLinkPara({ entregaIds: criadas, nome: ficha.colaborador.nome, telefone: ficha.colaborador.telefone })} disabled={!criadas.length} />
             {fichaNova && (
               <div className="flex items-start gap-3 rounded-lg border border-info/30 bg-info/5 p-3 text-sm">
                 <Printer className="w-5 h-5 text-info shrink-0 mt-0.5" />
@@ -281,7 +284,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
                 <p className="text-muted-foreground mt-0.5">Imprima o termo, colha a assinatura e anexe o escaneado aqui (ou depois, na aba Fichas). Sem o termo assinado a ficha fica como pendente.</p>
               </div>
             </div>
-            <AssinarNaTela codigo={assinadoCodigo} onAssinar={() => setAssinar(criadas)} disabled={!criadas.length} />
+            <AssinarNaTela codigo={assinadoCodigo} linkEnviado={linkEnviado} onAssinar={() => setAssinar(criadas)} onLink={() => setLinkPara({ entregaIds: criadas, nome: ficha.colaborador.nome, telefone: ficha.colaborador.telefone })} disabled={!criadas.length} />
             <div className="grid grid-cols-2 gap-4">
               <div className="rounded-lg border border-border p-3 space-y-2">
                 <p className="text-xs font-semibold text-muted-foreground uppercase">1. Imprimir e assinar</p>
@@ -459,6 +462,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
         )}
       </DialogContent>
       <CautelaEpiDialog fichaId={cautela} onClose={() => setCautela(null)} />
+      <EnviarLinkAssinaturaDialog alvo={linkPara} onClose={() => setLinkPara(null)} onEnviado={() => setLinkEnviado(true)} />
       <AssinaturaEpiDialog entregaIds={assinar} onClose={() => setAssinar(null)} onAssinado={(r) => { setAssinadoCodigo(r.codigo); if (r.documentoId) setDocAssinado(r.documentoId); onSaved(); }} />
       <Dialog open={procAberto} onOpenChange={setProcAberto}>
         <DialogContent className="sm:max-w-xl">
@@ -540,7 +544,7 @@ function HistoricoEntregas({ entregas, onCautela }: { entregas: DetalheColab["ss
 }
 
 /** Atalho p/ a assinatura eletrônica logo após registrar a entrega. */
-function AssinarNaTela({ codigo, onAssinar, disabled }: { codigo: string | null; onAssinar: () => void; disabled?: boolean }) {
+function AssinarNaTela({ codigo, linkEnviado, onAssinar, onLink, disabled }: { codigo: string | null; linkEnviado: boolean; onAssinar: () => void; onLink: () => void; disabled?: boolean }) {
   if (codigo) return (
     <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 p-3 text-sm">
       <ShieldCheck className="w-5 h-5 text-success shrink-0" />
@@ -550,9 +554,12 @@ function AssinarNaTela({ codigo, onAssinar, disabled }: { codigo: string | null;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
       <ShieldCheck className="w-5 h-5 text-primary shrink-0" />
-      <div className="flex-1 min-w-[14rem]"><p className="font-medium text-foreground">Assinar na tela, sem papel</p>
-        <p className="text-muted-foreground">O colaborador confirma pelo código no WhatsApp, tira uma selfie e assina com o dedo. O PDF vai para o GED.</p></div>
-      <Button onClick={onAssinar} disabled={disabled} className="gap-1.5"><ShieldCheck className="w-4 h-4" /> Assinar agora</Button>
+      <div className="flex-1 min-w-[14rem]"><p className="font-medium text-foreground">Assinatura eletrônica, sem papel</p>
+        <p className="text-muted-foreground">{linkEnviado ? "Link gerado — quando o colaborador assinar no celular, o termo entra sozinho na ficha e no GED." : "Mande o link para o celular do colaborador (ele confirma o CPF, tira uma selfie e assina) ou assine aqui na tela."}</p></div>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onLink} disabled={disabled} className="gap-1.5"><Smartphone className="w-4 h-4" /> {linkEnviado ? "Gerar outro link" : "Enviar link p/ o celular"}</Button>
+        <Button variant="outline" onClick={onAssinar} disabled={disabled} className="gap-1.5"><ShieldCheck className="w-4 h-4" /> Assinar aqui</Button>
+      </div>
     </div>
   );
 }

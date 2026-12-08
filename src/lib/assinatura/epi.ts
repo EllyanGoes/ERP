@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { prismaSemEscopo } from "@/lib/prisma";
 import { uploadBlob } from "@/lib/blob";
 import { criarAnexoSst } from "@/lib/sst-anexo";
-import { jsonCanonico, sha256, novoCodigoVerificacao, registrarEvento, mascararCelular, fmtDataHora } from "./core";
+import { jsonCanonico, sha256, novoCodigoVerificacao, registrarEvento, mascararCelular, fmtDataHora, novoTokenLink, hashToken, cpfConfere, celularBr, LINK_VALIDADE_H, MAX_TENTATIVAS_IDENTIDADE, JANELA_CONCLUSAO_MIN } from "./core";
 import { gerarPdfAssinado, type Bloco } from "./pdf";
 import { certificadoParaSelar } from "./certificado";
 
@@ -37,8 +37,15 @@ export function textoDeclaracao(c: Pick<ConteudoEpi, "empresa" | "colaborador" |
   ];
 }
 
-/** Abre a assinatura (PENDENTE) das linhas escolhidas. Cancela outra pendente do mesmo colaborador. */
-export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: string[]; operadorId: string; operadorNome: string; ip: string | null }) {
+/**
+ * Abre a assinatura (PENDENTE) das linhas escolhidas. canal LINK: gera o token
+ * do link (vale LINK_VALIDADE_H) p/ o celular informado. Cancela só pendente que
+ * cubra alguma das MESMAS linhas (link de outra entrega continua valendo).
+ */
+export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: string[]; operadorId: string; operadorNome: string; ip: string | null; canal?: "PRESENCIAL" | "LINK"; telefone?: string | null }) {
+  const canal = p.canal === "LINK" ? "LINK" : "PRESENCIAL";
+  const tel = canal === "LINK" ? celularBr(p.telefone) : null;
+  if (canal === "LINK" && !tel) throw new Error("Informe o celular do colaborador com DDD (11 dígitos).");
   const ids = Array.from(new Set(p.entregaIds.filter(Boolean)));
   if (!ids.length) throw new Error("Nenhuma entrega escolhida.");
   const ents = await prismaSemEscopo.sstEpiEntrega.findMany({
@@ -81,8 +88,10 @@ export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: str
   const numero = f ? String(f.numero).padStart(4, "0") : null;
   const titulo = `${f?.historico ? "Recebimento de EPI" : "Termo de EPI"}${numero ? ` — ficha nº ${numero}` : ""} — ${colab.nome}`;
 
+  const token = canal === "LINK" ? novoTokenLink() : null;
   return prismaSemEscopo.$transaction(async (tx) => {
-    const antigas = await tx.assinaturaEletronica.findMany({ where: { colaboradorId, documentoTipo: "EPI_ENTREGA", status: "PENDENTE" }, select: { id: true } });
+    const pendentes = await tx.assinaturaEletronica.findMany({ where: { colaboradorId, documentoTipo: "EPI_ENTREGA", status: "PENDENTE" }, select: { id: true, conteudo: true } });
+    const antigas = pendentes.filter((x) => ((x.conteudo as unknown as ConteudoEpi).itens ?? []).some((i) => ids.includes(i.id)));
     for (const a of antigas) {
       await tx.assinaturaEletronica.update({ where: { id: a.id }, data: { status: "CANCELADA", canceladoEm: new Date(), canceladoMotivo: "Substituída por nova assinatura" } });
       await registrarEvento(tx, a.id, "CANCELADA", { motivo: "Substituída por nova assinatura", por: p.operadorNome }, p.ip);
@@ -92,12 +101,47 @@ export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: str
         empresaId: p.empresaId, codigo: novoCodigoVerificacao(), documentoTipo: "EPI_ENTREGA", referenciaId: f?.id ?? null, titulo,
         colaboradorId, signatarioNome: colab.nome, signatarioCpf: colab.cpf, conteudo: conteudo as unknown as Prisma.InputJsonValue, conteudoHash,
         operadorId: p.operadorId, operadorNome: p.operadorNome,
+        canal, telefone: tel, linkTokenHash: token ? hashToken(token) : null, linkExpiraEm: token ? new Date(Date.now() + LINK_VALIDADE_H * 3_600_000) : null,
       },
-      select: { id: true, codigo: true },
+      select: { id: true, codigo: true, linkExpiraEm: true },
     });
-    await registrarEvento(tx, a.id, "CRIADA", { titulo, itens: ids.length, operador: p.operadorNome }, p.ip);
-    return { ...a, titulo, conteudo, telefoneCadastro: colab.telefone };
+    await registrarEvento(tx, a.id, "CRIADA", { titulo, itens: ids.length, operador: p.operadorNome, canal }, p.ip);
+    if (token) {
+      await registrarEvento(tx, a.id, "LINK_GERADO", { celular: mascararCelular(tel), validoAte: a.linkExpiraEm?.toISOString() ?? null, por: p.operadorNome }, p.ip);
+      // Celular novo/diferente vai p/ o cadastro (fica na trilha).
+      if (celularBr(colab.telefone) !== tel) {
+        await tx.colaborador.update({ where: { id: colaboradorId }, data: { telefone: tel!.slice(2) } });
+        await registrarEvento(tx, a.id, "TELEFONE_CADASTRADO", { anterior: colab.telefone ? mascararCelular(celularBr(colab.telefone)) : null, novo: mascararCelular(tel), por: p.operadorNome }, p.ip);
+      }
+    }
+    return { ...a, titulo, conteudo, telefoneCadastro: colab.telefone, token, nomeEmpresa: emp.razaoSocial };
   });
+}
+
+/** Confere o CPF digitado pelo signatário (5 tentativas). Devolve a mensagem de erro ou null. */
+export async function identificarSignatario(assinaturaId: string, cpf: string, ip: string | null): Promise<string | null> {
+  const a = await prismaSemEscopo.assinaturaEletronica.findUnique({ where: { id: assinaturaId }, select: { id: true, status: true, signatarioCpf: true, otpTentativas: true } });
+  if (!a || a.status !== "PENDENTE") return "Esta assinatura não está mais disponível.";
+  if (a.otpTentativas >= MAX_TENTATIVAS_IDENTIDADE) return "Muitas tentativas erradas. Peça um novo link a quem fez a entrega.";
+  if (!cpfConfere(cpf, a.signatarioCpf)) {
+    await prismaSemEscopo.$transaction(async (tx) => {
+      await tx.assinaturaEletronica.update({ where: { id: a.id }, data: { otpTentativas: { increment: 1 } } });
+      await registrarEvento(tx, a.id, "IDENTIDADE_ERRADA", { tentativa: a.otpTentativas + 1 }, ip);
+    });
+    const resta = MAX_TENTATIVAS_IDENTIDADE - a.otpTentativas - 1;
+    return resta > 0 ? `CPF não confere. ${resta} tentativa(s) restante(s).` : "CPF não confere. Peça um novo link a quem fez a entrega.";
+  }
+  await prismaSemEscopo.$transaction(async (tx) => {
+    await tx.assinaturaEletronica.update({ where: { id: a.id }, data: { identificadoEm: new Date() } });
+    await registrarEvento(tx, a.id, "IDENTIDADE_CONFIRMADA", { metodo: "CPF" }, ip);
+  });
+  return null;
+}
+
+/** Link público → assinatura (null se não existe, expirou ou já não está pendente). */
+export async function assinaturaPorToken(token: string) {
+  if (!token || token.length < 30) return null;
+  return prismaSemEscopo.assinaturaEletronica.findUnique({ where: { linkTokenHash: hashToken(token) } });
 }
 
 export type EvidenciasCliente = { userAgent?: string; tela?: string; fuso?: string; idioma?: string; geo?: { lat: number; lng: number; precisao: number } | null; geoNegada?: boolean };
@@ -110,8 +154,15 @@ export async function concluirAssinaturaEpi(p: {
   assinaturaId: string; selfie: Buffer; tracoPng: Buffer; traco: unknown; evidencias: EvidenciasCliente; ip: string | null; baseUrl: string; usuarioNome: string;
 }) {
   const a = await prismaSemEscopo.assinaturaEletronica.findUnique({ where: { id: p.assinaturaId } });
-  if (!a) throw new Error("Assinatura não encontrada.");
+  if (!a || a.status !== "PENDENTE") throw new Error("Esta assinatura não está mais pendente.");
+  if (!a.identificadoEm) throw new Error("Confirme o CPF primeiro.");
+  if (Date.now() - a.identificadoEm.getTime() > JANELA_CONCLUSAO_MIN * 60_000) throw new Error("O CPF foi confirmado há muito tempo. Confirme de novo.");
+  if (a.canal === "LINK" && (!a.linkExpiraEm || a.linkExpiraEm.getTime() < Date.now())) throw new Error("O link expirou. Peça um novo a quem fez a entrega.");
   const conteudo = a.conteudo as unknown as ConteudoEpi;
+  // As linhas ainda existem e ninguém assinou por outro caminho (papel/tela).
+  const ainda = await prismaSemEscopo.sstEpiEntrega.findMany({ where: { id: { in: conteudo.itens.map((i) => i.id) } }, select: { assinaturaId: true, documentoId: true } });
+  if (ainda.length !== conteudo.itens.length) throw new Error("Esta entrega foi alterada ou excluída. Peça um novo link.");
+  if (ainda.some((e) => e.assinaturaId || e.documentoId)) throw new Error("Esta entrega já foi assinada.");
   const agora = new Date();
   const selfieHash = sha256(p.selfie), tracoHash = sha256(p.tracoPng);
   const [selfie, traco] = await Promise.all([
@@ -152,19 +203,25 @@ export async function concluirAssinaturaEpi(p: {
   ];
   const ev = evid;
   const geo = ev.geo ? `${ev.geo.lat.toFixed(6)}, ${ev.geo.lng.toFixed(6)} (precisão ~${Math.round(ev.geo.precisao)} m)` : ev.geoNegada ? "não autorizada pelo aparelho" : "indisponível";
-  const otpEnv = eventos.find((e) => e.tipo === "CODIGO_ENVIADO"), otpOk = eventos.find((e) => e.tipo === "CODIGO_VALIDADO");
-  const EV_TXT: Record<string, string> = { CRIADA: "Documento gerado para assinatura", CODIGO_ENVIADO: "Código de uso único enviado por WhatsApp", CODIGO_ERRADO: "Código informado incorretamente", CODIGO_VALIDADO: "Código validado (celular confirmado)", TELEFONE_CADASTRADO: "Celular cadastrado/alterado", ASSINADA: "Selfie e assinatura registradas", CANCELADA: "Cancelada" };
+  const ev1 = (t: string) => eventos.find((e) => e.tipo === t);
+  const linkGerado = ev1("LINK_GERADO"), linkAberto = ev1("LINK_ABERTO"), idOk = [...eventos].reverse().find((e) => e.tipo === "IDENTIDADE_CONFIRMADA");
+  const porLink = a.canal === "LINK";
+  const EV_TXT: Record<string, string> = {
+    CRIADA: "Documento gerado para assinatura", LINK_GERADO: "Link de assinatura gerado para o celular do colaborador", LINK_ABERTO: "Link aberto pelo signatário",
+    IDENTIDADE_ERRADA: "CPF informado não confere", IDENTIDADE_CONFIRMADA: "Identidade confirmada (CPF)", TELEFONE_CADASTRADO: "Celular cadastrado/alterado",
+    ASSINADA: "Selfie e assinatura registradas", CANCELADA: "Cancelada",
+  };
   const protocolo: Bloco[] = [
     { t: "titulo", texto: "Protocolo de assinatura eletrônica" },
-    { t: "par", texto: "Assinatura eletrônica avançada (Lei nº 14.063/2020, art. 4º, II, e MP nº 2.200-2/2001, art. 10, § 2º): o signatário foi identificado por código de uso único enviado ao seu celular (dado sob seu controle exclusivo), com registro de selfie, assinatura manuscrita digital, data/hora do servidor, IP, aparelho e localização. Qualquer alteração deste arquivo é detectável pelo hash abaixo e pelo selo digital.", tamanho: 8.5, cor: "cinza" },
+    { t: "par", texto: `Assinatura eletrônica avançada (Lei nº 14.063/2020, art. 4º, II, e MP nº 2.200-2/2001, art. 10, § 2º): ${porLink ? "o documento foi enviado por link exclusivo ao celular do signatário (WhatsApp) e assinado no aparelho dele" : "o documento foi assinado presencialmente no aparelho do responsável pela entrega"}, com identidade confirmada pelo CPF, selfie, assinatura manuscrita digital, data/hora do servidor, IP, aparelho e localização. Qualquer alteração deste arquivo é detectável pelo hash abaixo e pelo selo digital.`, tamanho: 8.5, cor: "cinza" },
     { t: "secao", texto: "Documento" },
     { t: "campos", colunas: 1, pares: [["Título", a.titulo], ["Código de verificação", a.codigo], ["Verificar em", urlVerif], ["SHA-256 do conteúdo assinado", a.conteudoHash]] },
     { t: "secao", texto: "Signatário" },
-    { t: "campos", pares: [["Nome", c.colaborador.nome], ["CPF", fmtCpf(c.colaborador.cpf)], ["Celular", mascararCelular(a.telefone)], ["Autenticação", "código de uso único (WhatsApp)"], ["Código enviado", otpEnv ? fmtDataHora(otpEnv.criadoEm) : "—"], ["Código validado", otpOk ? fmtDataHora(otpOk.criadoEm) : "—"], ["Assinado em", `${fmtDataHora(agora)} (Brasília) · ${agora.toISOString()} UTC`]] },
+    { t: "campos", pares: [["Nome", c.colaborador.nome], ["CPF", fmtCpf(c.colaborador.cpf)], ["Forma", porLink ? "link no celular do colaborador" : "presencial (aparelho do técnico)"], ["Celular do link", porLink ? mascararCelular(a.telefone) : "—"], ["Link enviado", linkGerado ? fmtDataHora(linkGerado.criadoEm) : "—"], ["Link aberto", linkAberto ? fmtDataHora(linkAberto.criadoEm) : "—"], ["Identidade", idOk ? `CPF confirmado em ${fmtDataHora(idOk.criadoEm)}` : "—"], ["Assinado em", `${fmtDataHora(agora)} (Brasília) · ${agora.toISOString()} UTC`]] },
     { t: "imagens", itens: [{ rotulo: "Selfie no momento da assinatura", jpg: p.selfie }, { rotulo: "Assinatura manuscrita (traço)", png: p.tracoPng }] },
     { t: "campos", colunas: 1, pares: [["SHA-256 da selfie", selfieHash], ["SHA-256 do traço", tracoHash]] },
     { t: "secao", texto: "Ambiente" },
-    { t: "campos", colunas: 1, pares: [["IP", ev.ip ?? "—"], ["Aparelho/navegador", ev.userAgent ?? "—"], ["Localização", geo], ["Tela · fuso · idioma", [ev.tela, ev.fuso, ev.idioma].filter(Boolean).join(" · ") || "—"], ["Operador (usuário do ERP que conduziu)", a.operadorNome ?? "—"]] },
+    { t: "campos", colunas: 1, pares: [["IP", ev.ip ?? "—"], ["Aparelho/navegador", ev.userAgent ?? "—"], ["Localização", geo], ["Tela · fuso · idioma", [ev.tela, ev.fuso, ev.idioma].filter(Boolean).join(" · ") || "—"], [porLink ? "Enviado por (usuário do ERP)" : "Operador (usuário do ERP que conduziu)", a.operadorNome ?? "—"]] },
     { t: "secao", texto: "Trilha de auditoria (encadeada por hash)" },
     {
       t: "tabela", tamanho: 7.5,

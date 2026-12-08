@@ -18,8 +18,9 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
-import { Loader2, HardHat, Stethoscope, Trash2, Plus, Printer, GraduationCap, FileText, Pencil, Paperclip, Lock, LockOpen, ShieldCheck } from "lucide-react";
+import { Loader2, HardHat, Stethoscope, Trash2, Plus, Printer, GraduationCap, FileText, Pencil, Paperclip, Lock, LockOpen, ShieldCheck, Smartphone } from "lucide-react";
 import AssinaturaEpiDialog from "@/components/sst/AssinaturaEpiDialog";
+import EnviarLinkAssinaturaDialog from "@/components/sst/EnviarLinkAssinaturaDialog";
 import { Semaforo, SeloAfastado, UploadAnexo, DocLink, AcoesLinha, fmtData, hojeISO, useLookups, TIPO_ASO, RESULTADO_ASO, TIPO_ENTREGA, type Pendencia } from "@/components/sst/comum";
 import EntregaEpiDialog from "@/components/sst/EntregaEpiDialog";
 import CautelaEpiDialog from "@/components/sst/CautelaEpiDialog";
@@ -36,6 +37,8 @@ type Ficha = {
   sstAsos: { id: string; tipo: string; data: string; validade: string | null; resultado: string; restricoes: string | null; medico: string | null; crm: string | null; medicoId: string | null; documentoId: string | null; exames: { exameTipoId: string; data: string; resultado: string | null; exameTipo: { nome: string } }[] }[];
   pendencias: Pendencia[];
   fichaAberta: { id: string; numero: number; data: string; _count: { itens: number } } | null;
+  linksPendentes?: { id: string; validoAte: string; enviadoEm: string; entregaIds: string[] }[];
+  telefone?: string | null;
   episStatus: { epi: { id: string; nome: string; vidaUtilDias: number | null; ca: string | null; descartavel?: boolean }; obrigatorio: boolean; quantidade: number; entregaVigente: { data: string; vencimentoUso: string | null } | null }[];
 };
 type Funcao = { id: string; nome: string; ativo: boolean };
@@ -133,6 +136,7 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
   const [anexar, setAnexar] = useState<FichaAlvo | null>(null);
   // Assinatura eletrônica na tela: linhas da entrega a assinar.
   const [assinar, setAssinar] = useState<string[] | null>(null);
+  const [linkPara, setLinkPara] = useState<string[] | null>(null);
   async function patchFicha(fichaId: string, body: Record<string, unknown>) {
     const res = await fetch(`/api/sst/entregas/fichas/${fichaId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!res.ok) { const j = await res.json().catch(() => ({})); alert(j.error || "Erro ao atualizar a ficha"); }
@@ -281,6 +285,7 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
               ficam só ocultas (hidden print:block) p/ o botão "Ficha" imprimir tudo. */}
           {(() => {
             const nEntregas = f.sstEpiEntregas.length;
+            const linkDe = (itens: { id: string }[]) => f.linksPendentes?.find((l) => itens.some((i) => l.entregaIds.includes(i.id))) ?? null;
             const abas: { id: AbaFicha; label: string; icon: React.ReactNode }[] = [
               { id: "epis", label: "EPIs", icon: <HardHat className="w-4 h-4" /> },
               { id: "exames", label: "Exames e ASO", icon: <Stethoscope className="w-4 h-4" /> },
@@ -373,7 +378,10 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                   const alvo = { id: fi.id, numero: fi.numero, historico: hist, fechadaEm: fi.fechadaEm ?? null, linhas: n };
                   const pendentes = itens.filter((i) => !i.documentoId && !i.assinatura).map((i) => i.id);
                   return [
-                    ...(pendentes.length && (hist || !termo) ? [{ label: "Assinar na tela (sem papel)", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinar(pendentes) }] : []),
+                    ...(pendentes.length && (hist || !termo) ? [
+                      { label: "Enviar link p/ o celular", icon: <Smartphone className="w-4 h-4 mr-2" />, onClick: () => setLinkPara(pendentes) },
+                      { label: "Assinar aqui na tela", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinar(pendentes) },
+                    ] : []),
                     { label: hist ? "Imprimir ficha" : "Imprimir cautela", icon: <Printer className="w-4 h-4 mr-2" />, onClick: () => setCautelaAberta(fi.id) },
                     ...(hist && !fechada ? [{ label: "Fechar ficha (papel cheio / fim do mês)", icon: <Lock className="w-4 h-4 mr-2" />, onClick: () => patchFicha(fi.id, { fechar: true }) }] : []),
                     ...(!termo ? [{ label: hist ? (fechada ? "Anexar papel assinado" : "Fechar e anexar papel assinado") : "Anexar termo assinado", icon: <Paperclip className="w-4 h-4 mr-2" />, onClick: () => setAnexar(alvo) }] : []),
@@ -420,11 +428,16 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                             <td className="px-3 py-2">{eletr ? (
                               <span className="inline-flex items-center gap-1.5"><DocLink id={termo} label="assinado" />
                                 <span title={`Assinado eletronicamente${eletr.assinadoEm ? ` em ${new Date(eletr.assinadoEm).toLocaleString("pt-BR")}` : ""} · código ${eletr.codigo}${eletr.seloTitular ? " · selado ICP-Brasil" : ""}`} className="inline-flex items-center gap-0.5 text-[11px] px-1 rounded border border-success/30 text-success bg-success/5"><ShieldCheck className="w-3 h-3" /> eletrônica</span></span>
+                            ) : !termo && linkDe(g.itens) ? (
+                              <span title={`Link enviado em ${new Date(linkDe(g.itens)!.enviadoEm).toLocaleString("pt-BR")} — vale até ${new Date(linkDe(g.itens)!.validoAte).toLocaleString("pt-BR")}`} className="inline-flex items-center gap-1 text-xs text-info"><Smartphone className="w-3.5 h-3.5" /> link enviado · aguardando</span>
                             ) : !termo && g.ficha?.historico
                               ? (g.ficha.fechadaEm ? <span className="text-xs text-warning">aguardando arquivo</span> : <span className="text-xs text-info">ficha aberta</span>)
                               : <DocLink id={termo} label="assinado" />}</td>
                             <td className="px-2 py-2 text-right"><AcoesLinha acoes={g.ficha ? acoesFicha(g.ficha, termo, g.itens) : [
-                              ...(!termo && !eletr ? [{ label: "Assinar na tela (sem papel)", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinar(g.itens.map((i) => i.id)) }] : []),
+                              ...(!termo && !eletr ? [
+                                { label: "Enviar link p/ o celular", icon: <Smartphone className="w-4 h-4 mr-2" />, onClick: () => setLinkPara(g.itens.map((i) => i.id)) },
+                                { label: "Assinar aqui na tela", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinar(g.itens.map((i) => i.id)) },
+                              ] : []),
                               { label: "Excluir entrega", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setExcluir({ tipo: "entrega", id: g.itens[0].id }), danger: true },
                             ]} /></td>
                           </tr>
@@ -678,6 +691,7 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
 
       {/* Popup da cautela (imprime na mesma aba) */}
       <CautelaEpiDialog fichaId={cautelaAberta} onClose={() => { setCautelaAberta(null); load(); }} />
+      <EnviarLinkAssinaturaDialog alvo={linkPara ? { entregaIds: linkPara, nome: f.nome, telefone: f.telefone } : null} onClose={() => { setLinkPara(null); load(); }} />
       <AssinaturaEpiDialog entregaIds={assinar} onClose={() => { setAssinar(null); load(); }} onAssinado={() => load()} />
       <Dialog open={!!anexar} onOpenChange={(o) => !o && setAnexar(null)}>
         <DialogContent className="sm:max-w-lg">

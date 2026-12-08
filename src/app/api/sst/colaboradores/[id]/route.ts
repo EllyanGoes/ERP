@@ -12,6 +12,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
     where: { id: params.id },
     select: {
       ...COLABORADOR_SST_SELECT,
+      telefone: true,
       cargo: true, dataAdmissao: true, matricula: true, cpf: true, rg: true, setor: { select: { id: true, nome: true } },
       sstFuncoes: { orderBy: { inicio: "desc" }, select: { id: true, inicio: true, fim: true, funcao: { select: { id: true, nome: true, requisitosEpi: { select: { obrigatorio: true, quantidade: true, epi: { select: { id: true, nome: true, vidaUtilDias: true, caValidade: true, ca: true, descartavel: true } } } }, requisitosExame: { select: { periodicidadeMeses: true, exameTipo: { select: { id: true, nome: true } } } }, requisitosTreinamento: { select: { treinamentoTipo: { select: { id: true, nome: true, validadeMeses: true } } } } } } } },
       sstEpiEntregas: { orderBy: { data: "desc" }, select: { id: true, epiId: true, tipo: true, data: true, vencimentoUso: true, quantidade: true, tamanho: true, ca: true, motivo: true, documentoId: true, movimentacaoEstoqueId: true, assinatura: { select: { id: true, codigo: true, assinadoEm: true, seloTitular: true } }, epi: { select: { nome: true, ca: true } }, ficha: { select: { id: true, numero: true, documentoId: true, historico: true, fechadaEm: true } } } },
@@ -31,7 +32,13 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
   }) : [];
   // Ficha de histórico em uso (faixa no card de entregas: imprimir / fechar).
   const fichaAberta = await prisma.sstEpiFicha.findFirst({ where: { colaboradorId: c.id, historico: true, fechadaEm: null }, select: { id: true, numero: true, data: true, _count: { select: { itens: true } } } });
-  return NextResponse.json({ data: { ...c, pendencias, episStatus, fichaAberta, afastamento: afastamentoAtual(comoSst) } });
+  // Links de assinatura enviados ao celular e ainda não assinados (selo "aguardando").
+  const links = await prismaSemEscopo.assinaturaEletronica.findMany({
+    where: { colaboradorId: c.id, documentoTipo: "EPI_ENTREGA", canal: "LINK", status: "PENDENTE", linkExpiraEm: { gt: new Date() } },
+    select: { id: true, linkExpiraEm: true, createdAt: true, conteudo: true },
+  });
+  const linksPendentes = links.map((l) => ({ id: l.id, validoAte: l.linkExpiraEm, enviadoEm: l.createdAt, entregaIds: ((l.conteudo as { itens?: { id: string }[] }).itens ?? []).map((i) => i.id) }));
+  return NextResponse.json({ data: { ...c, pendencias, episStatus, fichaAberta, linksPendentes, afastamento: afastamentoAtual(comoSst) } });
 }
 
 // PATCH /api/sst/colaboradores/[id] — informações complementares de cadastro que

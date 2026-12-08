@@ -1,14 +1,14 @@
-// Assinatura eletrônica avançada — núcleo (hash, código de verificação, OTP e
-// trilha de auditoria encadeada). Ver AssinaturaEletronica no schema.
-import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
+// Assinatura eletrônica avançada — núcleo (hash, código de verificação, link,
+// identidade por CPF e trilha de auditoria encadeada). Ver AssinaturaEletronica no schema.
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prismaSemEscopo } from "@/lib/prisma";
 
-export const OTP_VALIDADE_MIN = 10;
-export const OTP_MAX_TENTATIVAS = 5;
-export const OTP_MAX_ENVIOS = 5;
-export const OTP_INTERVALO_REENVIO_S = 60;
-/** Depois de validar o código, o signatário tem este prazo p/ concluir (selfie + traço). */
+/** Link mandado ao celular do colaborador vale este tempo. */
+export const LINK_VALIDADE_H = 48;
+/** Tentativas de CPF errado antes de travar (o técnico gera outro link). */
+export const MAX_TENTATIVAS_IDENTIDADE = 5;
+/** Depois de confirmar a identidade, o signatário tem este prazo p/ concluir (selfie + traço). */
 export const JANELA_CONCLUSAO_MIN = 30;
 
 export const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -30,17 +30,13 @@ export function novoCodigoVerificacao(): string {
   return `${bloco()}-${bloco()}-${bloco()}`;
 }
 
-function segredoOtp(): string {
-  const s = process.env.JWT_SECRET || process.env.PROCESSOS_CRED_KEY;
-  if (!s) throw new Error("Servidor sem segredo configurado (JWT_SECRET).");
-  return s;
-}
-export const novoOtp = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
-/** O código nunca é gravado em claro: HMAC(id da assinatura + código). */
-export const hashOtp = (assinaturaId: string, codigo: string) => createHmac("sha256", segredoOtp()).update(`${assinaturaId}:${codigo}`).digest("hex");
-export function otpConfere(assinaturaId: string, codigo: string, gravado: string): boolean {
-  const a = Buffer.from(hashOtp(assinaturaId, codigo.replace(/\D/g, "")), "hex"), b = Buffer.from(gravado, "hex");
-  return a.length === b.length && timingSafeEqual(a, b);
+/** Token do link (256 bits, base64url). No banco só o SHA-256 dele. */
+export const novoTokenLink = () => randomBytes(32).toString("base64url");
+export const hashToken = (t: string) => sha256(`link:${t}`);
+/** CPF digitado confere com o do cadastro (só dígitos, comparação em tempo constante). */
+export function cpfConfere(digitado: string, cadastro: string | null | undefined): boolean {
+  const a = Buffer.from(digitado.replace(/\D/g, "")), b = Buffer.from((cadastro ?? "").replace(/\D/g, ""));
+  return b.length === 11 && a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Celular BR → 55 + DDD + número (só dígitos). null se não parecer celular. */

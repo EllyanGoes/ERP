@@ -5588,6 +5588,13 @@ model AssinaturaEletronica {
   otpTentativas   Int                @default(0)
   otpEnvios       Int                @default(0)
   otpValidadoEm   DateTime?
+  // PRESENCIAL (tablet do técnico) | LINK (celular do colaborador, link mandado
+  // pelo WhatsApp de quem entregou). Identidade = CPF completo digitado pelo
+  // signatário (otpTentativas conta as tentativas erradas).
+  canal           String             @default("PRESENCIAL")
+  linkTokenHash   String?            @unique
+  linkExpiraEm    DateTime?
+  identificadoEm  DateTime?
   selfieUrl       String?
   selfieHash      String?
   tracoUrl        String?
