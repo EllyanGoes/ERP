@@ -1,7 +1,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Página PÚBLICA da OS (/os/<linkToken>) — o link que vai por WhatsApp para os
-// mecânicos (muitos sem login no ERP). Só leitura: o que fazer, onde, quando, as
-// atividades (checklist) com seus itens e quem está escalado.
+// mecânicos (muitos sem login no ERP): o que fazer, onde, quando, as atividades
+// (checklist) com seus itens e quem está escalado. Enquanto a OS não foi
+// encerrada, o mecânico também PREENCHE por aqui (horas, checklist, falha e
+// encerrar) — ver `execucao` abaixo e a rota POST /api/publico/os/[token].
 //
 // Sem sessão não há escopo de empresa: TUDO aqui usa `prismaSemEscopo` e filtra
 // SEMPRE pela OS do token (e pela empresa dela). Nada de custos nem valores; de
@@ -11,6 +13,7 @@
 import { randomBytes } from "crypto";
 import { prismaSemEscopo } from "@/lib/prisma";
 import { STATUS_OS_PUBLICO } from "@/lib/manutencao/publico";
+import { pendenciasEncerramento } from "@/lib/manutencao/ordem";
 
 const DIA = 86_400_000;
 /** Dias que o link continua valendo depois de a OS ser concluída/cancelada. */
@@ -35,6 +38,16 @@ export function novoLinkToken(): string {
 }
 
 const primeiroNome = (n: string | null | undefined) => (n ?? "").trim().split(/\s+/)[0] || null;
+/** "JOÃO PEREIRA DA SILVA" → "João S." — distingue homônimos sem expor o nome inteiro. */
+export function nomeCurto(n: string | null | undefined): string {
+  const partes = (n ?? "").trim().split(/\s+/).filter(Boolean);
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
+  if (!partes.length) return "";
+  const ult = partes.length > 1 ? partes[partes.length - 1] : "";
+  return ult ? `${cap(partes[0])} ${ult.charAt(0).toUpperCase()}.` : cap(partes[0]);
+}
+/** Status em que o mecânico ainda pode preencher pelo link. */
+export const STATUS_PREENCHIVEL = ["ABERTA", "PLANEJADA", "EM_EXECUCAO", "PAUSADA", "AGUARDANDO_MATERIAL", "AGUARDANDO_TERCEIRO"];
 const num = (v: unknown) => (v == null ? null : Number(v));
 
 export type ItemOSPublico = { descricao: string; codigo: string | null; quantidade: number; unidade: string | null };
@@ -60,13 +73,30 @@ export type DadosOSPublica = {
   ativo: { tag: string; nome: string; caminho: string[]; localizacao: string | null; parado: boolean; qrToken: string | null } | null;
   localTexto: string | null;
   atividades: {
-    seq: number; descricao: string; tipoResposta: string; tipoLabel: string;
+    id: string; seq: number; descricao: string; tipoResposta: string; tipoLabel: string;
     faixaMin: number | null; faixaMax: number | null; feita: boolean; resposta: string | null; conforme: boolean | null;
     itens: ItemOSPublico[];
+    /** Linha de falha: "sintoma → causa". */
+    falha: string | null;
   }[];
   itensGerais: ItemOSPublico[];
   equipe: { nome: string; membros: string[] } | null;
   responsavel: string | null;
+  /** Preenchimento pelo link (null = OS encerrada/concluída/cancelada → só leitura). */
+  execucao: {
+    /** Quem pode se identificar: responsável + equipe (+ quem já apontou). */
+    executantes: { id: string; nome: string }[];
+    apontamentos: { id: string; executanteId: string | null; nome: string; inicio: string; fim: string | null; observacao: string | null }[];
+    /** Tipo conta como falha → precisa de ao menos um registro com sintoma e causa. */
+    exigeFalha: boolean;
+    /** Já há linha com sintoma E causa (o que a regra de encerramento pede). */
+    falhaRegistrada: boolean;
+    sintomas: { id: string; descricao: string }[];
+    causas: { id: string; descricao: string }[];
+    observacaoTecnica: string | null;
+    /** O que ainda impede encerrar (mesma regra da tela interna). */
+    pendencias: string[];
+  } | null;
 };
 
 /** OS do token (id + empresa) — null se o formato não bate ou não existe. */
@@ -91,17 +121,22 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
       select: {
         id: true, numero: true, prioridade: true, status: true, descricao: true, createdAt: true, updatedAt: true,
         programadaPara: true, prazo: true, horasEstimadas: true, exigeParada: true, paradaInicio: true, paradaFim: true,
-        concluidaEm: true, canceladaEm: true, localTexto: true,
-        tipo: { select: { sigla: true, nome: true } },
+        concluidaEm: true, canceladaEm: true, localTexto: true, responsavelId: true, observacaoTecnica: true,
+        tipo: { select: { sigla: true, nome: true, contaComoFalha: true } },
         ativo: { select: { tag: true, nome: true, paiId: true, localizacao: true, status: true, qrToken: true, ativo: true } },
-        equipe: { select: { nome: true, membros: { select: { colaborador: { select: { nome: true, ativo: true } } } } } },
+        equipe: { select: { nome: true, membros: { select: { colaborador: { select: { id: true, nome: true, ativo: true } } } } } },
         responsavel: { select: { nome: true } },
         servicos: {
           orderBy: { seq: "asc" },
           select: {
             id: true, seq: true, descricao: true, tipoResposta: true, faixaMin: true, faixaMax: true,
             resposta: true, conforme: true, executado: true, servico: { select: { descricao: true } },
+            sintoma: { select: { descricao: true } }, causa: { select: { descricao: true } },
           },
+        },
+        apontamentos: {
+          orderBy: { inicio: "asc" },
+          select: { id: true, colaboradorId: true, nome: true, inicio: true, fim: true, observacao: true, colaborador: { select: { nome: true } } },
         },
         materiais: {
           orderBy: { descricao: "asc" },
@@ -131,6 +166,7 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
     descricao: m.item?.descricao || m.descricao, codigo: m.item?.codigo ?? null, quantidade: Number(m.quantidade), unidade: m.unidade,
   });
   const fechadaOuEncerrada = ["ENCERRADA", "CONCLUIDA", "CANCELADA"].includes(o.status);
+  const execucao = STATUS_PREENCHIVEL.includes(o.status) ? await montarExecucao(o) : null;
   // Atrasada: prazo (ou programação) já passou e a OS ainda não foi executada.
   const ref = o.prazo ?? o.programadaPara;
   const atrasada = !fechadaOuEncerrada && !!ref && ref.getTime() < Date.now();
@@ -160,6 +196,7 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
     } : null,
     localTexto: o.localTexto,
     atividades: o.servicos.map((s) => ({
+      id: s.id,
       seq: s.seq,
       descricao: s.descricao || s.servico?.descricao || "",
       tipoResposta: s.tipoResposta,
@@ -168,6 +205,7 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
       feita: s.tipoResposta === "NENHUMA" ? s.executado : !!s.resposta,
       resposta: s.resposta, conforme: s.conforme,
       itens: o.materiais.filter((m) => m.servicoId === s.id).map(item),
+      falha: s.sintoma || s.causa ? [s.sintoma?.descricao, s.causa?.descricao].filter(Boolean).join(" → ") : null,
     })),
     itensGerais: o.materiais.filter((m) => !m.servicoId || !o.servicos.some((s) => s.id === m.servicoId)).map(item),
     equipe: o.equipe ? {
@@ -175,5 +213,49 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
       membros: o.equipe.membros.filter((m) => m.colaborador.ativo).map((m) => primeiroNome(m.colaborador.nome)).filter((n): n is string => !!n),
     } : null,
     responsavel: primeiroNome(o.responsavel?.nome),
+    execucao,
   };
+
+  async function montarExecucao(ord: NonNullable<typeof o>): Promise<NonNullable<DadosOSPublica["execucao"]>> {
+    const [executantes, catalogo, pendencias] = await Promise.all([
+      executantesDaOrdem(ord.id),
+      ord.tipo.contaComoFalha
+        ? db.manutCatalogo.findMany({ where: { ativo: true, tipo: { in: ["SINTOMA", "CAUSA"] } }, select: { id: true, tipo: true, descricao: true }, orderBy: { descricao: "asc" } })
+        : Promise.resolve([]),
+      pendenciasEncerramento(ord.id, db),
+    ]);
+    return {
+      executantes,
+      apontamentos: ord.apontamentos.map((a) => ({
+        id: a.id, executanteId: a.colaboradorId, nome: nomeCurto(a.colaborador?.nome ?? a.nome),
+        inicio: a.inicio.toISOString(), fim: a.fim?.toISOString() ?? null, observacao: a.observacao,
+      })),
+      exigeFalha: ord.tipo.contaComoFalha,
+      falhaRegistrada: ord.servicos.some((s) => s.sintoma && s.causa),
+      sintomas: catalogo.filter((c) => c.tipo === "SINTOMA").map(({ id, descricao }) => ({ id, descricao })),
+      causas: catalogo.filter((c) => c.tipo === "CAUSA").map(({ id, descricao }) => ({ id, descricao })),
+      observacaoTecnica: ord.observacaoTecnica,
+      pendencias,
+    };
+  }
+}
+
+/**
+ * Quem pode se identificar no link da OS: responsável + integrantes ativos da
+ * equipe + quem já tem apontamento nela. É também a lista que a rota POST aceita.
+ */
+export async function executantesDaOrdem(ordemId: string): Promise<{ id: string; nome: string }[]> {
+  const o = await prismaSemEscopo.manutOrdem.findUnique({
+    where: { id: ordemId },
+    select: {
+      responsavel: { select: { id: true, nome: true, ativo: true } },
+      equipe: { select: { membros: { select: { colaborador: { select: { id: true, nome: true, ativo: true } } } } } },
+      apontamentos: { select: { colaborador: { select: { id: true, nome: true, ativo: true } } } },
+    },
+  });
+  if (!o) return [];
+  const todos = [o.responsavel, ...(o.equipe?.membros.map((m) => m.colaborador) ?? []), ...o.apontamentos.map((a) => a.colaborador)];
+  const porId = new Map<string, { id: string; nome: string }>();
+  for (const c of todos) if (c && c.ativo && !porId.has(c.id)) porId.set(c.id, { id: c.id, nome: nomeCurto(c.nome) });
+  return Array.from(porId.values()).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireModulo, temPermissao } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { ACOES_OS, ACOES_PCM, ErroOS, transicionarOrdem, type AcaoOS } from "@/lib/manutencao/ordem";
-import { notificarUsuario } from "@/lib/notificacoes";
+import { avisarValidadoresOS } from "@/lib/manutencao/avisos-os";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,21 +30,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       programadaPara: b.programadaPara ? new Date(b.programadaPara) : null,
       fimParada: b.fimParada ? new Date(b.fimParada) : null,
     }, prismaSemEscopo);
-    if (acao === "encerrar") await avisarValidadores(id, os.numero, auth.session.sub);
+    if (acao === "encerrar") await avisarValidadoresOS(id, os.numero, auth.session.sub);
     return NextResponse.json({ data: { status } });
   } catch (e) {
     if (e instanceof ErroOS) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;
-  }
-}
-
-/** OS encerrada pelo técnico → avisa quem valida (permissão pcm.validacao ou módulo pcm inteiro). */
-async function avisarValidadores(ordemId: string, numero: string, exceto: string) {
-  const usuarios = await prismaSemEscopo.usuario.findMany({
-    where: { ativo: true, id: { not: exceto }, OR: [{ permissoes: { some: { modulo: { in: ["pcm", "pcm.validacao", "pcm.validacao.editar"] } } } }] },
-    select: { id: true },
-  });
-  for (const u of usuarios) {
-    await notificarUsuario({ usuarioId: u.id, tipo: "MANUT_OS_ENCERRADA", titulo: `${numero} encerrada`, mensagem: "O técnico encerrou a OS. Confira e conclua.", link: `/pcm/os/${ordemId}` });
   }
 }

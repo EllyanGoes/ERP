@@ -1,6 +1,7 @@
 // Página PÚBLICA da OS (/os/<linkToken>) — o link que vai por WhatsApp para os
 // mecânicos. Fora do grupo (erp): sem sidebar/abas e sem login (liberada no
-// middleware). Só leitura → renderiza tudo no servidor, direto da lib.
+// middleware). Renderiza no servidor, direto da lib; o preenchimento (cliente)
+// grava pela rota POST /api/publico/os/[token] e dá router.refresh().
 import type { Metadata } from "next";
 import { cache } from "react";
 import { dadosOSPublica } from "@/lib/manutencao/os-publica";
@@ -23,5 +24,5 @@ export async function generateMetadata({ params }: { params: { token: string } }
 export default async function OSPublicaPage({ params }: { params: { token: string } }) {
   const d = await carregar(params.token);
   if (!d) return <LinkInvalido />;
-  return <OSPublica dados={d} />;
+  return <OSPublica token={params.token} dados={d} />;
 }

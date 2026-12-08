@@ -1,14 +1,16 @@
 // Página pública da OS — celular primeiro, mesmo visual da ficha pública do ativo
-// (/ativo/<token>): cartão de identificação com status por cor, seções curtas e um
-// botão fixo no rodapé para quem tem login abrir a OS completa no ERP.
-// Componente de SERVIDOR (só leitura, sem estado). Nada de custos; de pessoas, só
-// o primeiro nome. Datas sempre no fuso de Brasília.
+// (/ativo/<token>): cartão de identificação com status por cor e seções curtas.
+// Componente de SERVIDOR; enquanto a OS está aberta, a parte de preenchimento
+// (horas, checklist, defeito, encerrar) é o cliente ExecucaoOS. Depois de
+// encerrada, só leitura + botão para quem tem login abrir no ERP. Nada de custos;
+// de pessoas, só o nome curto. Datas sempre no fuso de Brasília.
 import { cn } from "@/lib/utils";
 import {
   CalendarClock, CheckCircle2, ChevronRight, ClipboardCheck, ClipboardList, Clock, Cog, ExternalLink, FileText,
   MapPin, OctagonX, Package, Users, Wrench,
 } from "lucide-react";
 import type { DadosOSPublica, ItemOSPublico } from "@/lib/manutencao/os-publica";
+import ExecucaoOS from "./ExecucaoOS";
 
 const TZ = "America/Sao_Paulo";
 const fmtData = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: TZ }) : "—");
@@ -98,7 +100,7 @@ function respostaTexto(a: DadosOSPublica["atividades"][number]): string | null {
 
 // ── Página ──────────────────────────────────────────────────────────────────
 
-export default function OSPublica({ dados: d }: { dados: DadosOSPublica }) {
+export default function OSPublica({ token, dados: d }: { token: string; dados: DadosOSPublica }) {
   const st = visualStatus(d);
   const pr = PRIORIDADE[d.prioridade] ?? { label: d.prioridade, cls: "bg-muted text-foreground" };
   const feitas = d.atividades.filter((a) => a.feita).length;
@@ -204,8 +206,9 @@ export default function OSPublica({ dados: d }: { dados: DadosOSPublica }) {
           </div>
         </Secao>
 
-        {/* Atividades */}
-        {d.atividades.length > 0 && (
+        {/* Preenchimento (OS aberta) ou atividades só leitura (encerrada) */}
+        {d.execucao && <ExecucaoOS token={token} dados={d} exec={d.execucao} />}
+        {!d.execucao && d.atividades.length > 0 && (
           <Secao titulo={`Atividades · ${feitas}/${d.atividades.length} feitas`} icone={ClipboardCheck}>
             <ol className="rounded-2xl border border-border bg-card divide-y divide-border">
               {d.atividades.map((a) => {
@@ -222,6 +225,7 @@ export default function OSPublica({ dados: d }: { dados: DadosOSPublica }) {
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11px] text-muted-foreground">
                           <span className="rounded-full bg-muted px-2 py-0.5 text-foreground">{a.tipoLabel}</span>
                           {extra && <span>{extra}</span>}
+                          {a.falha && <span>falha: {a.falha}</span>}
                           {a.resposta && a.tipoResposta !== "NENHUMA" && (
                             <span className={cn(a.conforme === false ? "text-danger font-medium" : "text-success")}>resposta: {a.resposta}</span>
                           )}
@@ -272,16 +276,16 @@ export default function OSPublica({ dados: d }: { dados: DadosOSPublica }) {
         <p className="text-center text-[11px] text-muted-foreground pt-2">Aberta em {fmtDataHora(d.abertaEm)} · atualizado {fmtDataHora(new Date().toISOString())}</p>
       </div>
 
-      {/* Botão fixo: abrir no ERP (quem tem login cai na OS completa) */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur">
+      {/* Botão fixo: abrir no ERP (quem tem login cai na OS completa) — com a OS aberta, o rodapé é o "encerrar" do ExecucaoOS */}
+      {!d.execucao && <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur">
         <div className="max-w-lg mx-auto px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <a href={`/pcm/os?os=${d.id}`}
             className="w-full h-14 rounded-2xl bg-info text-info-foreground text-base font-semibold inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-transform">
             <ExternalLink className="w-5 h-5" /> Abrir no ERP
           </a>
-          <p className="text-[11px] text-muted-foreground text-center mt-1.5">Para apontar horas e responder o checklist (precisa de login).</p>
+          <p className="text-[11px] text-muted-foreground text-center mt-1.5">OS encerrada — alterações só no ERP (precisa de login).</p>
         </div>
-      </div>
+      </div>}
     </main>
   );
 }
