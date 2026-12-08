@@ -1,6 +1,6 @@
 # PRD — RH: Ciclo de vida do colaborador
 
-> Status: proposta (dez/2026). Implementação pendente de aprovação do dono.
+> Status: aprovado com ajustes (08/12/2026). Decisões do dono na seção 11. Implementação começa pela fase 1.
 > Princípio central: **cada pessoa passa por um processo rastreável, da vaga ao desligamento**.
 > Cada etapa tem dono, prazo e evidência. O sistema puxa as outras áreas (SST, almoxarifado,
 > TI, financeiro) na hora certa, em vez de depender de alguém lembrar.
@@ -80,7 +80,7 @@ O ciclo de vida fica **previsível, auditável e mensurável**:
 | SST | Receber a tarefa de ASO admissional ou demissional, função SST, entrega de EPI e integração no momento certo (já existe no SST, só passa a ser disparado). |
 | Almoxarifado | Entregar uniforme e EPI na entrada. Receber EPI, uniforme e ferramenta de volta na saída. |
 | TI / Admin do ERP | Criar o usuário e as permissões na admissão. Desativar e revogar sessões no desligamento. |
-| Financeiro | Título da rescisão no CP com vencimento no prazo legal. |
+| Financeiro | (Fora por enquanto: a rescisão não gera título no ERP. Ver decisão 6.) |
 | Candidato (externo) | Ver vagas abertas, se candidatar com currículo e consentimento LGPD. Na fase 4, enviar os documentos da admissão por link. |
 
 ## 3. Conceitos e ciclo
@@ -326,7 +326,7 @@ model RhTarefa {                   // instância
 | `INTEGRACAO` | Inscreve o colaborador na próxima turma de "Integração de segurança" e conclui quando estiver na lista assinada | — |
 | `USUARIO_ERP` | Cria o usuário com o perfil de acesso do cargo (decisão aberta) | Desativa o usuário e revoga as sessões |
 | `TREINAMENTOS_CARGO` | Mostra os treinamentos exigidos pela função e conclui quando não houver pendência no motor do SST | — |
-| `RESCISAO_CP` | — | Cria o título no CP com vencimento no prazo legal (valor informado pelo DP ou contador) |
+| `RESCISAO_PAGA` | — | Tarefa manual "rescisão paga" (data informada), com prazo = prazo legal. **Sem valor e sem título no CP por enquanto** (decisão 6) |
 | `ENTREVISTA` | — | Conclui quando a entrevista de desligamento for registrada |
 
 Tarefas sem ação, como "apresentar a equipe", "padrinho definido", "conversa de 30 dias" ou
@@ -368,8 +368,7 @@ model RhDesligamento {
   ultimoDiaTrabalhado DateTime?
   dataDesligamento DateTime        // término do contrato
   prazoRescisao   DateTime         // dataDesligamento + 10 dias (CLT art. 477 §6º)
-  valorRescisao   Decimal?         // informado (cálculo fica com DP/contador)
-  contaPagarId    String?
+  rescisaoPagaEm  DateTime?        // só a data (decisão 6: sem valor/título no ERP por enquanto)
   motivoResumo    String?          // p/ justa causa/advertências: referência ao histórico
   elegivelRecontratacao Boolean @default(true)
   motivoNaoElegivel String?
@@ -429,7 +428,7 @@ e link. Elas são consumidas pelo painel, pelo cron diário e pela ficha do cola
 | `ADMISSAO_SEM_REGISTRO` | Começou a trabalhar com a admissão não concluída (CLT art. 41: registro antes do início) | CRÍTICA |
 | `TAREFA_ATRASADA` | Tarefa de checklist com prazo vencido | por área: ALTA se obrigatória |
 | `EXPERIENCIA_VENCENDO` | Marco em 10 dias ou menos sem decisão (aviso ao gestor em 10, 5 e 1 dia) | ALTA → CRÍTICA |
-| `DESLIGAMENTO_PRAZO_RESCISAO` | Faltam 3 dias ou menos para o prazo, ou ele já venceu, sem o CP pago | CRÍTICA |
+| `DESLIGAMENTO_PRAZO_RESCISAO` | Faltam 3 dias ou menos para o prazo, ou ele já venceu, sem a data de pagamento da rescisão informada | CRÍTICA |
 | `DESLIGAMENTO_SEM_ASO` | Mais de 10 dias do término sem ASO demissional, salvo dispensa (último ASO há menos de 135 dias em grau 1–2 ou menos de 90 dias em grau 3–4, NR-07) | ALTA |
 | `DESLIGADO_COM_ACESSO` | Colaborador inativo com usuário do ERP ativo | CRÍTICA |
 | `DESLIGADO_COM_EPI` | EPI não descartável em posse sem devolução ou baixa | MÉDIA |
@@ -543,7 +542,7 @@ próximos 30 dias.
    - crachá e chaves;
    - desativar usuário e revogar sessões;
    - informar o contador / gerar a rescisão;
-   - título no CP com vencimento no prazo;
+   - informar a data em que a rescisão foi paga (o pagamento em si segue fora do ERP por enquanto);
    - entrevista de desligamento;
    - arquivar o termo de rescisão assinado.
 3. **Concluir:**
@@ -600,10 +599,9 @@ para quem tem o módulo `rh`).
   Dispositivos); perfil de acesso padrão por cargo (`PerfilAcesso`).
 - **Folha:** matrícula e salário da admissão; classificação de custo do cargo; o desligado sai
   das próximas folhas.
-- **Financeiro:**
-  - CP da rescisão (natureza "Rescisões" no grupo de pessoal, centro do setor, vencimento no
-    prazo legal);
-  - a baixa segue o fluxo normal ou o pagamento por colaborador do RH (decisão aberta).
+- **Financeiro:** fora por enquanto (decisão 6). A rescisão não gera título nem lançamento no
+  ERP; o RH só registra a data do pagamento para o controle do prazo legal. Quando entrar, o
+  caminho previsto é o pagamento por colaborador do RH, como a folha.
 - **Aprovações:** fluxos novos `REQUISICAO_VAGA` e `DESLIGAMENTO` no motor existente. O
   `EXCLUSAO_COLABORADOR` continua para cadastros errados ou duplicados.
 - **GED:** pastas da seção 4.7; leitura pelo módulo dono.
@@ -624,29 +622,32 @@ para quem tem o módulo `rh`).
 
 | Fase | Escopo | Por que nessa ordem |
 |---|---|---|
-| **1 — Saída** | Cargos (cadastro + backfill do texto); desligamento com tipos, prazos legais, checklist e ações (ASO demissional, EPI, usuário, CP); entrevista de desligamento; indicadores de turnover e motivos | Mais barata e com valor imediato. Fecha os riscos legais (prazo da rescisão, ASO, acesso de desligado) e começa a medir **por que as pessoas saem** antes de investir em recrutamento. |
+| **1 — Saída** | Cargos (cadastro + backfill do texto); desligamento com tipos, prazos legais, checklist e ações (ASO demissional, EPI, usuário, prazo da rescisão); entrevista de desligamento; indicadores de turnover e motivos | Mais barata e com valor imediato. Fecha os riscos legais (prazo da rescisão, ASO, acesso de desligado) e começa a medir **por que as pessoas saem** antes de investir em recrutamento. |
 | **2 — Entrada** | Admissão (documentos, bloqueio do ASO, criação do colaborador); modelos de checklist; onboarding com ações automáticas; marcos de experiência | Usa os cargos e o checklist da fase 1. Acaba com o "começou sem ASO ou sem registro". |
 | **3 — Recrutamento e seleção** | Requisição com aprovação; vagas; funil kanban; candidatos e banco de talentos; página pública `/vagas` com LGPD | Fica completo com a fase 2: proposta aceita vira admissão. |
 | **4 — Refinos** | Capacitações por cargo (categoria nova no SST); link externo para o candidato enviar documentos e para responder a entrevista; quadro previsto × real; pré-eSocial S-2200/S-2299 (exportação, como o S-2210/S-2220) | Melhorias sobre uma base que já roda. |
 
-## 11. Riscos e decisões abertas (para o dono)
+## 11. Decisões do dono (08/12/2026) e pontos ainda abertos
 
-1. **Cargo × função SST.** Recomendo cadastros separados e ligados: um cargo tem **uma** função
-   SST padrão, porque a função é por GHE e pode haver o mesmo cargo em GHEs diferentes. A
-   alternativa é virar um cadastro só, mas isso misturaria a dimensão salarial com a de
-   exposição a risco.
-2. **ASO bloqueia a conclusão da admissão?** Recomendo **sim** (bloqueio duro, com exceção só
-   para ADMIN com motivo). É exigência da NR-07 e foi a principal falha citada.
-3. **Quem aprova a requisição de vaga?** Sugiro o dono, para aumento de quadro e cargo novo, e
-   o diretor da área, para substituição dentro da faixa. Configurável no motor de fluxos.
-4. **Diaristas e prestadores entram no ciclo?** Recomendo um **fluxo simplificado**: admissão
-   sem experiência nem CTPS, checklist próprio, desligamento sem rescisão e com entrevista
-   opcional.
+**Decididas:**
+
+1. **Cargo × função SST: cadastros separados e ligados.** Um cargo tem **uma** função SST
+   padrão, porque a função é por GHE e pode haver o mesmo cargo em GHEs diferentes.
+2. **ASO bloqueia a conclusão da admissão: sim.** Bloqueio duro, com exceção só para ADMIN com
+   motivo registrado (NR-07).
+3. **Aprovação da requisição de vaga:** o dono aprova aumento de quadro e cargo novo; o
+   diretor da área aprova substituição dentro da faixa. Configurável no motor de fluxos.
+4. **Diaristas e prestadores entram no ciclo, com fluxo simplificado:** admissão sem
+   experiência nem CTPS, checklist próprio, desligamento sem rescisão e entrevista opcional.
+6. **Rescisão: fora do ERP por enquanto.** Nem cálculo, nem valor, nem título no CP. O ERP
+   controla só o **prazo legal** (data de pagamento informada pelo RH) e o checklist. O item 7
+   abaixo fica para quando isso entrar.
+
+**Ainda abertos** (decidir antes da fase em que aparecem):
+
 5. **Retenção de currículos (LGPD).** Proposta: 12 meses após o último contato, com aviso de
    expiração e exclusão automática do arquivo (o cadastro mínimo fica anonimizado).
-6. **Cálculo da rescisão.** Fica com o contador ou a Senior. O ERP registra o valor informado,
-   o prazo e o título. **Não calcula verbas.**
-7. **Pagamento da rescisão.** Pelo CP normal (financeiro) ou pela seção de pagamentos do RH,
+7. **Pagamento da rescisão** (quando a decisão 6 mudar). Pelo CP normal (financeiro) ou pela seção de pagamentos do RH,
    como a folha, para manter o razão por colaborador? Recomendo o fluxo do RH, por coerência
    com a folha.
 8. **Quem vê a entrevista de desligamento?** Recomendo RH e diretoria no detalhe; o gestor vê
