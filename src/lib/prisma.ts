@@ -72,7 +72,7 @@ const MODELOS_ESCOPADOS = new Set<string>([
   "Documento", "EmpresaDrive",
   // SST — docs/sst-prd.md (SstColaboradorFuncao/SstFuncaoEpi/SstFuncaoExame/SstAsoExame escopam via pai)
   "SstFuncao", "SstMedico", "SstInstrutor", "SstExame", "SstEpi", "SstEpiEntrega", "SstEpiFicha", "SstExameTipo", "SstAso", "SstObrigacao",
-  "SstTreinamentoTipo", "SstTreinamento", "SstMaquina",
+  "SstTreinamentoTipo", "SstTreinamento", "SstMaquina", "SstDdsTema", "SstDds",
   "SstIncidente", "SstInspecao", "SstCipaMandato", "SstHorasMes", "SstConformidadeSnapshot",
   // Agendamento de exames (SstClinicaPreco/SstAgendamentoExame escopam via pai)
   "SstClinica", "SstAgendamentoLote", "SstAgendamento",

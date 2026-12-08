@@ -82,6 +82,7 @@ import {
   LineChart,
   Inbox,
   Send,
+  MessageSquareText,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -430,6 +431,7 @@ export const mainModules: Module[] = [
           { href: "/sst/agendamentos", label: "Agendamento de exames", icon: CalendarCheck },
           { href: "/sst/obrigacoes", label: "Obrigações (PGR, PCMSO…)", icon: FileCheck2 },
           { href: "/sst/treinamentos", label: "Treinamentos", icon: GraduationCap },
+          { href: "/sst/dds", label: "DDS (Diálogo Diário)", icon: MessageSquareText },
           { href: "/sst/maquinas", label: "Máquinas (NR-12)", icon: Cog },
           { href: "/sst/incidentes", label: "Incidentes e CAT", icon: Siren },
           { href: "/sst/inspecoes", label: "Inspeções", icon: ClipboardCheck },

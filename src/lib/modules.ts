@@ -246,6 +246,7 @@ export const MODULOS: ModuloDef[] = [
       { key: "agendamentos",   label: "Agendamento de exames",    acoes: ["ver", "inserir", "editar"] },
       { key: "obrigacoes",     label: "Obrigações documentais",   acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "treinamentos",   label: "Treinamentos",             acoes: ["ver", "inserir", "editar", "excluir"] },
+      { key: "dds",            label: "DDS (Diálogo Diário)",     acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "maquinas",       label: "Máquinas (NR-12)",         acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "incidentes",     label: "Incidentes e CAT",         acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "inspecoes",      label: "Inspeções",                acoes: ["ver", "inserir", "editar", "excluir"] },

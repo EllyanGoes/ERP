@@ -394,6 +394,7 @@ model Colaborador {
   sstExames                  SstExame[]
   eventos                    ColaboradorEvento[]
   sstTreinamentos            SstTreinamentoParticipante[]
+  sstDds                     SstDdsParticipante[]
   sstIncidentes              SstIncidente[]
   sstCipa                    SstCipaMembro[]
   documentos                 Documento[]
@@ -1832,6 +1833,8 @@ model Empresa {
   sstEpiFichas                  SstEpiFicha[]
   sstTreinamentoTipos           SstTreinamentoTipo[]
   sstTreinamentos               SstTreinamento[]
+  sstDdsTemas                   SstDdsTema[]
+  sstDds                        SstDds[]
   sstIncidentes                 SstIncidente[]
   sstInspecoes                  SstInspecao[]
   sstCipaMandatos               SstCipaMandato[]
@@ -5843,6 +5846,7 @@ model SstInstrutor {
   updatedAt     DateTime         @updatedAt
   empresa       Empresa          @relation(fields: [empresaId], references: [id])
   turmas        SstTreinamento[]
+  dds           SstDds[]
 
   @@index([empresaId, nome])
 }
@@ -5886,6 +5890,75 @@ model SstTreinamentoParticipante {
 
   @@id([treinamentoId, colaboradorId])
   @@index([colaboradorId, validade])
+}
+
+// DDS — Diálogo Diário de Segurança: conversa curta antes do turno sobre um
+// tema. Comprovação = lista de presença assinada + registro fotográfico (GED).
+model SstDdsTema {
+  id        String   @id @default(cuid())
+  empresaId String
+  titulo    String
+  // Roteiro/pontos a abordar (sai na lista de presença quando o DDS não tem conteúdo próprio).
+  conteudo  String?
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  empresa   Empresa  @relation(fields: [empresaId], references: [id])
+  dds       SstDds[]
+
+  @@unique([empresaId, titulo])
+}
+
+model SstDds {
+  id                       String               @id @default(cuid())
+  empresaId                String
+  numero                   String
+  data                     DateTime
+  horaInicio               String?
+  duracaoMin               Int?
+  temaId                   String?
+  // Retrato do tema na data (o cadastro pode ser renomeado).
+  tema                     String
+  conteudo                 String?
+  instrutorId              String?
+  ministrante              String?
+  local                    String?
+  listaPresencaDocumentoId String?
+  observacoes              String?
+  criadoPor                String?
+  atualizadoPor            String?
+  createdAt                DateTime             @default(now())
+  updatedAt                DateTime             @updatedAt
+  empresa                  Empresa              @relation(fields: [empresaId], references: [id])
+  temaCadastro             SstDdsTema?          @relation(fields: [temaId], references: [id], onDelete: SetNull)
+  instrutor                SstInstrutor?        @relation(fields: [instrutorId], references: [id], onDelete: SetNull)
+  participantes            SstDdsParticipante[]
+  fotos                    SstDdsFoto[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, data])
+}
+
+model SstDdsParticipante {
+  ddsId         String
+  colaboradorId String
+  dds           SstDds      @relation(fields: [ddsId], references: [id], onDelete: Cascade)
+  colaborador   Colaborador @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+
+  @@id([ddsId, colaboradorId])
+  @@index([colaboradorId])
+}
+
+// Registro fotográfico: cada foto é um Documento do GED (pasta sst-dds-fotos).
+model SstDdsFoto {
+  id          String   @id @default(cuid())
+  ddsId       String
+  documentoId String
+  legenda     String?
+  createdAt   DateTime @default(now())
+  dds         SstDds   @relation(fields: [ddsId], references: [id], onDelete: Cascade)
+
+  @@index([ddsId])
 }
 
 // Inventário SST da máquina (NR-12). codApl = ativo no Engeman (cadastro-mestre).
@@ -6206,43 +6279,43 @@ enum TipoEventoContrato {
 }
 
 model Contrato {
-  id                   String                  @id @default(cuid())
-  empresaId            String
-  numero               String
-  titulo               String
-  tipo                 TipoContrato
-  lado                 LadoContrato            @default(DESPESA)
-  fornecedorId         String?
-  clienteId            String?
-  responsavelId        String
-  centroCustoId        String?
-  naturezaFinanceiraId String?
-  objeto               String?
-  status               StatusContrato          @default(MINUTA)
-  inicio               DateTime
-  fim                  DateTime?
-  renovacao            TipoRenovacao           @default(NENHUMA)
-  renovacaoMeses       Int?
-  avisoPrevioDias      Int?
-  modalidade           ModalidadeValorContrato @default(FIXO_MENSAL)
-  valor                Decimal?                @db.Decimal(15, 2)
-  valorTotalEstimado   Decimal?                @db.Decimal(15, 2)
-  periodicidade        PeriodicidadeContrato?
-  diaVencimento        Int?
-  primeiroVencimento   DateTime?
-  reajusteTipo         TipoReajuste            @default(NENHUM)
-  reajusteIndice       IndiceReajuste?
-  reajustePercentual   Decimal?                @db.Decimal(7, 4)
-  reajusteMesBase      Int?
-  reajusteProximo      DateTime?
-  multaRescisoria      String?
-  garantia             String?
-  documentoId          String?
-  assinadoEm           DateTime?
-  observacoes          String?
-  tags                 String[]                @default([])
-  encerradoEm          DateTime?
-  motivoEncerramento   String?
+  id                    String                  @id @default(cuid())
+  empresaId             String
+  numero                String
+  titulo                String
+  tipo                  TipoContrato
+  lado                  LadoContrato            @default(DESPESA)
+  fornecedorId          String?
+  clienteId             String?
+  responsavelId         String
+  centroCustoId         String?
+  naturezaFinanceiraId  String?
+  objeto                String?
+  status                StatusContrato          @default(MINUTA)
+  inicio                DateTime
+  fim                   DateTime?
+  renovacao             TipoRenovacao           @default(NENHUMA)
+  renovacaoMeses        Int?
+  avisoPrevioDias       Int?
+  modalidade            ModalidadeValorContrato @default(FIXO_MENSAL)
+  valor                 Decimal?                @db.Decimal(15, 2)
+  valorTotalEstimado    Decimal?                @db.Decimal(15, 2)
+  periodicidade         PeriodicidadeContrato?
+  diaVencimento         Int?
+  primeiroVencimento    DateTime?
+  reajusteTipo          TipoReajuste            @default(NENHUM)
+  reajusteIndice        IndiceReajuste?
+  reajustePercentual    Decimal?                @db.Decimal(7, 4)
+  reajusteMesBase       Int?
+  reajusteProximo       DateTime?
+  multaRescisoria       String?
+  garantia              String?
+  documentoId           String?
+  assinadoEm            DateTime?
+  observacoes           String?
+  tags                  String[]                @default([])
+  encerradoEm           DateTime?
+  motivoEncerramento    String?
   // ── Assinatura (cobrança recorrente pela Asaas) ────────────────────────────
   // Só contrato com cobrancaAutomatica entra na rotina diária. Dia de emissão:
   // a cobrança/NFS-e nasce nesse dia (do mês do vencimento, ou do anterior se
@@ -6254,21 +6327,21 @@ model Contrato {
   cobrancaDescricaoNfse String? // modelo da descrição do serviço na nota
   cobrancaEmitirNfse    Boolean                 @default(true)
   cobrancaServicoNfse   String? // chave do serviço da NFS-e na config da Asaas (vazio = padrão)
-  criadoPor            String?
-  atualizadoPor        String?
-  createdAt            DateTime                @default(now())
-  updatedAt            DateTime                @updatedAt
-  empresa              Empresa                 @relation(fields: [empresaId], references: [id])
-  fornecedor           Fornecedor?             @relation(fields: [fornecedorId], references: [id])
-  cliente              Cliente?                @relation(fields: [clienteId], references: [id])
-  responsavel          Usuario                 @relation("ContratoResponsavel", fields: [responsavelId], references: [id])
-  centroCusto          CentroCusto?            @relation(fields: [centroCustoId], references: [id])
-  naturezaFinanceira   NaturezaFinanceira?     @relation(fields: [naturezaFinanceiraId], references: [id])
-  aditivos             ContratoAditivo[]
-  eventos              ContratoEvento[]
-  documentos           Documento[]
-  mapaAreas            MapaArea[]
-  contasReceber        ContaReceber[]
+  criadoPor             String?
+  atualizadoPor         String?
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  empresa               Empresa                 @relation(fields: [empresaId], references: [id])
+  fornecedor            Fornecedor?             @relation(fields: [fornecedorId], references: [id])
+  cliente               Cliente?                @relation(fields: [clienteId], references: [id])
+  responsavel           Usuario                 @relation("ContratoResponsavel", fields: [responsavelId], references: [id])
+  centroCusto           CentroCusto?            @relation(fields: [centroCustoId], references: [id])
+  naturezaFinanceira    NaturezaFinanceira?     @relation(fields: [naturezaFinanceiraId], references: [id])
+  aditivos              ContratoAditivo[]
+  eventos               ContratoEvento[]
+  documentos            Documento[]
+  mapaAreas             MapaArea[]
+  contasReceber         ContaReceber[]
 
   @@unique([empresaId, numero])
   @@index([empresaId, status, fim])
@@ -7289,8 +7362,8 @@ model CaixaEmail {
   id          String   @id @default(cuid())
   nome        String
   email       String   @unique
-  usuario     String   // login IMAP/SMTP (normalmente o próprio e-mail)
-  senha       String?  // cifrada; null = ainda não informada
+  usuario     String // login IMAP/SMTP (normalmente o próprio e-mail)
+  senha       String? // cifrada; null = ainda não informada
   imapHost    String
   imapPorta   Int      @default(993)
   smtpHost    String
