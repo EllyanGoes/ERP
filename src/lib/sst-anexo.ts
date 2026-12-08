@@ -22,6 +22,7 @@ export type AnexoSstErro = { erro: string; status: number };
 export const CATEGORIAS_RH: Record<string, { nome: string; slug: string; confidencial?: boolean }> = {
   "admissao":     { nome: "Admissão", slug: "rh-admissao", confidencial: true },
   "desligamento": { nome: "Desligamento", slug: "rh-desligamento", confidencial: true },
+  "curriculo":    { nome: "Currículos", slug: "rh-curriculos", confidencial: true },
   "outro":        { nome: "Outros", slug: "rh-outros" },
 };
 
@@ -39,14 +40,15 @@ export async function criarAnexoSst(opts: {
 }
 
 /** Anexo do RH (admissão/desligamento) na pasta RH do GED. */
-export async function criarAnexoRh(opts: { file: File; tipo: string; titulo: string; empresaId?: string | null; usuarioNome: string; colaboradorId?: string | null }) {
+// publico: chamada sem sessão (página /vagas) — grava direto na empresa informada.
+export async function criarAnexoRh(opts: { file: File; tipo: string; titulo: string; empresaId?: string | null; usuarioNome: string; colaboradorId?: string | null; publico?: boolean }) {
   const def = CATEGORIAS_RH[opts.tipo] ?? CATEGORIAS_RH.outro;
   return criarAnexoGed({ ...opts, categoria: def, pai: { slug: "rh", nome: "RH" }, tags: ["rh", opts.tipo], confidencial: !!def.confidencial });
 }
 
 async function criarAnexoGed(opts: {
   file: File; titulo: string; empresaId?: string | null; usuarioNome: string; colaboradorId?: string | null; validade?: Date | null;
-  confidencial: boolean; categoria: { nome: string; slug: string }; pai: { slug: string; nome: string }; tags: string[];
+  confidencial: boolean; categoria: { nome: string; slug: string }; pai: { slug: string; nome: string }; tags: string[]; publico?: boolean;
 }): Promise<{ documentoId: string } | AnexoSstErro> {
   const { file } = opts;
   if (file.size > MAX_MB_ANEXO_SST * 1024 * 1024) return { erro: `Máx. ${MAX_MB_ANEXO_SST} MB.`, status: 400 };
@@ -54,7 +56,7 @@ async function criarAnexoGed(opts: {
     { nome: opts.categoria.nome, slug: opts.categoria.slug, exigeValidade: false, diasAlerta: 30, ordem: 90 },
     opts.pai,
   );
-  const documento = await prisma.documento.create({
+  const documento = await (opts.publico ? prismaSemEscopo : prisma).documento.create({
     data: {
       empresaId: opts.empresaId ?? EMPRESA_PADRAO_ID, categoriaId: categoria.id, titulo: opts.titulo, validade: opts.validade ?? null,
       confidencial: opts.confidencial, colaboradorId: opts.colaboradorId ?? null, tags: opts.tags,

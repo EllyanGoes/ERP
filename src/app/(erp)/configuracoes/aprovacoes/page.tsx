@@ -66,6 +66,7 @@ const PROCESSO_LABELS: Record<string, string> = {
   GERAL:               "Geral",
   EXCLUSAO_COLABORADOR: "Exclusão de colaborador",
   DESLIGAMENTO: "Desligamento de colaborador",
+  REQUISICAO_VAGA: "Requisição de vaga (RH)",
 };
 
 type EtapaRow = {
@@ -403,6 +404,7 @@ export default function AprovacoesPage() {
                   <option value="GERAL">Geral</option>
                   <option value="EXCLUSAO_COLABORADOR">Exclusão de colaborador</option>
                   <option value="DESLIGAMENTO">Desligamento de colaborador</option>
+                  <option value="REQUISICAO_VAGA">Requisição de vaga (RH)</option>
                 </select>
               </div>
 

@@ -18,15 +18,17 @@ export default function AprovacoesButton() {
 
   const carregar = useCallback(async () => {
     try {
-      const [res, exc, des] = await Promise.all([
+      const [res, exc, des, req] = await Promise.all([
         fetch("/api/aprovacoes?status=PENDENTE&limit=1"),
         fetch("/api/aprovacoes/exclusoes?status=PENDENTE"),
         fetch("/api/rh/desligamentos?aguardandoMinha=1"),
+        fetch("/api/rh/requisicoes?aguardandoMinha=1"),
       ]);
       const n1 = res.ok ? ((await res.json()).pendingCount ?? 0) : 0;
       const n2 = exc.ok ? ((await exc.json()).pendingCount ?? 0) : 0;
       const n3 = des.ok ? ((await des.json()).pendingCount ?? 0) : 0;
-      setPendentes(n1 + n2 + n3);
+      const n4 = req.ok ? ((await req.json()).pendingCount ?? 0) : 0;
+      setPendentes(n1 + n2 + n3 + n4);
     } catch { /* ignore */ }
   }, []);
 

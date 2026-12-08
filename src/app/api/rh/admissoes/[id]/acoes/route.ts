@@ -45,6 +45,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       prismaSemEscopo.rhTarefa.deleteMany({ where: { processoTipo: PROCESSO_ADMISSAO, processoId: a.id } }),
       prismaSemEscopo.rhAdmissao.update({ where: { id: a.id }, data: { status: "CANCELADA", canceladaMotivo: motivo, atualizadoPor: auth.session.nome } }),
     ]);
+    // Veio do recrutamento: a candidatura deixa de ser "contratado" (sai do funil como desistência).
+    const cands = await prismaSemEscopo.rhCandidatura.findMany({ where: { admissaoId: a.id }, select: { id: true } });
+    for (const c of cands) {
+      await prismaSemEscopo.rhCandidatura.update({
+        where: { id: c.id },
+        data: { situacao: "DESISTIU", admissaoId: null, eventos: { create: { tipo: "DESISTIU", texto: `Admissão ${a.numero} cancelada: ${motivo}`, autor: auth.session.nome } } },
+      });
+    }
     return NextResponse.json({ ok: true });
   }
 

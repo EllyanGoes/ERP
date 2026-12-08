@@ -34,8 +34,10 @@ const COOKIE_NAME = "erp_session";
 //                     aberta eles apontam horas/checklist e encerram por ela
 //                     (POST /api/publico/os/<token>); o token aleatório da URL
 //                     (ManutOrdem.linkToken) é a chave
+//   /vagas/*        → página PÚBLICA de vagas (RH): só vagas publicadas; a candidatura
+//                     grava por POST /api/publico/vagas/<slug> (honeypot + limite por IP)
 // Qualquer OUTRA rota /api/* agora exige um JWT de sessão válido.
-const PUBLIC_PREFIXES = ["/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/api/publico"];
+const PUBLIC_PREFIXES = ["/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/api/publico"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"));

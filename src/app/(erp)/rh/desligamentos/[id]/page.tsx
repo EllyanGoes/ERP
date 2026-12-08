@@ -18,7 +18,7 @@ import {
   AVISO_PREVIO, DIMENSOES_ENTREVISTA, MOTIVOS_SAIDA, TIPOS_DESLIGAMENTO,
 } from "@/lib/rh-desligamento-const";
 import { StatusDesligamento, PrazoRescisao, ChecklistTarefas, type Tarefa } from "@/components/rh/desligamento-ui";
-import { Check, CheckCircle2, Loader2, UserX, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Loader2, UserPlus, UserX, XCircle } from "lucide-react";
 
 type Entrevista = { id: string; realizadaEm?: string; conduzidaPor?: string | null; formato?: string; recusou?: boolean; motivoPrincipal?: string | null; motivosSecundarios?: string[]; notas?: Record<string, number> | null; voltaria?: string | null; recomendaria?: string | null; oQueManter?: string | null; oQueMudar?: string | null; comentarios?: string | null };
 type Detalhe = {
@@ -100,6 +100,7 @@ export default function DesligamentoDetalhePage() {
           </>}
           {d.temModuloRh && andamento && !d.efetivadoEm && <Button variant="outline" onClick={() => acao("efetivar")} disabled={ocupado} className="gap-1.5" title="Lança a demissão no histórico agora (ex.: aviso indenizado)"><UserX className="w-4 h-4" /> Efetivar agora</Button>}
           {d.temModuloRh && andamento && <Button onClick={() => acao("concluir")} disabled={ocupado || !d.efetivadoEm || faltamObrig > 0} title={!d.efetivadoEm ? "Aguarda a efetivação" : faltamObrig ? `Faltam ${faltamObrig} tarefa(s) obrigatória(s)` : ""} className="gap-1.5"><CheckCircle2 className="w-4 h-4" /> Concluir</Button>}
+          {d.temModuloRh && (andamento || d.status === "CONCLUIDO") && d.colaborador.tipoColaborador === "FUNCIONARIO" && <Link href={`/rh/requisicoes?substituir=${d.colaborador.id}&desligamento=${d.id}`} data-sem-popup><Button variant="outline" className="gap-1.5"><UserPlus className="w-4 h-4" /> Requisitar substituto</Button></Link>}
           {d.temModuloRh && aberto && <Button variant="ghost" onClick={() => { setTexto(""); setDlg({ tipo: "cancelar" }); }} disabled={ocupado} className="text-muted-foreground">Cancelar</Button>}
         </div>} />
 

@@ -28,21 +28,27 @@ type Existente = {
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : "—");
 const brl = (v: string | null) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 
-export default function NovaAdmissao({ colaboradorInicial }: { colaboradorInicial?: string | null }) {
+/** Prefill vindo do recrutamento (proposta aceita): a candidatura é ligada à admissão ao salvar. */
+export type AdmissaoInicial = {
+  candidaturaId: string; cpf?: string | null; nome?: string; telefone?: string | null; email?: string | null;
+  cargoId?: string | null; setorId?: string | null; salario?: string | null; inicio?: string | null; tipoContrato?: string | null;
+};
+
+export default function NovaAdmissao({ colaboradorInicial, inicial }: { colaboradorInicial?: string | null; inicial?: AdmissaoInicial | null }) {
   const router = useRouter();
   const drawer = useCreateDrawer();
   const [lk, setLk] = useState<{ cargos: Cargo[]; setores: Opt[]; horarios: Opt[]; usuarios: Opt[] }>({ cargos: [], setores: [], horarios: [], usuarios: [] });
-  const [cpf, setCpf] = useState("");
+  const [cpf, setCpf] = useState(inicial?.cpf ?? "");
   const [existente, setExistente] = useState<Existente | null>(null);
   const [buscandoCpf, setBuscandoCpf] = useState(false);
-  const [nome, setNome] = useState("");
-  const [telefone, setTelefone] = useState("");
-  const [email, setEmail] = useState("");
-  const [tipoContrato, setTipoContrato] = useState("EXPERIENCIA");
-  const [cargoId, setCargoId] = useState("");
-  const [setorId, setSetorId] = useState("");
-  const [salario, setSalario] = useState("");
-  const [inicio, setInicio] = useState("");
+  const [nome, setNome] = useState(inicial?.nome ?? "");
+  const [telefone, setTelefone] = useState(inicial?.telefone ?? "");
+  const [email, setEmail] = useState(inicial?.email ?? "");
+  const [tipoContrato, setTipoContrato] = useState(inicial?.tipoContrato ?? "EXPERIENCIA");
+  const [cargoId, setCargoId] = useState(inicial?.cargoId ?? "");
+  const [setorId, setSetorId] = useState(inicial?.setorId ?? "");
+  const [salario, setSalario] = useState(inicial?.salario ?? "");
+  const [inicio, setInicio] = useState(inicial?.inicio ?? "");
   const [horarioId, setHorarioId] = useState("");
   const [d1, setD1] = useState("45");
   const [d2, setD2] = useState("45");
@@ -97,7 +103,7 @@ export default function NovaAdmissao({ colaboradorInicial }: { colaboradorInicia
     setSalvando(true);
     const res = await fetch("/api/rh/admissoes", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cpf, nome, telefone, email, tipoContrato, cargoId: cargoId || null, setorId: setorId || null, salario: salario || null, dataPrevistaInicio: inicio, horarioId: horarioId || null, experienciaDias1: d1, experienciaDias2: d2, gestorId: gestorId || null, observacoes: obs, confirmarNaoElegivel }),
+      body: JSON.stringify({ cpf, nome, telefone, email, tipoContrato, cargoId: cargoId || null, setorId: setorId || null, salario: salario || null, dataPrevistaInicio: inicio, horarioId: horarioId || null, experienciaDias1: d1, experienciaDias2: d2, gestorId: gestorId || null, observacoes: obs, confirmarNaoElegivel, candidaturaId: inicial?.candidaturaId ?? null }),
     });
     const j = await res.json().catch(() => ({}));
     setSalvando(false);

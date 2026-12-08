@@ -5,6 +5,7 @@ import { prisma, prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { generateSimpleDocNumber } from "@/lib/utils";
 import { proximaSequenciaDaEmpresa } from "@/lib/empresa";
 import { DOCUMENTOS_FUNCIONARIO, DOCUMENTOS_PRESTADOR, TIPOS_CONTRATO, cpfValido, formatarCpf } from "@/lib/rh-admissao-const";
+import { vincularCandidaturaAdmissao } from "@/lib/rh-recrutamento";
 import { PROCESSO_ADMISSAO, colaboradorPorCpf, gerarTarefasAdmissao, sincronizarTarefasAdmissao } from "@/lib/rh-admissao";
 
 // GET /api/rh/admissoes — lista c/ progresso dos documentos e do checklist.
@@ -98,5 +99,7 @@ export async function POST(req: NextRequest) {
     return a;
   });
   await sincronizarTarefasAdmissao(adm.id);
+  // Veio do recrutamento (proposta aceita): candidatura → CONTRATADO e fecha a vaga se completou.
+  if (b.candidaturaId) await vincularCandidaturaAdmissao(String(b.candidaturaId), adm.id, adm.colaboradorId, auth.session.nome).catch((e) => console.error("[admissao] candidatura:", e));
   return NextResponse.json({ data: { id: adm.id, numero: adm.numero } }, { status: 201 });
 }

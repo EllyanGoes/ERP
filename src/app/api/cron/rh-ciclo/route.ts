@@ -5,6 +5,7 @@ import { notificarUsuario, marcarNotificacoesLidasPorLink } from "@/lib/notifica
 import { sendTelegramDM, escMD } from "@/lib/telegram";
 import { efetivarDesligamentosVencidos } from "@/lib/rh-desligamento";
 import { situacaoAdmissao } from "@/lib/rh-admissao";
+import { anonimizarCandidatosVencidos } from "@/lib/rh-recrutamento";
 
 /**
  * Cron diário do ciclo de vida (RH):
@@ -22,6 +23,8 @@ export async function GET(req: NextRequest) {
   if (!cronSecret || req.headers.get("authorization") !== `Bearer ${cronSecret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const efetivados = await efetivarDesligamentosVencidos(null);
+  // LGPD: candidatos com retenção vencida (12 meses do último contato) e sem processo aberto.
+  const anonimizados = await anonimizarCandidatosVencidos().catch((e) => { console.error("[cron rh-ciclo] anonimizar", e); return 0; });
   const hoje = new Date();
   const empresas = await prismaSemEscopo.empresa.findMany({ select: { id: true, nomeFantasia: true, razaoSocial: true } });
   const rhUsuarios = await prismaSemEscopo.usuario.findMany({
@@ -92,5 +95,5 @@ export async function GET(req: NextRequest) {
     const titulo = `RH ${emp.nomeFantasia || emp.razaoSocial}: ${linhas.length} pendência(s) do ciclo`;
     for (const u of rhDaEmpresa) await enviar(u.id, u.colaborador?.telegramChatId, "RH_PENDENCIAS", titulo, linhas, "/rh/desligamentos");
   }
-  return NextResponse.json({ ok: true, efetivados, resumo });
+  return NextResponse.json({ ok: true, efetivados, anonimizados, resumo });
 }

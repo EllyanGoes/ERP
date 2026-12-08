@@ -202,10 +202,11 @@ export async function desativarUsuarioDoColaborador(colaboradorId: string): Prom
 
 // ── Aprovação ────────────────────────────────────────────────────────────────
 
-/** Aprovador do desligamento: 1ª etapa do fluxo DESLIGAMENTO ativo; sem fluxo, o ADMIN mais antigo. */
-export async function aprovadorDesligamento(): Promise<string | null> {
+/** Aprovador do processo de RH: 1ª etapa do fluxo ativo; sem fluxo, o ADMIN mais antigo. */
+export const aprovadorDesligamento = () => aprovadorDoProcessoRh("DESLIGAMENTO");
+export async function aprovadorDoProcessoRh(processo: "DESLIGAMENTO" | "REQUISICAO_VAGA"): Promise<string | null> {
   const fluxo = await prismaSemEscopo.aprovacaoFluxo.findFirst({
-    where: { processo: "DESLIGAMENTO", ativo: true },
+    where: { processo, ativo: true },
     orderBy: { createdAt: "asc" },
     select: { etapas: { orderBy: { ordem: "asc" }, take: 1, select: { aprovadorId: true } } },
   });

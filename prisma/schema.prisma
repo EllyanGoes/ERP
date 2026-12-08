@@ -400,6 +400,7 @@ model Colaborador {
   cargoCadastro              RhCargo?                     @relation(fields: [cargoId], references: [id], onDelete: SetNull)
   rhDesligamentos            RhDesligamento[]
   rhAdmissoes                RhAdmissao[]
+  rhCandidatos               RhCandidato[]
   rhExperiencias             RhExperienciaDecisao[]
   sstIncidentes              SstIncidente[]
   sstCipa                    SstCipaMembro[]
@@ -1845,6 +1846,8 @@ model Empresa {
   rhDesligamentos               RhDesligamento[]
   rhChecklistModelos            RhChecklistModelo[]
   rhAdmissoes                   RhAdmissao[]
+  rhRequisicoesVaga             RhRequisicaoVaga[]
+  rhVagas                       RhVaga[]
   rhExperiencias                RhExperienciaDecisao[]
   sstDds                        SstDds[]
   sstIncidentes                 SstIncidente[]
@@ -3693,6 +3696,7 @@ enum ProcessoAprovacao {
   GERAL
   EXCLUSAO_COLABORADOR
   DESLIGAMENTO
+  REQUISICAO_VAGA
 }
 
 enum StatusAprovacao {
@@ -7418,6 +7422,8 @@ model RhCargo {
   sstFuncao          SstFuncao?          @relation(fields: [sstFuncaoId], references: [id], onDelete: SetNull)
   colaboradores      Colaborador[]
   admissoes          RhAdmissao[]
+  requisicoesVaga    RhRequisicaoVaga[]
+  vagas              RhVaga[]
 
   @@unique([empresaId, nome])
 }
@@ -7596,6 +7602,7 @@ model RhAdmissao {
   cargo              RhCargo?               @relation(fields: [cargoId], references: [id], onDelete: SetNull)
   documentos         RhAdmissaoDocumento[]
   experiencias       RhExperienciaDecisao[]
+  candidaturas       RhCandidatura[]
 
   @@unique([empresaId, numero])
   @@index([colaboradorId])
@@ -7645,4 +7652,149 @@ model RhExperienciaDecisao {
 
   @@index([empresaId, decisao, venceEm])
   @@index([colaboradorId])
+}
+
+// ── RH fase 3 — recrutamento e seleção (docs/rh-ciclo-vida-prd.md 4.2) ──────
+model RhRequisicaoVaga {
+  id                     String    @id @default(cuid())
+  empresaId              String
+  numero                 String // REQ-0001
+  cargoId                String
+  setorId                String?
+  quantidade             Int       @default(1)
+  // AUMENTO_QUADRO | SUBSTITUICAO | TEMPORARIO | NOVO_CARGO
+  motivo                 String
+  substituiColaboradorId String?
+  desligamentoId         String?
+  salarioProposto        Decimal?  @db.Decimal(15, 2)
+  tipoContrato           String    @default("EXPERIENCIA")
+  justificativa          String?
+  dataDesejada           DateTime?
+  solicitanteId          String
+  // EM_APROVACAO | APROVADA | REPROVADA | CANCELADA
+  status                 String    @default("EM_APROVACAO")
+  aprovadorId            String?
+  aprovadoEm             DateTime?
+  aprovacaoObservacao    String?
+  criadoPor              String?
+  atualizadoPor          String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  empresa                Empresa   @relation(fields: [empresaId], references: [id])
+  cargo                  RhCargo   @relation(fields: [cargoId], references: [id])
+  vagas                  RhVaga[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, status])
+}
+
+model RhVaga {
+  id               String            @id @default(cuid())
+  empresaId        String
+  numero           String // VAG-0001
+  requisicaoId     String?
+  cargoId          String?
+  setorId          String?
+  quantidade       Int               @default(1)
+  titulo           String
+  descricaoPublica String?
+  cidade           String?
+  tipoContrato     String            @default("EXPERIENCIA")
+  salarioProposto  Decimal?          @db.Decimal(15, 2)
+  mostrarSalario   Boolean           @default(false)
+  publicada        Boolean           @default(false)
+  slug             String            @unique
+  responsavelId    String?
+  etapas           String[]
+  // ABERTA | PAUSADA | PREENCHIDA | CANCELADA
+  status           String            @default("ABERTA")
+  abertaEm         DateTime          @default(now())
+  fechadaEm        DateTime?
+  criadoPor        String?
+  atualizadoPor    String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  empresa          Empresa           @relation(fields: [empresaId], references: [id])
+  requisicao       RhRequisicaoVaga? @relation(fields: [requisicaoId], references: [id], onDelete: SetNull)
+  cargo            RhCargo?          @relation(fields: [cargoId], references: [id], onDelete: SetNull)
+  candidaturas     RhCandidatura[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, status])
+}
+
+// Banco de talentos do GRUPO (não escopado). LGPD: consentimento + retenção
+// (12 meses do último contato); vencido, o cron anonimiza e apaga o currículo.
+model RhCandidato {
+  id                   String          @id @default(cuid())
+  nome                 String
+  cpf                  String?         @unique // só dígitos
+  email                String?
+  telefone             String?
+  cidade               String?
+  bairro               String?
+  dataNascimento       DateTime?
+  // SITE_VAGAS | INDICACAO | WHATSAPP | SINE | PLACA | REDE_SOCIAL | AGENCIA | ESPONTANEO | OUTRO
+  origem               String          @default("OUTRO")
+  indicadoPorId        String? // Colaborador que indicou
+  cargoInteresse       String?
+  curriculoDocumentoId String?
+  pretensaoSalarial    Decimal?        @db.Decimal(15, 2)
+  observacoes          String?
+  consentimentoEm      DateTime?
+  retencaoAte          DateTime?
+  anonimizadoEm        DateTime?
+  colaboradorId        String?
+  criadoPor            String?
+  atualizadoPor        String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  colaborador          Colaborador?    @relation(fields: [colaboradorId], references: [id], onDelete: SetNull)
+  candidaturas         RhCandidatura[]
+
+  @@index([email])
+  @@index([telefone])
+  @@index([retencaoAte])
+}
+
+model RhCandidatura {
+  id               String                @id @default(cuid())
+  vagaId           String
+  candidatoId      String
+  etapa            String
+  // EM_ANDAMENTO | CONTRATADO | REPROVADO | DESISTIU
+  situacao         String                @default("EM_ANDAMENTO")
+  motivoReprovacao String?
+  ordem            Int                   @default(0)
+  admissaoId       String?
+  origem           String? // como chegou NESTA vaga
+  ipHash           String? // anti-spam da página pública
+  criadoPor        String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  vaga             RhVaga                @relation(fields: [vagaId], references: [id], onDelete: Cascade)
+  candidato        RhCandidato           @relation(fields: [candidatoId], references: [id], onDelete: Cascade)
+  admissao         RhAdmissao?           @relation(fields: [admissaoId], references: [id], onDelete: SetNull)
+  eventos          RhCandidaturaEvento[]
+
+  @@unique([vagaId, candidatoId])
+  @@index([ipHash, createdAt])
+}
+
+model RhCandidaturaEvento {
+  id              String        @id @default(cuid())
+  candidaturaId   String
+  // CRIADA | MUDOU_ETAPA | ENTREVISTA | PARECER | CONTATO | PROPOSTA | NOTA | REPROVADO | DESISTIU | CONTRATADO
+  tipo            String
+  data            DateTime      @default(now())
+  agendadoPara    DateTime?
+  entrevistadorId String?
+  // RECOMENDA | COM_RESSALVAS | NAO_RECOMENDA
+  recomendacao    String?
+  texto           String?
+  proposta        Json?
+  autor           String?
+  candidatura     RhCandidatura @relation(fields: [candidaturaId], references: [id], onDelete: Cascade)
+
+  @@index([candidaturaId, data])
 }
