@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CheckCircle2, Clock, FileText, Loader2, ShieldCheck, XCircle } from "lucide-react";
-import { PadAssinatura, Selfie, evidenciasDoAparelho, mascaraCpf, useLocalizacao, type PadHandle } from "@/components/assinatura/Captura";
+import { CheckCircle2, Clock, FileText, Loader2, PenLine, ShieldCheck, XCircle } from "lucide-react";
+import { AssinaturaDeitada, Selfie, evidenciasDoAparelho, mascaraCpf, pedirTelaDeitada, useLocalizacao, type Traco } from "@/components/assinatura/Captura";
 import { Aceite, TermoEpi } from "@/components/assinatura/TermoEpi";
 
 type Dados = {
@@ -24,7 +24,10 @@ export default function AssinarPeloLink({ token }: { token: string }) {
   const [selfie, setSelfie] = useState<Blob | null>(null);
   const [aceite, setAceite] = useState(false);
   const [codigo, setCodigo] = useState<string | null>(null);
-  const pad = useRef<PadHandle>(null);
+  const [traco, setTraco] = useState<Traco | null>(null);
+  const [previa, setPrevia] = useState<string | null>(null);
+  const [deitar, setDeitar] = useState(false);
+  useEffect(() => () => { if (previa) URL.revokeObjectURL(previa); }, [previa]);
   const { geo, negada } = useLocalizacao(etapa === "assinar");
   const api = `/api/publico/assinar/${encodeURIComponent(token)}`;
 
@@ -38,6 +41,7 @@ export default function AssinarPeloLink({ token }: { token: string }) {
   }, [api]);
   useEffect(() => { carregar(); }, [carregar]);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [etapa]);
+  function abrirQuadro() { setErro(""); pedirTelaDeitada(); setDeitar(true); }
 
   async function confirmarCpf() {
     setOcupado(true); setErro("");
@@ -49,10 +53,9 @@ export default function AssinarPeloLink({ token }: { token: string }) {
   }
   async function concluir() {
     if (!selfie) return;
-    if (!pad.current || pad.current.vazio()) { setErro("Assine no quadro."); return; }
+    const t = traco;
+    if (!t) { setErro("Faça a sua assinatura."); return; }
     if (!aceite) { setErro("Marque o aceite antes de assinar."); return; }
-    const t = await pad.current.exportar();
-    if (!t) { setErro("Assinatura muito curta: assine de novo."); return; }
     setEtapa("enviando"); setErro("");
     const fd = new FormData();
     fd.set("selfie", new File([selfie], "selfie.jpg", { type: "image/jpeg" }));
@@ -104,10 +107,23 @@ export default function AssinarPeloLink({ token }: { token: string }) {
 
         {d && !encerrado && (etapa === "assinar" || etapa === "enviando") && (
           <section className="space-y-3">
-            <p className="text-sm text-foreground">Assine com o dedo no quadro abaixo. <span className="text-muted-foreground">Dica: deite o celular para ter mais espaço.</span></p>
-            <PadAssinatura ref={pad} desabilitado={etapa === "enviando"} />
+            {!traco ? (
+              <>
+                <p className="text-sm text-foreground">Agora a sua assinatura. Ela é feita com o celular <b>deitado</b> (na horizontal).</p>
+                <Button className="w-full h-14 text-base gap-2" onClick={abrirQuadro}><PenLine className="w-5 h-5" /> Assinar com o celular deitado</Button>
+              </>
+            ) : (
+              <div className="space-y-1.5">
+                <p className="text-sm text-foreground">Sua assinatura:</p>
+                {previa && <div className="rounded-lg border border-border bg-white p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={previa} alt="Sua assinatura" className="mx-auto max-h-28 w-auto" /></div>}
+                <button type="button" disabled={etapa === "enviando"} onClick={abrirQuadro} className="text-sm text-info underline">Refazer a assinatura</button>
+              </div>
+            )}
+            <AssinaturaDeitada aberto={deitar} onFechar={() => setDeitar(false)} onPronto={(t) => { setTraco(t); setPrevia(URL.createObjectURL(t.png)); setDeitar(false); }} />
             <Aceite n={d.itens.length} marcado={aceite} onChange={setAceite} desabilitado={etapa === "enviando"} />
-            <Button className="w-full h-12 text-base gap-2" onClick={concluir} disabled={etapa === "enviando" || !aceite}>
+            <Button className="w-full h-12 text-base gap-2" onClick={concluir} disabled={etapa === "enviando" || !aceite || !traco}>
               {etapa === "enviando" ? <><Loader2 className="w-4 h-4 animate-spin" /> Assinando…</> : <><ShieldCheck className="w-5 h-5" /> Assinar</>}</Button>
           </section>
         )}

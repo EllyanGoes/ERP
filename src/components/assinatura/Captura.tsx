@@ -5,7 +5,7 @@
 // (AssinaturaEpiDialog) e na página do link no celular do colaborador.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Camera, Eraser, RotateCcw } from "lucide-react";
+import { Camera, Eraser, RotateCcw, Smartphone } from "lucide-react";
 
 // ── Selfie (câmera frontal; sem câmera: arquivo com capture) ───────────────
 export function Selfie({ foto, onFoto }: { foto: Blob | null; onFoto: (b: Blob | null) => void }) {
@@ -68,10 +68,11 @@ export function Selfie({ foto, onFoto }: { foto: Blob | null; onFoto: (b: Blob |
 }
 
 // ── Quadro de assinatura (traço vetorial c/ tempo) ─────────────────────────
-type Ponto = { x: number; y: number; t: number };
-export type PadHandle = { vazio: () => boolean; exportar: () => Promise<{ png: Blob; pontos: Ponto[][] } | null> };
+export type Ponto = { x: number; y: number; t: number };
+export type Traco = { png: Blob; pontos: Ponto[][] };
+export type PadHandle = { vazio: () => boolean; limpar: () => void; exportar: () => Promise<Traco | null> };
 
-export const PadAssinatura = forwardRef<PadHandle, { desabilitado?: boolean }>(function PadAssinatura({ desabilitado }, ref) {
+export const PadAssinatura = forwardRef<PadHandle, { desabilitado?: boolean; cheia?: boolean }>(function PadAssinatura({ desabilitado, cheia }, ref) {
   const cv = useRef<HTMLCanvasElement>(null);
   const tracos = useRef<Ponto[][]>([]);
   const inicio = useRef<number>(0);
@@ -92,7 +93,13 @@ export const PadAssinatura = forwardRef<PadHandle, { desabilitado?: boolean }>(f
       g.stroke();
     }
   }, []);
-  useEffect(() => { redesenhar(); window.addEventListener("resize", redesenhar); return () => window.removeEventListener("resize", redesenhar); }, [redesenhar]);
+  // Redesenha quando o quadro muda de tamanho (inclusive ao girar o celular).
+  useEffect(() => {
+    const c = cv.current; if (!c) return;
+    redesenhar();
+    const ro = new ResizeObserver(() => redesenhar()); ro.observe(c);
+    return () => ro.disconnect();
+  }, [redesenhar]);
 
   const ponto = (e: React.PointerEvent): Ponto => {
     const r = cv.current!.getBoundingClientRect();
@@ -117,6 +124,7 @@ export const PadAssinatura = forwardRef<PadHandle, { desabilitado?: boolean }>(f
 
   useImperativeHandle(ref, () => ({
     vazio: () => tracos.current.flat().length < 10,
+    limpar: () => { tracos.current = []; setN(0); redesenhar(); },
     exportar: async () => {
       if (tracos.current.flat().length < 10) return null;
       // PNG limpo, recortado na área assinada, fundo transparente.
@@ -138,17 +146,17 @@ export const PadAssinatura = forwardRef<PadHandle, { desabilitado?: boolean }>(f
       const png = await new Promise<Blob | null>((r) => out.toBlob(r, "image/png"));
       return png ? { png, pontos: tracos.current } : null;
     },
-  }), []);
+  }), [redesenhar]);
 
   return (
-    <div className="space-y-1.5">
-      <div className="relative rounded-lg border-2 border-dashed border-border bg-white">
-        <canvas ref={cv} className="block w-full h-[38vh] min-h-[180px] max-h-[320px] touch-none cursor-crosshair"
+    <div className={cheia ? "h-full" : "space-y-1.5"}>
+      <div className={`relative rounded-lg border-2 border-dashed border-border bg-white ${cheia ? "h-full" : ""}`}>
+        <canvas ref={cv} className={`block w-full touch-none cursor-crosshair ${cheia ? "h-full" : "h-[38vh] min-h-[180px] max-h-[320px]"}`}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} />
         {n === 0 && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-gray-400">assine aqui</span>}
         <span className="pointer-events-none absolute left-6 right-6 bottom-10 border-b border-gray-300" />
       </div>
-      <button type="button" disabled={desabilitado} onClick={() => { tracos.current = []; setN(0); redesenhar(); }} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><Eraser className="w-3.5 h-3.5" /> Limpar</button>
+      {!cheia && <button type="button" disabled={desabilitado} onClick={() => { tracos.current = []; setN(0); redesenhar(); }} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><Eraser className="w-3.5 h-3.5" /> Limpar</button>}
     </div>
   );
 });
@@ -178,3 +186,70 @@ export const mascaraCpf = (v: string) => {
   const d = v.replace(/\D/g, "").slice(0, 11);
   return d.replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2");
 };
+
+// ── Assinatura com o celular deitado (tela cheia, horizontal) ─────────────
+type Orientacao = ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => void };
+
+/** Chamar no clique (gesto do usuário): tela cheia + trava na horizontal.
+ *  Android/Chrome obedece; iPhone não deixa o site girar — aí o aviso pede p/ girar. */
+export async function pedirTelaDeitada() {
+  try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: "hide" }); } catch { /* sem tela cheia */ }
+  try { await (screen.orientation as Orientacao | undefined)?.lock?.("landscape"); } catch { /* sem trava */ }
+}
+export function sairTelaDeitada() {
+  try { (screen.orientation as Orientacao | undefined)?.unlock?.(); } catch { /* ok */ }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+
+function useDeitado() {
+  const [d, setD] = useState(true);
+  useEffect(() => {
+    const m = window.matchMedia("(orientation: landscape)");
+    const f = () => setD(m.matches); f();
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return d;
+}
+
+/** Quadro de assinatura em tela cheia que só libera com o celular na horizontal. */
+export function AssinaturaDeitada({ aberto, onFechar, onPronto }: { aberto: boolean; onFechar: () => void; onPronto: (t: Traco) => void }) {
+  const pad = useRef<PadHandle>(null);
+  const deitado = useDeitado();
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    if (!aberto) return;
+    setErro("");
+    const antes = document.body.style.overflow; document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = antes; };
+  }, [aberto]);
+  if (!aberto) return null;
+  const fechar = () => { sairTelaDeitada(); onFechar(); };
+  async function pronto() {
+    const t = await pad.current?.exportar();
+    if (!t) { setErro("Assinatura muito curta: assine de novo."); return; }
+    sairTelaDeitada(); onPronto(t);
+  }
+  return (
+    <div className="fixed inset-0 z-[100] flex flex-col bg-white text-gray-900" style={{ height: "100dvh" }}>
+      <div className="flex items-center justify-between gap-3 px-4 py-1.5 text-sm">
+        <span className="font-medium">Assine com o dedo, sobre a linha</span>
+        <button type="button" onClick={() => { pad.current?.limpar(); setErro(""); }} className="inline-flex items-center gap-1 text-gray-500"><Eraser className="w-4 h-4" /> Limpar</button>
+      </div>
+      <div className="flex-1 min-h-0 px-4"><PadAssinatura ref={pad} cheia /></div>
+      <div className="flex items-center justify-end gap-3 px-4 py-2">
+        {erro && <span className="mr-auto text-sm text-red-600">{erro}</span>}
+        <Button variant="outline" onClick={fechar}>Cancelar</Button>
+        <Button onClick={pronto} className="min-w-[7rem]">Pronto</Button>
+      </div>
+      {!deitado && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-white p-8 text-center">
+          <Smartphone className="w-16 h-16 text-primary rotate-90" />
+          <p className="text-lg font-semibold">Gire o celular para a horizontal</p>
+          <p className="text-sm text-gray-500">A assinatura é feita com o celular deitado, para caber inteira. Se a tela não girar, desligue a trava de rotação do celular.</p>
+          <button type="button" onClick={fechar} className="text-sm text-gray-500 underline">Voltar</button>
+        </div>
+      )}
+    </div>
+  );
+}
