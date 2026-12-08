@@ -216,6 +216,8 @@ const kindStyle: Record<SubSection["kind"], string> = {
   "Outros":           "text-gray-400 dark:text-muted-foreground",
   "Inteligência Comercial": "text-fuchsia-500 dark:text-fuchsia-400",
   "Funis & Leads":    "text-pink-500 dark:text-pink-400",
+  Pagamentos:         "text-emerald-600 dark:text-emerald-400",
+  "Contratação e desligamento": "text-blue-500 dark:text-blue-400",
 };
 
 // ── Projetos em andamento (toggle no painel do módulo Projetos) ───────────────

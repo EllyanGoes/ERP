@@ -67,6 +67,8 @@ export const SECTION_COLORS: Record<string, IconColor> = {
   "Produção":           { bg: "bg-cyan-50 dark:bg-cyan-500/15",     text: "text-cyan-600 dark:text-cyan-400",       selBg: "bg-cyan-100 dark:bg-cyan-500/25",       selText: "text-cyan-700 dark:text-cyan-300"     },
   "Inteligência Comercial": { bg: "bg-fuchsia-50 dark:bg-fuchsia-500/15", text: "text-fuchsia-600 dark:text-fuchsia-400", selBg: "bg-fuchsia-100 dark:bg-fuchsia-500/25", selText: "text-fuchsia-700 dark:text-fuchsia-300" },
   "Funis & Leads":          { bg: "bg-pink-50 dark:bg-pink-500/15",       text: "text-pink-600 dark:text-pink-400",       selBg: "bg-pink-100 dark:bg-pink-500/25",       selText: "text-pink-700 dark:text-pink-300"     },
+  "Pagamentos":             { bg: "bg-emerald-50 dark:bg-emerald-500/15", text: "text-emerald-600 dark:text-emerald-400", selBg: "bg-emerald-100 dark:bg-emerald-500/25", selText: "text-emerald-700 dark:text-emerald-300" },
+  "Contratação e desligamento": { bg: "bg-blue-50 dark:bg-blue-500/15",   text: "text-blue-600 dark:text-blue-400",       selBg: "bg-blue-100 dark:bg-blue-500/25",       selText: "text-blue-700 dark:text-blue-300"    },
 };
 
 export const DEFAULT_COLOR: IconColor = {
@@ -175,9 +177,9 @@ const ROTAS_MANUAIS: RouteEntry[] = [
   { href: "/fiscal/cadastros/operacoes",           label: "Operações Fiscais",       group: "Fiscal",         section: "Cadastros",        icon: Receipt, keywords: "fiscal operação natureza operação natop venda devolução remessa transferência bonificação" },
   { href: "/fiscal/cadastros/regras",              label: "Regras de Tributação",    group: "Fiscal",         section: "Cadastros",        icon: Scale, keywords: "fiscal regra tributação cfop cst csosn icms ipi pis cofins alíquota st mva cclasstrib ibs cbs" },
 
-  { href: "/rh/folhas",                            label: "Folhas de Pagamento",     group: "Gestão de Pessoas", section: "Processos",        icon: Users, keywords: "folha pagamento salário rh gestão de pessoas holerite inss fgts irrf colaborador" },
-  { href: "/rh/diaristas",                         label: "Diárias",                 group: "Gestão de Pessoas", section: "Processos",        icon: Users, keywords: "diária diarista diárias lançamento rh gestão de pessoas pagamento mão de obra produção fábrica turno" },
-  { href: "/rh/diaristas/pagamentos",              label: "Pagamento de Diárias",    group: "Gestão de Pessoas", section: "Processos",        icon: Users, keywords: "pagamento diária diarista acumulado por pessoa pagar rh gestão de pessoas caixa banco" },
+  { href: "/rh/folhas",                            label: "Folhas de Pagamento",     group: "Gestão de Pessoas", section: "Pagamentos",        icon: Users, keywords: "folha pagamento salário rh gestão de pessoas holerite inss fgts irrf colaborador" },
+  { href: "/rh/diaristas",                         label: "Diárias",                 group: "Gestão de Pessoas", section: "Pagamentos",        icon: Users, keywords: "diária diarista diárias lançamento rh gestão de pessoas pagamento mão de obra produção fábrica turno" },
+  { href: "/rh/diaristas/pagamentos",              label: "Pagamento de Diárias",    group: "Gestão de Pessoas", section: "Pagamentos",        icon: Users, keywords: "pagamento diária diarista acumulado por pessoa pagar rh gestão de pessoas caixa banco" },
   { href: "/rh/horarios",                          label: "Horários de Trabalho",    group: "Gestão de Pessoas", section: "Cadastros",        icon: Users, keywords: "horário escala trabalho turno jornada expediente rh gestão de pessoas" },
   { href: "/rh/relatorios",                        label: "Folha & Diárias (Relatório)", group: "Gestão de Pessoas", section: "Relatórios",   icon: BarChart3, keywords: "relatório gráfico folha pagamento diárias custo pessoal rh mensal por dia" },
 

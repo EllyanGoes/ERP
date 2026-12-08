@@ -107,7 +107,7 @@ export interface NavItem {
 }
 
 export interface SubSection {
-  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads" | "Asaas";
+  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads" | "Asaas" | "Pagamentos" | "Contratação e desligamento";
   items: NavItem[];
 }
 
@@ -406,11 +406,16 @@ export const mainModules: Module[] = [
         ],
       },
       {
-        kind: "Processos",
+        kind: "Pagamentos",
         items: [
           { href: "/rh/folhas", label: "Folhas de Pagamento", icon: FileText },
           { href: "/rh/diaristas", label: "Diárias", icon: CalendarDays },
           { href: "/rh/diaristas/pagamentos", label: "Pagamento de Diárias", icon: Banknote },
+        ],
+      },
+      {
+        kind: "Contratação e desligamento",
+        items: [
           { href: "/rh/requisicoes", label: "Requisições de vaga", icon: FilePlus2 },
           { href: "/rh/vagas", label: "Vagas e seleção", icon: BriefcaseBusiness },
           { href: "/rh/candidatos", label: "Banco de talentos", icon: Contact },
