@@ -237,3 +237,27 @@ export async function excluirDocumentoParaLixeira(
     }
   }
 }
+
+// ── Leitura cruzada: módulo dono do documento ────────────────────────────────
+
+/** Pasta raiz de sistema → módulo que usa os documentos dela. */
+const MODULO_DA_PASTA_RAIZ: Record<string, string> = { sst: "sst", rh: "rh", contratos: "contratos" };
+
+/**
+ * Módulos que "donos" de um documento: o da pasta raiz (SST/RH/Contratos) e o
+ * do vínculo (contrato, processo). Quem tem um deles pode VER/BAIXAR o
+ * documento sem ter o módulo Documentos (ex.: técnico de SST abre o ASO).
+ */
+export async function modulosDonosDoDocumento(doc: { categoriaId: string; contratoId?: string | null; processoId?: string | null }): Promise<string[]> {
+  const mods = new Set<string>();
+  if (doc.contratoId) mods.add("contratos");
+  if (doc.processoId) mods.add("processos");
+  let id: string | null = doc.categoriaId;
+  for (let i = 0; id && i < 20; i++) {
+    const p: { slug: string; paiId: string | null } | null = await prismaSemEscopo.documentoCategoria.findUnique({ where: { id }, select: { slug: true, paiId: true } });
+    if (!p) break;
+    if (!p.paiId && MODULO_DA_PASTA_RAIZ[p.slug]) mods.add(MODULO_DA_PASTA_RAIZ[p.slug]);
+    id = p.paiId;
+  }
+  return Array.from(mods);
+}

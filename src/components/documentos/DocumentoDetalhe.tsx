@@ -58,6 +58,8 @@ type DetalheDTO = {
   acessos: { usuarioId: string; usuario: { id: string; nome: string } }[];
   logs: { id: string; acao: string; createdAt: string; usuario: { nome: string } }[];
   ehGestor: boolean;
+  /** Aberto por quem só tem o módulo dono (SST/RH/Contratos): só ver/baixar. */
+  somenteLeitura?: boolean;
 };
 
 const ACAO_LOG: Record<string, string> = {
@@ -190,6 +192,7 @@ export default function DocumentoDetalhe({
   const tipo = vv ? tipoArquivo(vv.mime, vv.nome) : "outro";
   const situacao = situacaoDoc(doc);
   const arquivoUrl = `/api/documentos/${id}/arquivo`;
+  const ro = !!doc.somenteLeitura; // só ver/baixar (acesso pelo módulo dono)
   const chave = doc.updatedAt; // remonta inputs não controlados após salvar
   const largura = modo === "pagina" ? "col-span-2 md:col-span-3" : "col-span-2"; // linha inteira
 
@@ -239,10 +242,10 @@ export default function DocumentoDetalhe({
   );
 
   const metadados = (
-    <div key={chave} className={cn("grid gap-4 text-sm", modo === "pagina" ? "bg-card rounded-xl border border-border p-4 grid-cols-2 md:grid-cols-3" : "grid-cols-2")}>
+    <div key={chave} className={cn("grid gap-4 text-sm", ro && "pointer-events-none select-text", modo === "pagina" ? "bg-card rounded-xl border border-border p-4 grid-cols-2 md:grid-cols-3" : "grid-cols-2")}>
       {campo("Pasta", (
         <button
-          onClick={() => { carregarPastas(); setDialogo("mover"); }}
+          onClick={() => { if (ro) return; carregarPastas(); setDialogo("mover"); }}
           className="inline-flex items-center gap-1.5 text-left text-foreground hover:text-primary group"
           title="Mover para outra pasta"
         >
@@ -304,7 +307,7 @@ export default function DocumentoDetalhe({
       <div className="px-4 py-2.5 bg-muted border-b border-border flex items-center gap-2">
         <History className="w-4 h-4 text-muted-foreground" />
         <span className="text-sm font-semibold text-foreground">Versões</span>
-        <button onClick={() => setDialogo("versao")} className="ml-auto text-xs text-primary hover:underline">+ Nova versão</button>
+        {!ro && <button onClick={() => setDialogo("versao")} className="ml-auto text-xs text-primary hover:underline">+ Nova versão</button>}
       </div>
       <div className="divide-y divide-border">
         {doc.versoes.map((v) => (
@@ -409,17 +412,19 @@ export default function DocumentoDetalhe({
               <p className="text-[11px] text-white/60 truncate">{doc.caminho}</p>
             </div>
             <div className="ml-auto flex items-center gap-0.5">
-              <button onClick={alternarEstrela} className={btn} title={doc.favorito ? "Remover estrela" : "Adicionar estrela"}>
+              {!ro && <button onClick={alternarEstrela} className={btn} title={doc.favorito ? "Remover estrela" : "Adicionar estrela"}>
                 <Star className={cn("w-5 h-5", doc.favorito && "fill-warning text-warning")} />
-              </button>
-              <button onClick={() => setDialogo("renomear")} className={btn} title="Renomear"><Pencil className="w-4 h-4" /></button>
+              </button>}
+              {!ro && <button onClick={() => setDialogo("renomear")} className={btn} title="Renomear"><Pencil className="w-4 h-4" /></button>}
               {vv && <button onClick={() => window.open(`${arquivoUrl}?download=1`, "_blank")} className={btn} title="Baixar"><Download className="w-5 h-5" /></button>}
+              {!ro && <>
               <button onClick={() => setDialogo("versao")} className={btn} title="Nova versão"><UploadCloud className="w-5 h-5" /></button>
               <button onClick={renovar} className={btn} title="Renovar"><RefreshCw className="w-4 h-4" /></button>
               <button onClick={() => patch({ status: doc.status === "ARQUIVADO" ? "VIGENTE" : "ARQUIVADO" })} className={btn} title={doc.status === "ARQUIVADO" ? "Reativar" : "Arquivar"}>
                 <Archive className="w-4 h-4" />
               </button>
               <button onClick={() => setDialogo("excluir")} className={btn} title="Excluir"><Trash2 className="w-4 h-4" /></button>
+              </>}
               <button onClick={abrirEmAba} className={cn(btn, "w-auto px-3 gap-1.5 text-sm")} title="Abrir na página do documento">
                 <ExternalLink className="w-4 h-4" /> <span className="hidden md:inline">Abrir em aba</span>
               </button>
@@ -454,12 +459,12 @@ export default function DocumentoDetalhe({
     <div>
       <PageHeader
         title={doc.titulo}
-        breadcrumbs={[{ label: "Documentos", href: "/documentos" }, { label: doc.caminho, href: `/documentos?pasta=${doc.categoriaId}` }]}
+        breadcrumbs={ro ? [{ label: "Documentos" }, { label: doc.caminho }] : [{ label: "Documentos", href: "/documentos" }, { label: doc.caminho, href: `/documentos?pasta=${doc.categoriaId}` }]}
         action={
           <div className="flex items-center gap-2 flex-wrap justify-end">
-            <Button variant="outline" onClick={alternarEstrela} title={doc.favorito ? "Remover estrela" : "Adicionar estrela"}>
+            {!ro && <Button variant="outline" onClick={alternarEstrela} title={doc.favorito ? "Remover estrela" : "Adicionar estrela"}>
               <Star className={cn("w-4 h-4", doc.favorito && "fill-warning text-warning")} />
-            </Button>
+            </Button>}
             {vv && (
               <>
                 <Button variant="outline" onClick={() => window.open(arquivoUrl, "_blank")}>
@@ -470,6 +475,7 @@ export default function DocumentoDetalhe({
                 </Button>
               </>
             )}
+            {!ro && <>
             <Button onClick={renovar} className="bg-blue-600 hover:bg-blue-700">
               <RefreshCw className="w-4 h-4 mr-2" /> Renovar
             </Button>
@@ -488,6 +494,7 @@ export default function DocumentoDetalhe({
             <Button variant="outline" onClick={() => router.push(`/documentos?pasta=${doc.categoriaId}`)}>
               <ArrowLeft className="w-4 h-4 mr-2" /> Voltar
             </Button>
+            </>}
           </div>
         }
       />

@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { requireLeituraDocumento, requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import {
   caminhosPastas, carregarDocumentoCompleto, excluirDocumentoParaLixeira, faltaValidade, podeVerDocumento,
@@ -11,14 +11,15 @@ const carregar = carregarDocumentoCompleto;
 
 // GET — detalhe (loga VISUALIZOU)
 export async function GET(_: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireModulo("documentos");
+  // Quem tem só o módulo dono (SST/RH/Contratos…) também lê — em modo somente leitura.
+  const auth = await requireLeituraDocumento(params.id);
   if (!auth.ok) return auth.response;
   const doc = await carregar(params.id);
   if (!doc || !podeVerDocumento(auth.session, doc)) {
     return NextResponse.json({ error: "Documento não encontrado" }, { status: 404 });
   }
 
-  const ehGestor = auth.session.perfil === "ADMIN" || doc.responsavelId === auth.session.sub || doc.criadoPor === auth.session.nome;
+  const ehGestor = !auth.somenteLeitura && (auth.session.perfil === "ADMIN" || doc.responsavelId === auth.session.sub || doc.criadoPor === auth.session.nome);
   const logs = ehGestor
     ? await prismaSemEscopo.documentoLog.findMany({
         where: { documentoId: doc.id },
@@ -46,6 +47,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
       favorito: !!fav,
       logs,
       ehGestor,
+      somenteLeitura: auth.somenteLeitura,
     },
   });
 }

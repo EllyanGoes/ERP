@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireSession, type RequireSessionResult } from "@/lib/auth";
+import { prisma, prismaSemEscopo } from "@/lib/prisma";
+import { modulosDonosDoDocumento } from "@/lib/documentos";
+import { requireSession, type RequireSessionResult, type SessionPayload } from "@/lib/auth";
 
 // As permissões NÃO ficam no JWT (estouravam o limite de ~4KB do cookie quando o
 // usuário tinha muitas permissões granulares). O token carrega só a identidade;
@@ -73,4 +74,23 @@ export async function requireModuloAny(modulosAceitos: string[]): Promise<Requir
     };
   }
   return auth;
+}
+
+/**
+ * Guard de LEITURA de um documento do GED: passa com o módulo Documentos OU com
+ * o módulo dono do documento (pasta SST/RH/Contratos, contrato, processo).
+ * `somenteLeitura` = entrou pelo módulo dono (sem Documentos): só ver/baixar.
+ */
+export async function requireLeituraDocumento(
+  documentoId: string,
+): Promise<{ ok: true; session: SessionPayload; somenteLeitura: boolean } | { ok: false; response: NextResponse }> {
+  const auth = await requireSession();
+  if (!auth.ok) return auth;
+  if (auth.session.perfil === "ADMIN") return { ...auth, somenteLeitura: false };
+  const modulos = await getUserModulos(auth.session.sub);
+  if (hasModulo(modulos, "documentos")) return { ...auth, somenteLeitura: false };
+  const doc = await prismaSemEscopo.documento.findUnique({ where: { id: documentoId }, select: { categoriaId: true, contratoId: true, processoId: true } });
+  const donos = doc ? await modulosDonosDoDocumento(doc) : [];
+  if (donos.some((m) => hasModulo(modulos, m))) return { ...auth, somenteLeitura: true };
+  return { ok: false, response: NextResponse.json({ error: "Sem permissão para este módulo" }, { status: 403 }) };
 }

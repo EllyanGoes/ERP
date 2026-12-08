@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { requireLeituraDocumento } from "@/lib/permissions";
 import { prismaSemEscopo } from "@/lib/prisma";
 import { podeVerDocumento, registrarLogDocumento } from "@/lib/documentos";
 import { baixarArquivo } from "@/lib/drive";
@@ -9,7 +9,7 @@ import { streamBlob } from "@/lib/blob";
 // GET /api/documentos/[id]/arquivo?versao=N&download=1 — stream do arquivo
 // (proxy autenticado; Drive nunca é linkado direto).
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireModulo("documentos");
+  const auth = await requireLeituraDocumento(params.id);
   if (!auth.ok) return auth.response;
 
   const doc = await prismaSemEscopo.documento.findUnique({
