@@ -42,17 +42,36 @@ export function lerPfx(pfx: Buffer, senha: string): InfoCertificado {
   };
 }
 
-export async function salvarCertificado(p: { empresaId: string; pfx: Buffer; senha: string; enviadoPor: string }) {
+/**
+ * Guarda o certificado (pfx e senha cifrados). ativar = vira o certificado da
+ * empresa usado p/ selar (desativa o anterior); sem ativar fica só guardado.
+ */
+export async function salvarCertificado(p: { empresaId: string; pfx: Buffer; senha: string; enviadoPor: string; usuarioId?: string; descricao?: string | null; ativar?: boolean; ip?: string | null }) {
   if (!cofreConfigurado()) throw new Error("O cofre de senhas não está configurado no servidor.");
   const info = lerPfx(p.pfx, p.senha);
   if (info.validoAte.getTime() < Date.now()) throw new Error(`Certificado vencido em ${info.validoAte.toLocaleDateString("pt-BR")}.`);
+  const ativar = p.ativar ?? true;
   return prismaSemEscopo.$transaction(async (tx) => {
-    await tx.certificadoDigital.updateMany({ where: { empresaId: p.empresaId, ativo: true }, data: { ativo: false } });
-    return tx.certificadoDigital.create({
-      data: { empresaId: p.empresaId, ...info, pfx: cifrar(p.pfx.toString("base64")), senha: cifrar(p.senha), enviadoPor: p.enviadoPor },
+    if (ativar) await tx.certificadoDigital.updateMany({ where: { empresaId: p.empresaId, ativo: true }, data: { ativo: false } });
+    const c = await tx.certificadoDigital.create({
+      data: { empresaId: p.empresaId, ...info, descricao: p.descricao?.trim() || null, ativo: ativar, pfx: cifrar(p.pfx.toString("base64")), senha: cifrar(p.senha), enviadoPor: p.enviadoPor },
       select: { id: true, titular: true, documento: true, emissor: true, validoDe: true, validoAte: true },
     });
+    await tx.certificadoAcesso.create({ data: { certificadoId: c.id, usuarioId: p.usuarioId ?? "", usuarioNome: p.enviadoPor, acao: "ENVIOU", ip: p.ip ?? null } });
+    return c;
   });
+}
+
+/** Registra no log de acessos do gerenciador. */
+export function registrarAcessoCertificado(p: { certificadoId: string; usuarioId: string; usuarioNome: string; acao: string; ip: string | null }) {
+  return prismaSemEscopo.certificadoAcesso.create({ data: p });
+}
+
+/** Conteúdo decifrado (só p/ o ADMIN que reconfirmou a senha). */
+export async function revelarCertificado(id: string): Promise<{ pfx: Buffer; senha: string; titular: string; validoAte: Date } | null> {
+  const c = await prismaSemEscopo.certificadoDigital.findUnique({ where: { id } });
+  if (!c) return null;
+  return { pfx: Buffer.from(decifrar(c.pfx), "base64"), senha: decifrar(c.senha), titular: c.titular, validoAte: c.validoAte };
 }
 
 /** Certificado ativo e dentro da validade da empresa, decifrado (só p/ uso no servidor). */

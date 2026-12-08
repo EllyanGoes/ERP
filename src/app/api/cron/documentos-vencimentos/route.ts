@@ -68,5 +68,28 @@ export async function GET(req: NextRequest) {
     }).catch((e) => console.warn("[documentos] telegram falhou:", e));
   }
 
-  return NextResponse.json({ ok: true, avaliados: docs.length, notificados, criticos: criticos.length });
+  const certificados = await avisarCertificados(nomeEmpresa).catch((e) => { console.warn("[certificados] aviso falhou:", e); return 0; });
+
+  return NextResponse.json({ ok: true, avaliados: docs.length, notificados, criticos: criticos.length, certificados });
+}
+
+// Certificados A1 EM USO (selo) vencendo: avisa os ADMIN no sino nos marcos
+// 60/30/15/7/3/1/0 dias e quando já venceu (Telegram junto).
+const MARCOS_CERT = [60, 30, 15, 7, 3, 1, 0];
+async function avisarCertificados(nomeEmpresa: Map<string, string>) {
+  const certs = await prismaSemEscopo.certificadoDigital.findMany({ where: { ativo: true }, select: { id: true, empresaId: true, titular: true, validoAte: true } });
+  const admins = await prismaSemEscopo.usuario.findMany({ where: { ativo: true, perfil: "ADMIN" }, select: { id: true } });
+  let n = 0;
+  for (const c of certs) {
+    const dias = Math.ceil((c.validoAte.getTime() - Date.now()) / 86_400_000);
+    if (!MARCOS_CERT.includes(dias) && !(dias < 0 && dias % 7 === 0)) continue;
+    const emp = nomeEmpresa.get(c.empresaId) ?? c.empresaId;
+    const quando = dias < 0 ? `venceu há ${-dias} dia(s)` : dias === 0 ? "vence HOJE" : `vence em ${dias} dia(s)`;
+    const titulo = `Certificado digital ${quando}`;
+    const mensagem = `${c.titular} (${emp}) — ${c.validoAte.toLocaleDateString("pt-BR")}. Renove e envie o novo em Configurações → Certificados digitais; sem ele os termos assinados saem sem selo.`;
+    for (const a of admins) await notificarUsuario({ usuarioId: a.id, tipo: "CERTIFICADO_VENCENDO", titulo, mensagem, link: "/admin/certificados" }).catch(() => {});
+    await sendTelegramMessage({ text: `🔐 *${escMD(titulo)}*\n${escMD(mensagem)}` }).catch(() => {});
+    n++;
+  }
+  return n;
 }

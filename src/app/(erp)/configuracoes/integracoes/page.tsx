@@ -165,11 +165,11 @@ export default function IntegracoesPage() {
       status:  nfeStatus,
     },
     {
-      href:    "/configuracoes/integracoes/certificado",
+      href:    "/admin/certificados",
       icon:    <ShieldCheck className="w-5 h-5 text-primary" />,
       bg:      "bg-primary/10 border-primary/20",
       title:   "Certificado digital A1",
-      desc:    "e-CNPJ da empresa ativa — sela os PDFs assinados eletronicamente (termos de EPI)",
+      desc:    "Gerenciador de certificados do grupo (só admin) — sela os PDFs assinados eletronicamente",
       badge:   "Por empresa",
       badgeCn: "bg-primary/10 text-primary border-primary/30",
       status:  "idle" as const,
