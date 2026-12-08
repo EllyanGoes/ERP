@@ -352,6 +352,8 @@ model Colaborador {
   telefone                   String?
   telegramChatId             String?
   cargo                      String?
+  // Cargo do cadastro de RH (o texto `cargo` fica como retrato até o backfill).
+  cargoId                    String?
   setorId                    String?
   // Classificação de custo para o fechamento da folha (rateio MOD/MOI/admin).
   classificacaoCusto         ClassificacaoCusto?
@@ -395,6 +397,8 @@ model Colaborador {
   eventos                    ColaboradorEvento[]
   sstTreinamentos            SstTreinamentoParticipante[]
   sstDds                     SstDdsParticipante[]
+  cargoCadastro              RhCargo?                     @relation(fields: [cargoId], references: [id], onDelete: SetNull)
+  rhDesligamentos            RhDesligamento[]
   sstIncidentes              SstIncidente[]
   sstCipa                    SstCipaMembro[]
   documentos                 Documento[]
@@ -646,6 +650,7 @@ model Setor {
   solicitacoesCompra   NecessidadeCompra[]
   requisicoesMateriais RequisicaoMaterial[]
   manutAtivos          ManutAtivo[]
+  rhCargos             RhCargo[]
 
   @@index([paiId])
 }
@@ -1834,6 +1839,9 @@ model Empresa {
   sstTreinamentoTipos           SstTreinamentoTipo[]
   sstTreinamentos               SstTreinamento[]
   sstDdsTemas                   SstDdsTema[]
+  rhCargos                      RhCargo[]
+  rhDesligamentos               RhDesligamento[]
+  rhChecklistModelos            RhChecklistModelo[]
   sstDds                        SstDds[]
   sstIncidentes                 SstIncidente[]
   sstInspecoes                  SstInspecao[]
@@ -3680,6 +3688,7 @@ enum ProcessoAprovacao {
   DESPESA
   GERAL
   EXCLUSAO_COLABORADOR
+  DESLIGAMENTO
 }
 
 enum StatusAprovacao {
@@ -5415,6 +5424,7 @@ model SstFuncao {
   requisitosExame       SstFuncaoExame[]
   requisitosTreinamento SstFuncaoTreinamento[]
   colaboradores         SstColaboradorFuncao[]
+  rhCargos              RhCargo[]
 
   @@unique([empresaId, nome])
   @@index([empresaId, ghe])
@@ -7374,4 +7384,167 @@ model CaixaEmail {
   criadoPorId String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+// ── RH: ciclo de vida do colaborador (docs/rh-ciclo-vida-prd.md) ─────────────
+
+// Cargo que a empresa contrata (faixa salarial, CBO, função SST padrão).
+model RhCargo {
+  id                 String              @id @default(cuid())
+  empresaId          String
+  nome               String
+  cbo                String?
+  setorId            String?
+  descricao          String?
+  requisitos         String?
+  salarioMin         Decimal?            @db.Decimal(15, 2)
+  salarioMax         Decimal?            @db.Decimal(15, 2)
+  sstFuncaoId        String?
+  classificacaoCusto ClassificacaoCusto?
+  experienciaDias1   Int                 @default(45)
+  experienciaDias2   Int                 @default(45)
+  quadroPrevisto     Int?
+  ativo              Boolean             @default(true)
+  criadoPor          String?
+  atualizadoPor      String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  empresa            Empresa             @relation(fields: [empresaId], references: [id])
+  setor              Setor?              @relation(fields: [setorId], references: [id], onDelete: SetNull)
+  sstFuncao          SstFuncao?          @relation(fields: [sstFuncaoId], references: [id], onDelete: SetNull)
+  colaboradores      Colaborador[]
+
+  @@unique([empresaId, nome])
+}
+
+// Modelo de checklist (DESLIGAMENTO agora; ADMISSAO_ONBOARDING na fase 2).
+model RhChecklistModelo {
+  id            String                  @id @default(cuid())
+  empresaId     String
+  nome          String
+  tipo          String
+  ativo         Boolean                 @default(true)
+  criadoPor     String?
+  atualizadoPor String?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  empresa       Empresa                 @relation(fields: [empresaId], references: [id])
+  itens         RhChecklistModeloItem[]
+
+  @@index([empresaId, tipo])
+}
+
+model RhChecklistModeloItem {
+  id                 String            @id @default(cuid())
+  modeloId           String
+  ordem              Int               @default(0)
+  titulo             String
+  // RH | SST | ALMOXARIFADO | TI | GESTOR | FINANCEIRO
+  area               String
+  // Dias relativos ao marco (data do desligamento / início): -5 = 5 dias antes.
+  prazoDias          Int               @default(0)
+  obrigatorio        Boolean           @default(true)
+  // Só p/ funcionário CLT (diarista/prestador pula — fluxo simplificado).
+  somenteFuncionario Boolean           @default(false)
+  // Ação automática: ASO | EPI | USUARIO_ERP | RESCISAO_PAGA | ENTREVISTA (null = manual).
+  acao               String?
+  modelo             RhChecklistModelo @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+
+  @@index([modeloId])
+}
+
+// Tarefa de um processo (desligamento; admissão na fase 2).
+model RhTarefa {
+  id                   String    @id @default(cuid())
+  processoTipo         String
+  processoId           String
+  colaboradorId        String?
+  ordem                Int       @default(0)
+  titulo               String
+  area                 String
+  prazo                DateTime
+  obrigatorio          Boolean   @default(true)
+  acao                 String?
+  concluidaEm          DateTime?
+  concluidaPor         String?
+  // Concluída pela evidência (ASO registrado, EPI devolvido…), não por clique.
+  automatica           Boolean   @default(false)
+  dispensadaMotivo     String?
+  observacao           String?
+  evidenciaDocumentoId String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([processoTipo, processoId])
+  @@index([concluidaEm, prazo])
+}
+
+model RhDesligamento {
+  id                    String                    @id @default(cuid())
+  empresaId             String
+  numero                String
+  colaboradorId         String
+  // SEM_JUSTA_CAUSA | PEDIDO_DEMISSAO | JUSTA_CAUSA | ACORDO_484A | TERMINO_EXPERIENCIA
+  // | TERMINO_CONTRATO | FALECIMENTO | APOSENTADORIA | FIM_PRESTACAO (diarista/prestador)
+  tipo                  String
+  iniciativa            String
+  avisoPrevio           String?
+  avisoDias             Int?
+  dataComunicacao       DateTime
+  ultimoDiaTrabalhado   DateTime?
+  dataDesligamento      DateTime
+  // dataDesligamento + 10 dias (CLT art. 477 §6º). Só funcionário.
+  prazoRescisao         DateTime?
+  // Decisão do dono 08/12: rescisão fora do ERP — só a data do pagamento.
+  rescisaoPagaEm        DateTime?
+  motivoResumo          String?
+  elegivelRecontratacao Boolean                   @default(true)
+  motivoNaoElegivel     String?
+  cartaDocumentoId      String?
+  // SOLICITADO | EM_ANDAMENTO | CONCLUIDO | REPROVADO | CANCELADO
+  status                String                    @default("SOLICITADO")
+  solicitadoPorId       String?
+  aprovadorId           String?
+  aprovadoEm            DateTime?
+  aprovacaoObservacao   String?
+  // Quando o DEMISSAO entrou no histórico (colaborador inativado).
+  efetivadoEm           DateTime?
+  colaboradorEventoId   String?
+  concluidoEm           DateTime?
+  observacoes           String?
+  criadoPor             String?
+  atualizadoPor         String?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  empresa               Empresa                   @relation(fields: [empresaId], references: [id])
+  colaborador           Colaborador               @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  entrevista            RhEntrevistaDesligamento?
+
+  @@unique([empresaId, numero])
+  @@index([colaboradorId])
+  @@index([empresaId, status])
+}
+
+model RhEntrevistaDesligamento {
+  id                 String         @id @default(cuid())
+  desligamentoId     String         @unique
+  realizadaEm        DateTime
+  conduzidaPor       String?
+  // PRESENCIAL | TELEFONE | FORMULARIO
+  formato            String         @default("PRESENCIAL")
+  recusou            Boolean        @default(false)
+  motivoPrincipal    String?
+  motivosSecundarios String[]       @default([])
+  // { lideranca, ambiente, remuneracao, beneficios, condicoesTrabalho, jornada, treinamento, comunicacao } 1–5
+  notas              Json?
+  voltaria           String?
+  recomendaria       String?
+  oQueManter         String?
+  oQueMudar          String?
+  comentarios        String?
+  criadoPor          String?
+  atualizadoPor      String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  desligamento       RhDesligamento @relation(fields: [desligamentoId], references: [id], onDelete: Cascade)
 }

@@ -16,6 +16,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import SeletorVisao from "@/components/shared/SeletorVisao";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import ExclusoesPendentes from "@/components/aprovacoes/ExclusoesPendentes";
+import DesligamentosPendentes from "@/components/aprovacoes/DesligamentosPendentes";
 import CompraPopup, { type CompraPopupAlvo } from "@/components/compras/CompraPopup";
 import type { ColumnDef } from "@tanstack/react-table";
 
@@ -909,6 +910,7 @@ export default function AprovacoesPage() {
       />
 
       <ExclusoesPendentes />
+      <DesligamentosPendentes />
       {compraAberta && <CompraPopup alvo={compraAberta} onClose={() => { setCompraAberta(null); load(tab); }} />}
 
       {/* Tabs + toggle Cards ⇄ Tabela */}

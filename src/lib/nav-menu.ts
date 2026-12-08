@@ -83,6 +83,10 @@ import {
   Inbox,
   Send,
   MessageSquareText,
+  UserMinus,
+  Briefcase,
+  ListChecks as ListChecksIcon,
+
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -393,6 +397,8 @@ export const mainModules: Module[] = [
         items: [
           { href: "/empresa/colaboradores", label: "Colaboradores", icon: UserCog },
           { href: "/rh/horarios", label: "Horários de Trabalho", icon: CalendarDays },
+          { href: "/rh/cargos", label: "Cargos", icon: Briefcase },
+          { href: "/rh/checklists", label: "Checklist de desligamento", icon: ListChecksIcon },
         ],
       },
       {
@@ -401,11 +407,13 @@ export const mainModules: Module[] = [
           { href: "/rh/folhas", label: "Folhas de Pagamento", icon: FileText },
           { href: "/rh/diaristas", label: "Diárias", icon: CalendarDays },
           { href: "/rh/diaristas/pagamentos", label: "Pagamento de Diárias", icon: Banknote },
+          { href: "/rh/desligamentos", label: "Desligamentos", icon: UserMinus },
         ],
       },
       {
         kind: "Relatórios",
         items: [
+          { href: "/rh/indicadores", label: "Turnover e motivos de saída", icon: LineChart },
           { href: "/rh/relatorios", label: "Folha & Diárias", icon: BarChart3 },
         ],
       },

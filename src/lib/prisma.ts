@@ -73,6 +73,8 @@ const MODELOS_ESCOPADOS = new Set<string>([
   // SST — docs/sst-prd.md (SstColaboradorFuncao/SstFuncaoEpi/SstFuncaoExame/SstAsoExame escopam via pai)
   "SstFuncao", "SstMedico", "SstInstrutor", "SstExame", "SstEpi", "SstEpiEntrega", "SstEpiFicha", "SstExameTipo", "SstAso", "SstObrigacao",
   "SstTreinamentoTipo", "SstTreinamento", "SstMaquina", "SstDdsTema", "SstDds",
+  // RH — ciclo de vida (docs/rh-ciclo-vida-prd.md; itens/tarefas/entrevista escopam via pai)
+  "RhCargo", "RhChecklistModelo", "RhDesligamento",
   "SstIncidente", "SstInspecao", "SstCipaMandato", "SstHorasMes", "SstConformidadeSnapshot",
   // Agendamento de exames (SstClinicaPreco/SstAgendamentoExame escopam via pai)
   "SstClinica", "SstAgendamentoLote", "SstAgendamento",
