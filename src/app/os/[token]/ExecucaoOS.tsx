@@ -48,6 +48,14 @@ export default function ExecucaoOS({ token, dados: d, exec }: { token: string; d
 
   // Quem sou eu: lembrado no aparelho; some se a pessoa saiu da equipe da OS.
   useEffect(() => {
+    // Veio do link pessoal "Minhas OS" (?eu=<id>): já entra identificado.
+    const doLink = new URLSearchParams(window.location.search).get("eu");
+    const pessoa = doLink ? exec.executantes.find((x) => x.id === doLink) : null;
+    if (pessoa) {
+      setEu({ id: pessoa.id, nome: pessoa.nome });
+      try { localStorage.setItem(CHAVE_EU, JSON.stringify({ id: pessoa.id, nome: pessoa.nome })); } catch { /* sem storage */ }
+      return;
+    }
     try {
       const s = JSON.parse(localStorage.getItem(CHAVE_EU) ?? "null") as Eu | null;
       if (s && typeof s.nome === "string" && s.nome) {
