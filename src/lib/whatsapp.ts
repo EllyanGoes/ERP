@@ -214,3 +214,41 @@ export async function sendWAMessage(msg: WAMessage): Promise<{ msgId: string }> 
   if (provider === "meta")      return sendMeta(msg);
   return sendEvolution(msg);   // default
 }
+
+// ── Texto simples (sem botões) — ex.: código de uso único da assinatura ──────
+// Meta Cloud API: texto livre só entrega dentro da janela de 24h da conversa.
+export async function sendWAText(to: string, body: string): Promise<{ msgId: string }> {
+  const provider = await getConfig("wa_provider", process.env.WHATSAPP_PROVIDER ?? "evolution");
+  if (provider === "zapi") {
+    const instanceId    = await getConfig("wa_zapi_instance_id",    process.env.ZAPI_INSTANCE_ID);
+    const token         = await getConfig("wa_zapi_token",          process.env.ZAPI_TOKEN);
+    const securityToken = await getConfig("wa_zapi_security_token", process.env.ZAPI_SECURITY_TOKEN);
+    if (!instanceId || !token) throw new Error("Z-API não configurada. Acesse Configurações → Integrações.");
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (securityToken) headers["Client-Token"] = securityToken;
+    const res = await fetch(`https://api.z-api.io/instances/${instanceId}/token/${token}/send-text`, { method: "POST", headers, body: JSON.stringify({ phone: to, message: body }) });
+    if (!res.ok) throw new Error(`Z-API error ${res.status}: ${await res.text()}`);
+    const data = await res.json();
+    return { msgId: data?.zaapId ?? data?.messageId ?? "" };
+  }
+  if (provider === "meta") {
+    const phoneNumberId = await getConfig("wa_meta_phone_id",     process.env.META_PHONE_NUMBER_ID);
+    const token         = await getConfig("wa_meta_access_token", process.env.META_ACCESS_TOKEN);
+    if (!phoneNumberId || !token) throw new Error("WhatsApp (Meta) não configurado. Acesse Configurações → Integrações.");
+    const res = await fetch(`https://graph.facebook.com/v19.0/${phoneNumberId}/messages`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body } }),
+    });
+    if (!res.ok) throw new Error(`Meta API error ${res.status}: ${await res.text()}`);
+    const data = await res.json();
+    return { msgId: data?.messages?.[0]?.id ?? "" };
+  }
+  const baseUrl  = await getConfig("wa_evolution_url",      process.env.EVOLUTION_API_URL);
+  const instance = await getConfig("wa_evolution_instance", process.env.EVOLUTION_INSTANCE);
+  const apiKey   = await getConfig("wa_evolution_apikey",   process.env.EVOLUTION_API_KEY);
+  if (!baseUrl || !instance || !apiKey) throw new Error("Evolution API não configurada. Acesse Configurações → Integrações.");
+  const res = await fetch(`${baseUrl.replace(/\/$/, "")}/message/sendText/${instance}`, { method: "POST", headers: { "Content-Type": "application/json", apikey: apiKey }, body: JSON.stringify({ number: to, text: body }) });
+  if (!res.ok) throw new Error(`Evolution API error ${res.status}: ${await res.text()}`);
+  const data = await res.json();
+  return { msgId: data?.key?.id ?? data?.id ?? "" };
+}

@@ -5523,12 +5523,12 @@ model SstEpiItem {
 // Ficha de EPI: uma linha por entrega/troca/devolução. documentoId = termo
 // assinado no GED.
 model SstEpiEntrega {
-  id                    String            @id @default(cuid())
+  id                    String                @id @default(cuid())
   empresaId             String
   colaboradorId         String
   epiId                 String
-  tipo                  SstTipoEntregaEpi @default(ENTREGA)
-  quantidade            Int               @default(1)
+  tipo                  SstTipoEntregaEpi     @default(ENTREGA)
+  quantidade            Int                   @default(1)
   data                  DateTime
   motivo                String?
   vencimentoUso         DateTime?
@@ -5540,18 +5540,119 @@ model SstEpiEntrega {
   itemId                String?
   // CA do produto entregue (o da variação ou o do EPI), gravado na entrega.
   ca                    String?
+  // Assinatura eletrônica na tela (substitui o papel desta linha/lote).
+  assinaturaId          String?
   criadoPor             String?
   atualizadoPor         String?
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
-  empresa               Empresa           @relation(fields: [empresaId], references: [id])
-  colaborador           Colaborador       @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
-  epi                   SstEpi            @relation(fields: [epiId], references: [id])
-  ficha                 SstEpiFicha?      @relation(fields: [fichaId], references: [id])
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  empresa               Empresa               @relation(fields: [empresaId], references: [id])
+  colaborador           Colaborador           @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  epi                   SstEpi                @relation(fields: [epiId], references: [id])
+  ficha                 SstEpiFicha?          @relation(fields: [fichaId], references: [id])
+  assinatura            AssinaturaEletronica? @relation(fields: [assinaturaId], references: [id])
 
   @@index([colaboradorId, data])
   @@index([epiId])
   @@index([fichaId])
+  @@index([assinaturaId])
+}
+
+// Assinatura eletrônica AVANÇADA (Lei 14.063/2020 art. 4º II; MP 2.200-2 art. 10
+// §2º) — 1º uso: recebimento de EPI na tela. Prova = código de uso único no
+// celular do signatário (controle exclusivo) + selfie + traço vetorial + IP/
+// aparelho/local + operador; integridade = SHA-256 do conteúdo e do PDF final,
+// selado com o certificado A1 da empresa (PAdES) e log encadeado por hash.
+// Registro de prova: nunca se apaga (cancelar só marca).
+model AssinaturaEletronica {
+  id              String             @id @default(cuid())
+  empresaId       String
+  // Código público de verificação (/externo/assinatura/<codigo>).
+  codigo          String             @unique
+  documentoTipo   String // EPI_ENTREGA
+  referenciaId    String? // fichaId
+  titulo          String
+  colaboradorId   String?
+  signatarioNome  String
+  signatarioCpf   String?
+  // Celular que recebeu o código (só dígitos, c/ 55).
+  telefone        String?
+  // PENDENTE | ASSINADA | CANCELADA
+  status          String             @default("PENDENTE")
+  // Snapshot do que foi assinado e o SHA-256 do JSON canônico dele.
+  conteudo        Json
+  conteudoHash    String
+  otpHash         String?
+  otpEnviadoEm    DateTime?
+  otpExpiraEm     DateTime?
+  otpTentativas   Int                @default(0)
+  otpEnvios       Int                @default(0)
+  otpValidadoEm   DateTime?
+  selfieUrl       String?
+  selfieHash      String?
+  tracoUrl        String?
+  tracoHash       String?
+  // Traço vetorial: [[{x,y,t}]] (x/y 0..1 da área, t = ms desde o início).
+  traco           Json?
+  // ip, userAgent, geo {lat,lng,precisao}, tela, fuso, idioma.
+  evidencias      Json?
+  operadorId      String?
+  operadorNome    String?
+  assinadoEm      DateTime?
+  pdfUrl          String?
+  // SHA-256 do PDF FINAL (já selado) — é o que a verificação compara.
+  pdfHash         String?
+  // Titular do certificado que selou o PDF (null = sem selo ICP-Brasil).
+  seloTitular     String?
+  documentoId     String?
+  canceladoEm     DateTime?
+  canceladoMotivo String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  eventos         AssinaturaEvento[]
+  entregasEpi     SstEpiEntrega[]
+
+  @@index([empresaId, documentoTipo, status])
+  @@index([referenciaId])
+  @@index([colaboradorId])
+}
+
+// Trilha de auditoria da assinatura, encadeada: hash = SHA-256(hashAnterior +
+// seq + tipo + dados + criadoEm). Alterar/apagar um evento quebra a cadeia.
+model AssinaturaEvento {
+  id           String               @id @default(cuid())
+  assinaturaId String
+  seq          Int
+  tipo         String
+  dados        Json?
+  ip           String?
+  criadoEm     DateTime             @default(now())
+  hashAnterior String
+  hash         String
+  assinatura   AssinaturaEletronica @relation(fields: [assinaturaId], references: [id], onDelete: Restrict)
+
+  @@unique([assinaturaId, seq])
+}
+
+// Certificado digital A1 (e-CNPJ) da empresa p/ selar documentos (PAdES).
+// pfx e senha SÓ cifrados pelo cofre; enviado pelo próprio usuário na tela.
+model CertificadoDigital {
+  id         String   @id @default(cuid())
+  empresaId  String
+  titular    String
+  documento  String? // CNPJ do titular
+  emissor    String?
+  serial     String?
+  validoDe   DateTime
+  validoAte  DateTime
+  pfx        String // base64 cifrado
+  senha      String // cifrada
+  ativo      Boolean  @default(true)
+  enviadoPor String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([empresaId, ativo])
 }
 
 // Ficha de EPI por colaborador, em dois modos:

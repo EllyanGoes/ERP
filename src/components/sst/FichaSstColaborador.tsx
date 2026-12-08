@@ -18,7 +18,8 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn } from "@/lib/utils";
-import { Loader2, HardHat, Stethoscope, Trash2, Plus, Printer, GraduationCap, FileText, Pencil, Paperclip, Lock, LockOpen } from "lucide-react";
+import { Loader2, HardHat, Stethoscope, Trash2, Plus, Printer, GraduationCap, FileText, Pencil, Paperclip, Lock, LockOpen, ShieldCheck } from "lucide-react";
+import AssinaturaEpiDialog from "@/components/sst/AssinaturaEpiDialog";
 import { Semaforo, SeloAfastado, UploadAnexo, DocLink, AcoesLinha, fmtData, hojeISO, useLookups, TIPO_ASO, RESULTADO_ASO, TIPO_ENTREGA, type Pendencia } from "@/components/sst/comum";
 import EntregaEpiDialog from "@/components/sst/EntregaEpiDialog";
 import CautelaEpiDialog from "@/components/sst/CautelaEpiDialog";
@@ -30,7 +31,7 @@ type Ficha = {
   setor: { nome: string } | null;
   sstFuncoes: { id: string; inicio: string; fim: string | null; funcao: { id: string; nome: string; requisitosExame: { periodicidadeMeses: number; exameTipo: { id: string; nome: string } }[]; requisitosTreinamento: { treinamentoTipo: { id: string; nome: string; validadeMeses: number | null } }[] } }[];
   sstTreinamentos: { validade: string | null; aprovado: boolean; certificadoDocumentoId: string | null; certificadoSolicitadoEm?: string | null; treinamento: { id: string; tipoId: string; data: string; instrutor: string | null; cargaHoraria: number | null; tipo: { nome: string; norma: string | null; emiteCertificado?: boolean } } }[];
-  sstEpiEntregas: { id: string; epiId: string; tipo: string; data: string; vencimentoUso: string | null; quantidade: number; tamanho: string | null; ca?: string | null; motivo: string | null; documentoId: string | null; movimentacaoEstoqueId: string | null; epi: { nome: string; ca: string | null }; ficha: { id: string; numero: number; documentoId: string | null; historico?: boolean; fechadaEm?: string | null } | null }[];
+  sstEpiEntregas: { id: string; epiId: string; tipo: string; data: string; vencimentoUso: string | null; quantidade: number; tamanho: string | null; ca?: string | null; motivo: string | null; documentoId: string | null; movimentacaoEstoqueId: string | null; assinatura?: { id: string; codigo: string; assinadoEm: string | null; seloTitular: string | null } | null; epi: { nome: string; ca: string | null }; ficha: { id: string; numero: number; documentoId: string | null; historico?: boolean; fechadaEm?: string | null } | null }[];
   sstExames: { id: string; exameTipoId: string; data: string; resultado: string | null; observacao: string | null; documentoId: string | null; asoId: string | null; exameTipo: { nome: string }; aso: { tipo: string; data: string } | null }[];
   sstAsos: { id: string; tipo: string; data: string; validade: string | null; resultado: string; restricoes: string | null; medico: string | null; crm: string | null; medicoId: string | null; documentoId: string | null; exames: { exameTipoId: string; data: string; resultado: string | null; exameTipo: { nome: string } }[] }[];
   pendencias: Pendencia[];
@@ -130,6 +131,8 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
   // assinado (fecha a de histórico), fechar sem anexo e reabrir.
   type FichaAlvo = { id: string; numero: number; historico: boolean; fechadaEm: string | null; linhas: number };
   const [anexar, setAnexar] = useState<FichaAlvo | null>(null);
+  // Assinatura eletrônica na tela: linhas da entrega a assinar.
+  const [assinar, setAssinar] = useState<string[] | null>(null);
   async function patchFicha(fichaId: string, body: Record<string, unknown>) {
     const res = await fetch(`/api/sst/entregas/fichas/${fichaId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!res.ok) { const j = await res.json().catch(() => ({})); alert(j.error || "Erro ao atualizar a ficha"); }
@@ -368,7 +371,9 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                   const fechada = !!fi.fechadaEm, hist = !!fi.historico;
                   const n = f.sstEpiEntregas.filter((e) => e.ficha?.id === fi.id).length;
                   const alvo = { id: fi.id, numero: fi.numero, historico: hist, fechadaEm: fi.fechadaEm ?? null, linhas: n };
+                  const pendentes = itens.filter((i) => !i.documentoId && !i.assinatura).map((i) => i.id);
                   return [
+                    ...(pendentes.length && (hist || !termo) ? [{ label: "Assinar na tela (sem papel)", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinar(pendentes) }] : []),
                     { label: hist ? "Imprimir ficha" : "Imprimir cautela", icon: <Printer className="w-4 h-4 mr-2" />, onClick: () => setCautelaAberta(fi.id) },
                     ...(hist && !fechada ? [{ label: "Fechar ficha (papel cheio / fim do mês)", icon: <Lock className="w-4 h-4 mr-2" />, onClick: () => patchFicha(fi.id, { fechar: true }) }] : []),
                     ...(!termo ? [{ label: hist ? (fechada ? "Anexar papel assinado" : "Fechar e anexar papel assinado") : "Anexar termo assinado", icon: <Paperclip className="w-4 h-4 mr-2" />, onClick: () => setAnexar(alvo) }] : []),
@@ -384,7 +389,9 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                     </tr></thead>
                     <tbody>
                       {grupos.map((g) => {
-                        const termo = g.ficha?.documentoId ?? g.itens.find((i) => i.documentoId)?.documentoId ?? null;
+                        // Linha assinada na tela tem o próprio PDF (vale mais que o papel da ficha).
+                        const eletr = g.itens.find((i) => i.assinatura)?.assinatura ?? null;
+                        const termo = (eletr ? g.itens.find((i) => i.assinatura)?.documentoId : null) ?? g.ficha?.documentoId ?? g.itens.find((i) => i.documentoId)?.documentoId ?? null;
                         return (
                           <tr key={g.chave} className="border-t border-border/60 align-top">
                             <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{fmtData(g.data)}</td>
@@ -410,10 +417,14 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                                 })}
                               </ul>
                             </td>
-                            <td className="px-3 py-2">{!termo && g.ficha?.historico
+                            <td className="px-3 py-2">{eletr ? (
+                              <span className="inline-flex items-center gap-1.5"><DocLink id={termo} label="assinado" />
+                                <span title={`Assinado eletronicamente${eletr.assinadoEm ? ` em ${new Date(eletr.assinadoEm).toLocaleString("pt-BR")}` : ""} · código ${eletr.codigo}${eletr.seloTitular ? " · selado ICP-Brasil" : ""}`} className="inline-flex items-center gap-0.5 text-[11px] px-1 rounded border border-success/30 text-success bg-success/5"><ShieldCheck className="w-3 h-3" /> eletrônica</span></span>
+                            ) : !termo && g.ficha?.historico
                               ? (g.ficha.fechadaEm ? <span className="text-xs text-warning">aguardando arquivo</span> : <span className="text-xs text-info">ficha aberta</span>)
                               : <DocLink id={termo} label="assinado" />}</td>
                             <td className="px-2 py-2 text-right"><AcoesLinha acoes={g.ficha ? acoesFicha(g.ficha, termo, g.itens) : [
+                              ...(!termo && !eletr ? [{ label: "Assinar na tela (sem papel)", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinar(g.itens.map((i) => i.id)) }] : []),
                               { label: "Excluir entrega", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setExcluir({ tipo: "entrega", id: g.itens[0].id }), danger: true },
                             ]} /></td>
                           </tr>
@@ -667,6 +678,7 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
 
       {/* Popup da cautela (imprime na mesma aba) */}
       <CautelaEpiDialog fichaId={cautelaAberta} onClose={() => { setCautelaAberta(null); load(); }} />
+      <AssinaturaEpiDialog entregaIds={assinar} onClose={() => { setAssinar(null); load(); }} onAssinado={() => load()} />
       <Dialog open={!!anexar} onOpenChange={(o) => !o && setAnexar(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>{anexar?.historico ? (anexar.fechadaEm ? "Anexar papel assinado" : "Fechar ficha de histórico") : "Anexar termo assinado"} — nº {anexar ? String(anexar.numero).padStart(4, "0") : ""}</DialogTitle></DialogHeader>

@@ -34,7 +34,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const data = await prismaSemEscopo.$transaction(async (tx) => {
     if ("documentoId" in b) {
       const documentoId: string | null = b.documentoId || null;
-      await tx.sstEpiEntrega.updateMany({ where: { fichaId: f.id }, data: { documentoId } });
+      // Linhas assinadas eletronicamente mantêm o próprio PDF.
+      await tx.sstEpiEntrega.updateMany({ where: { fichaId: f.id, assinaturaId: null }, data: { documentoId } });
       await tx.sstEpiFicha.update({ where: { id: f.id }, data: { documentoId, assinadaEm: documentoId ? new Date() : null, atualizadoPor: auth.session.nome } });
     }
     // Papel arquivado = ficha encerrada.

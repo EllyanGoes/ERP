@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
 // { colaboradorId, data, observacoes?, avulsa?, itens: [{ epiId, quantidade, tipo, motivo?, localEstoqueId?, tamanho?, itemId? }] }
 // Padrão: as linhas entram na ficha de HISTÓRICO aberta do colaborador (assinadas
 // à mão linha a linha; a ficha abre sozinha se não houver). avulsa=true gera a
-// cautela/termo avulso dessa entrega, como antes. Resposta: { data: ficha, nova }.
+// cautela/termo avulso dessa entrega, como antes. Resposta: { data: ficha, nova, criadas }
+// (criadas = ids das linhas desta entrega — é o que a assinatura na tela cobre).
 // Item retirado antes do fim da vida útil sem motivo → 422 { precisaMotivo: [{ epiId, ate }] }.
 export async function POST(req: NextRequest) {
   const auth = await requireModulo("sst");
@@ -68,17 +69,19 @@ export async function POST(req: NextRequest) {
       } else {
         f = await fichaHistoricoAberta(tx, { empresaId, colaboradorId: b.colaboradorId, data, criadoPor: auth.session.nome });
       }
+      const criadas: string[] = [];
       for (const i of itensIn) {
         const tipo = (TIPOS_ENTREGA as readonly string[]).includes(i.tipo ?? "") ? (i.tipo as TipoEntrega) : "ENTREGA";
-        await registrarEntregaEpi(tx, {
+        const ent = await registrarEntregaEpi(tx, {
           empresaId, colaboradorId: b.colaboradorId, epi: porId.get(i.epiId)!, tipo, quantidade: Number(i.quantidade) || 1, data,
           motivo: i.motivo?.trim() || null, localEstoqueId: i.localEstoqueId || null, documentoId: null, fichaId: f.id, criadoPor: auth.session.nome,
           tamanho: i.tamanho ?? null, itemId: i.itemId ?? null,
         });
+        criadas.push(ent.id);
       }
-      return { ficha: await tx.sstEpiFicha.findUnique({ where: { id: f.id }, include: FICHA_INCLUDE }), nova: f.nova };
+      return { ficha: await tx.sstEpiFicha.findUnique({ where: { id: f.id }, include: FICHA_INCLUDE }), nova: f.nova, criadas };
     });
-    return NextResponse.json({ data: ficha.ficha, nova: ficha.nova }, { status: 201 });
+    return NextResponse.json({ data: ficha.ficha, nova: ficha.nova, criadas: ficha.criadas }, { status: 201 });
   } catch (e) {
     const pm = (e as { precisaMotivo?: unknown }).precisaMotivo;
     if (pm) return NextResponse.json({ error: "Há EPI retirado antes do fim da vida útil: informe o motivo.", precisaMotivo: pm }, { status: 422 });

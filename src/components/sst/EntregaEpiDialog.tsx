@@ -23,7 +23,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, BookOpen, CheckCircle2, ExternalLink, Printer, User, Users } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle2, ExternalLink, Printer, ShieldCheck, User, Users } from "lucide-react";
+import AssinaturaEpiDialog from "@/components/sst/AssinaturaEpiDialog";
 import Link from "next/link";
 import { PROCEDIMENTO_EPI_RETROATIVO } from "@/lib/documentacao/procedimentos-sst";
 import { fmtData, hojeISO, UploadAnexo, TIPO_ENTREGA, participaSst, type Lookups } from "@/components/sst/comum";
@@ -96,6 +97,10 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
   const [obs, setObs] = useState("");
   const [ficha, setFicha] = useState<FichaCriada | null>(null);
   const [fichaNova, setFichaNova] = useState(false);
+  // Linhas desta entrega (o que a assinatura na tela cobre) e o resultado dela.
+  const [criadas, setCriadas] = useState<string[]>([]);
+  const [assinar, setAssinar] = useState<string[] | null>(null);
+  const [assinadoCodigo, setAssinadoCodigo] = useState<string | null>(null);
   const [avulsa, setAvulsa] = useState(false);
   const [docAssinado, setDocAssinado] = useState<string | null>(null);
   const [cautela, setCautela] = useState<string | null>(null);
@@ -201,7 +206,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
     const j = await res.json().catch(() => ({}));
     setSaving(false);
     if (!res.ok) { setErro(j.error || "Erro ao registrar"); return; }
-    setFicha(j.data); setFichaNova(!!j.nova); onSaved();
+    setFicha(j.data); setFichaNova(!!j.nova); setCriadas(j.criadas ?? []); setAssinadoCodigo(null); onSaved();
   }
   async function anexarAssinado(documentoId: string | null) {
     setDocAssinado(documentoId);
@@ -252,6 +257,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
                 <p className="text-muted-foreground mt-0.5">Escreva as linhas no papel da ficha e colha a assinatura do colaborador em cada uma. Quando o papel encher (ou no fim do mês), feche a ficha e arquive o escaneado na aba Fichas.</p>
               </div>
             </div>
+            <AssinarNaTela codigo={assinadoCodigo} onAssinar={() => setAssinar(criadas)} disabled={!criadas.length} />
             {fichaNova && (
               <div className="flex items-start gap-3 rounded-lg border border-info/30 bg-info/5 p-3 text-sm">
                 <Printer className="w-5 h-5 text-info shrink-0 mt-0.5" />
@@ -275,6 +281,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
                 <p className="text-muted-foreground mt-0.5">Imprima o termo, colha a assinatura e anexe o escaneado aqui (ou depois, na aba Fichas). Sem o termo assinado a ficha fica como pendente.</p>
               </div>
             </div>
+            <AssinarNaTela codigo={assinadoCodigo} onAssinar={() => setAssinar(criadas)} disabled={!criadas.length} />
             <div className="grid grid-cols-2 gap-4">
               <div className="rounded-lg border border-border p-3 space-y-2">
                 <p className="text-xs font-semibold text-muted-foreground uppercase">1. Imprimir e assinar</p>
@@ -452,6 +459,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
         )}
       </DialogContent>
       <CautelaEpiDialog fichaId={cautela} onClose={() => setCautela(null)} />
+      <AssinaturaEpiDialog entregaIds={assinar} onClose={() => setAssinar(null)} onAssinado={(r) => { setAssinadoCodigo(r.codigo); if (r.documentoId) setDocAssinado(r.documentoId); onSaved(); }} />
       <Dialog open={procAberto} onOpenChange={setProcAberto}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader><DialogTitle className="flex items-center gap-2"><BookOpen className="w-5 h-5" /> Registrar EPI que o colaborador já recebeu</DialogTitle></DialogHeader>
@@ -527,6 +535,24 @@ function HistoricoEntregas({ entregas, onCautela }: { entregas: DetalheColab["ss
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Atalho p/ a assinatura eletrônica logo após registrar a entrega. */
+function AssinarNaTela({ codigo, onAssinar, disabled }: { codigo: string | null; onAssinar: () => void; disabled?: boolean }) {
+  if (codigo) return (
+    <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 p-3 text-sm">
+      <ShieldCheck className="w-5 h-5 text-success shrink-0" />
+      <span className="text-foreground">Assinado eletronicamente — código <b className="font-mono">{codigo}</b>. Não precisa de papel.</span>
+    </div>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+      <ShieldCheck className="w-5 h-5 text-primary shrink-0" />
+      <div className="flex-1 min-w-[14rem]"><p className="font-medium text-foreground">Assinar na tela, sem papel</p>
+        <p className="text-muted-foreground">O colaborador confirma pelo código no WhatsApp, tira uma selfie e assina com o dedo. O PDF vai para o GED.</p></div>
+      <Button onClick={onAssinar} disabled={disabled} className="gap-1.5"><ShieldCheck className="w-4 h-4" /> Assinar agora</Button>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import { cn } from "@/lib/utils";
 import {
   Loader2, MessageCircle, Send, Database, ChevronRight,
-  Wifi, WifiOff, HelpCircle, CreditCard, Receipt, Megaphone, Landmark,
+  Wifi, WifiOff, HelpCircle, CreditCard, Receipt, Megaphone, Landmark, ShieldCheck,
 } from "lucide-react";
 
 type ConnStatus = "idle" | "ok" | "error" | "unconfigured";
@@ -163,6 +163,16 @@ export default function IntegracoesPage() {
       badge:   "NF-e / SEFAZ",
       badgeCn: "bg-violet-50 dark:bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-100",
       status:  nfeStatus,
+    },
+    {
+      href:    "/configuracoes/integracoes/certificado",
+      icon:    <ShieldCheck className="w-5 h-5 text-primary" />,
+      bg:      "bg-primary/10 border-primary/20",
+      title:   "Certificado digital A1",
+      desc:    "e-CNPJ da empresa ativa — sela os PDFs assinados eletronicamente (termos de EPI)",
+      badge:   "Por empresa",
+      badgeCn: "bg-primary/10 text-primary border-primary/30",
+      status:  "idle" as const,
     },
     {
       href:    "/configuracoes/integracoes/ads",
