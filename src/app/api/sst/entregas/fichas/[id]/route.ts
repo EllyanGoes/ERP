@@ -64,6 +64,9 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
   if (!auth.ok) return auth.response;
   const f = await prisma.sstEpiFicha.findUnique({ where: { id: params.id }, include: FICHA_INCLUDE });
   if (!f) return NextResponse.json({ error: "Ficha não encontrada" }, { status: 404 });
+  const assinadas = f.itens.map((i) => i.assinaturaId).filter((x): x is string => !!x);
+  if (assinadas.length && await prismaSemEscopo.assinaturaEletronica.count({ where: { id: { in: assinadas }, status: "ASSINADA" } }))
+    return NextResponse.json({ error: "Ficha com termo assinado eletronicamente não pode ser desfeita — o termo é prova. Para corrigir, registre uma devolução." }, { status: 409 });
   await prismaSemEscopo.$transaction(async (tx) => {
     for (const it of f.itens) await estornarEstoqueEntrega(tx, it.movimentacaoEstoqueId);
     await salvarNaLixeira(tx, { empresaId: f.empresaId, tipo: "SST_REGISTRO", origemId: f.id, numero: `FICHA-${String(f.numero).padStart(4, "0")}`, descricao: `Ficha de EPI nº ${f.numero} — ${f.colaborador.nome} (${f.itens.length} itens)`, snapshot: f, apagadoPor: auth.session.nome });

@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
     const a = await criarAssinaturaEpi({
       empresaId: auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID, entregaIds: Array.isArray(b.entregaIds) ? b.entregaIds : [],
       operadorId: auth.session.sub, operadorNome: auth.session.nome, ip: ipDaRequisicao(req.headers),
-      canal: b.canal === "LINK" ? "LINK" : "PRESENCIAL", telefone: b.telefone ?? null,
+      canal: b.canal === "LINK" ? "LINK" : "PRESENCIAL", telefone: b.telefone ?? null, salvarTelefone: b.salvarTelefone === true,
     });
     let link: { url: string; mensagem: string; validoAte: string | null } | null = null;
     if (a.token) {

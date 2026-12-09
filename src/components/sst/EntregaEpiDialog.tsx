@@ -102,7 +102,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
   const [criadas, setCriadas] = useState<string[]>([]);
   const [assinar, setAssinar] = useState<string[] | null>(null);
   const [assinadoCodigo, setAssinadoCodigo] = useState<string | null>(null);
-  const [linkPara, setLinkPara] = useState<{ entregaIds: string[]; nome: string; telefone?: string | null } | null>(null);
+  const [linkPara, setLinkPara] = useState<{ entregaIds: string[]; nome: string; colaboradorId: string } | null>(null);
   const [linkEnviado, setLinkEnviado] = useState(false);
   const [avulsa, setAvulsa] = useState(false);
   const [docAssinado, setDocAssinado] = useState<string | null>(null);
@@ -260,7 +260,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
                 <p className="text-muted-foreground mt-0.5">Escreva as linhas no papel da ficha e colha a assinatura do colaborador em cada uma. Quando o papel encher (ou no fim do mês), feche a ficha e arquive o escaneado na aba Fichas.</p>
               </div>
             </div>
-            <AssinarNaTela codigo={assinadoCodigo} linkEnviado={linkEnviado} onAssinar={() => setAssinar(criadas)} onLink={() => setLinkPara({ entregaIds: criadas, nome: ficha.colaborador.nome, telefone: ficha.colaborador.telefone })} disabled={!criadas.length} />
+            <AssinarNaTela codigo={assinadoCodigo} linkEnviado={linkEnviado} onAssinar={() => setAssinar(criadas)} onLink={() => setLinkPara({ entregaIds: criadas, nome: ficha.colaborador.nome, colaboradorId: ficha.colaborador.id })} disabled={!criadas.length} />
             {fichaNova && (
               <div className="flex items-start gap-3 rounded-lg border border-info/30 bg-info/5 p-3 text-sm">
                 <Printer className="w-5 h-5 text-info shrink-0 mt-0.5" />
@@ -284,7 +284,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
                 <p className="text-muted-foreground mt-0.5">Imprima o termo, colha a assinatura e anexe o escaneado aqui (ou depois, na aba Fichas). Sem o termo assinado a ficha fica como pendente.</p>
               </div>
             </div>
-            <AssinarNaTela codigo={assinadoCodigo} linkEnviado={linkEnviado} onAssinar={() => setAssinar(criadas)} onLink={() => setLinkPara({ entregaIds: criadas, nome: ficha.colaborador.nome, telefone: ficha.colaborador.telefone })} disabled={!criadas.length} />
+            <AssinarNaTela codigo={assinadoCodigo} linkEnviado={linkEnviado} onAssinar={() => setAssinar(criadas)} onLink={() => setLinkPara({ entregaIds: criadas, nome: ficha.colaborador.nome, colaboradorId: ficha.colaborador.id })} disabled={!criadas.length} />
             <div className="grid grid-cols-2 gap-4">
               <div className="rounded-lg border border-border p-3 space-y-2">
                 <p className="text-xs font-semibold text-muted-foreground uppercase">1. Imprimir e assinar</p>

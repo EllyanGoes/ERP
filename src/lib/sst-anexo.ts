@@ -7,6 +7,7 @@ export const MAX_MB_ANEXO_SST = 25;
 
 export const CATEGORIAS_SST: Record<string, { nome: string; slug: string }> = {
   "termo-epi":      { nome: "Termo de EPI", slug: "sst-termo-epi" },
+  "adesao-assinatura": { nome: "Adesão à assinatura eletrônica", slug: "sst-adesao-assinatura" },
   "aso":            { nome: "ASO", slug: "sst-aso" },
   "exame":          { nome: "Exames complementares", slug: "sst-exame" },
   "certificado":    { nome: "Certificados de treinamento", slug: "sst-certificado" },

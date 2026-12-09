@@ -16,7 +16,7 @@ export async function lerEnvioAssinatura(req: NextRequest): Promise<{ erro: stri
   if (!Array.isArray(pontos) || pontos.flat().length < 10) return { erro: "Assinatura muito curta: assine de novo." };
   return {
     selfie: Buffer.from(await selfie.arrayBuffer()), tracoPng: Buffer.from(await traco.arrayBuffer()), traco: pontos,
-    evidencias: { userAgent: req.headers.get("user-agent") ?? evid.userAgent, tela: evid.tela, fuso: evid.fuso, idioma: evid.idioma, geo: evid.geo ?? null, geoNegada: !!evid.geoNegada },
+    evidencias: { aparelho: evid.aparelho === "EMPRESA" ? "EMPRESA" : evid.aparelho === "PROPRIO" ? "PROPRIO" : undefined, userAgent: req.headers.get("user-agent") ?? evid.userAgent, tela: evid.tela, fuso: evid.fuso, idioma: evid.idioma, geo: evid.geo ?? null, geoNegada: !!evid.geoNegada },
   };
 }
 

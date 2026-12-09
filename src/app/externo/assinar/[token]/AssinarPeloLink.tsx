@@ -12,7 +12,7 @@ type Dados = {
   empresa: string; nome: string; declaracao: string[];
   itens: { id: string; data: string; tipo: string; quantidade: number; epi: string; ca: string | null; tamanho: string | null }[];
 };
-type Etapa = "termo" | "cpf" | "selfie" | "assinar" | "enviando" | "pronto";
+type Etapa = "termo" | "aparelho" | "cpf" | "selfie" | "assinar" | "enviando" | "pronto";
 
 export default function AssinarPeloLink({ token }: { token: string }) {
   const [d, setD] = useState<Dados | null>(null);
@@ -24,6 +24,7 @@ export default function AssinarPeloLink({ token }: { token: string }) {
   const [selfie, setSelfie] = useState<Blob | null>(null);
   const [aceite, setAceite] = useState(false);
   const [codigo, setCodigo] = useState<string | null>(null);
+  const [aparelho, setAparelho] = useState<"PROPRIO" | "EMPRESA" | null>(null);
   const [traco, setTraco] = useState<Traco | null>(null);
   const [previa, setPrevia] = useState<string | null>(null);
   const [deitar, setDeitar] = useState(false);
@@ -62,7 +63,7 @@ export default function AssinarPeloLink({ token }: { token: string }) {
     fd.set("traco", new File([t.png], "traco.png", { type: "image/png" }));
     fd.set("tracoPontos", JSON.stringify(t.pontos));
     fd.set("aceite", "1");
-    fd.set("evidencias", evidenciasDoAparelho(geo, negada));
+    fd.set("evidencias", evidenciasDoAparelho(geo, negada, aparelho ?? undefined));
     const r = await fetch(`${api}/concluir`, { method: "POST", body: fd }).catch(() => null);
     const j = await r?.json().catch(() => ({})) ?? {};
     if (!r?.ok) { setErro(j.error || "Erro ao assinar. Tente de novo."); setEtapa("assinar"); return; }
@@ -84,7 +85,18 @@ export default function AssinarPeloLink({ token }: { token: string }) {
           <section className="space-y-3">
             <p className="text-sm text-foreground">Olá, <b>{d.nome.split(" ")[0]}</b>! Leia o termo e confira os EPIs que você recebeu.</p>
             <TermoEpi declaracao={d.declaracao} itens={d.itens} altura="max-h-[50vh]" />
-            <Button className="w-full h-12 text-base" onClick={() => setEtapa("cpf")}>Li e quero assinar</Button>
+            <Button className="w-full h-12 text-base" onClick={() => setEtapa("aparelho")}>Li e quero assinar</Button>
+          </section>
+        )}
+
+        {d && !encerrado && etapa === "aparelho" && (
+          <section className="space-y-3">
+            <p className="text-sm text-foreground">Em qual aparelho você está assinando?</p>
+            <Button variant="outline" className="w-full h-auto py-3 text-base justify-start text-left whitespace-normal" onClick={() => { setAparelho("EMPRESA"); setEtapa("cpf"); }}>
+              <span><b>No aparelho da empresa</b><span className="block text-xs font-normal text-muted-foreground">celular/tablet do almoxarifado ou do técnico, com o responsável pela entrega</span></span></Button>
+            <Button variant="outline" className="w-full h-auto py-3 text-base justify-start text-left whitespace-normal" onClick={() => { setAparelho("PROPRIO"); setEtapa("cpf"); }}>
+              <span><b>No meu próprio celular</b><span className="block text-xs font-normal text-muted-foreground">recebi o link no meu WhatsApp</span></span></Button>
+            <button type="button" onClick={() => setEtapa("termo")} className="w-full text-sm text-muted-foreground">Voltar ao termo</button>
           </section>
         )}
 
@@ -93,7 +105,7 @@ export default function AssinarPeloLink({ token }: { token: string }) {
             <p className="text-sm text-foreground">Digite o seu CPF para confirmar que é você.</p>
             <Input autoFocus inputMode="numeric" placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(mascaraCpf(e.target.value))} className="h-12 text-lg tracking-wide" />
             <Button className="w-full h-12 text-base gap-2" onClick={confirmarCpf} disabled={ocupado || cpf.replace(/\D/g, "").length !== 11}>{ocupado && <Loader2 className="w-4 h-4 animate-spin" />} Confirmar</Button>
-            <button type="button" onClick={() => setEtapa("termo")} className="w-full text-sm text-muted-foreground">Voltar ao termo</button>
+            <button type="button" onClick={() => setEtapa("aparelho")} className="w-full text-sm text-muted-foreground">Voltar</button>
           </section>
         )}
 

@@ -67,7 +67,7 @@ export default function SstEpisPage() {
   const [anexarFicha, setAnexarFicha] = useState<FichaRow | null>(null);
   const [delFicha, setDelFicha] = useState<FichaRow | null>(null);
   const [assinarLinhas, setAssinarLinhas] = useState<string[] | null>(null);
-  const [linkPara, setLinkPara] = useState<{ entregaIds: string[]; nome: string; telefone?: string | null } | null>(null);
+  const [linkPara, setLinkPara] = useState<{ entregaIds: string[]; nome: string; colaboradorId: string } | null>(null);
   const [verTermo, setVerTermo] = useState<string | null>(null);
   async function patchFicha(f: FichaRow, body: Record<string, unknown>) {
     const res = await fetch(`/api/sst/entregas/fichas/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -80,7 +80,7 @@ export default function SstEpisPage() {
     await fetch(`/api/sst/entregas/fichas/${anexarFicha.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ documentoId }) });
     setAnexarFicha(null); load();
   }
-  async function excluirFicha() { if (!delFicha) return; setSaving(true); await fetch(`/api/sst/entregas/fichas/${delFicha.id}`, { method: "DELETE" }); setSaving(false); setDelFicha(null); load(); }
+  async function excluirFicha() { if (!delFicha) return; setSaving(true); const r = await fetch(`/api/sst/entregas/fichas/${delFicha.id}`, { method: "DELETE" }); const j = r.ok ? null : await r.json().catch(() => ({})); setSaving(false); setDelFicha(null); load(); if (j) alert(j.error || "Não foi possível desfazer."); }
 
   // form
   const [open, setOpen] = useState(false);
@@ -159,7 +159,7 @@ export default function SstEpisPage() {
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <AcoesLinha acoes={[
                         ...(linhasPendentes(f).length ? [
-                          { label: linhasPendentes(f).some((i) => i.link) ? "Gerar novo link p/ o celular" : "Enviar link p/ o celular", icon: <Smartphone className="w-4 h-4 mr-2" />, onClick: () => setLinkPara({ entregaIds: linhasPendentes(f).map((i) => i.id), nome: f.colaborador.nome, telefone: f.colaborador.telefone }) },
+                          { label: linhasPendentes(f).some((i) => i.link) ? "Gerar novo link p/ o celular" : "Enviar link p/ o celular", icon: <Smartphone className="w-4 h-4 mr-2" />, onClick: () => setLinkPara({ entregaIds: linhasPendentes(f).map((i) => i.id), nome: f.colaborador.nome, colaboradorId: f.colaborador.id }) },
                           { label: "Assinar aqui na tela", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinarLinhas(linhasPendentes(f).map((i) => i.id)) },
                         ] : []),
                         ...assinaturasDa(f).map((a, k) => ({ label: assinaturasDa(f).length > 1 ? `Ver termo assinado (${k + 1})` : "Ver termo assinado", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setVerTermo(a.id), separadorAntes: k === 0 && linhasPendentes(f).length > 0 })),
@@ -167,7 +167,7 @@ export default function SstEpisPage() {
                         ...(f.historico && !f.fechadaEm ? [{ label: "Fechar ficha (papel cheio / fim do mês)", icon: <Lock className="w-4 h-4 mr-2" />, onClick: () => patchFicha(f, { fechar: true }) }] : []),
                         ...(!f.documentoId ? [{ label: f.historico ? (f.fechadaEm ? "Anexar papel assinado" : "Fechar e anexar papel assinado") : "Anexar termo em papel (escaneado)", icon: <Paperclip className="w-4 h-4 mr-2" />, onClick: () => setAnexarFicha(f) }] : []),
                         ...(f.historico && f.fechadaEm ? [{ label: "Reabrir ficha", icon: <LockOpen className="w-4 h-4 mr-2" />, onClick: () => patchFicha(f, { reabrir: true }) }] : []),
-                        { label: "Desfazer ficha", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setDelFicha(f), danger: true, separadorAntes: true },
+                        ...(assinaturasDa(f).length ? [] : [{ label: "Desfazer ficha", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setDelFicha(f), danger: true, separadorAntes: true }]),
                       ]} />
                     </td>
                   </tr>

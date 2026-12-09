@@ -162,8 +162,8 @@ export const PadAssinatura = forwardRef<PadHandle, { desabilitado?: boolean; che
 });
 
 /** Evidências do aparelho enviadas junto (o servidor grava IP e user-agent por conta própria). */
-export function evidenciasDoAparelho(geo: { lat: number; lng: number; precisao: number } | null, geoNegada: boolean) {
-  return JSON.stringify({ userAgent: navigator.userAgent, tela: `${screen.width}x${screen.height}@${devicePixelRatio}`, fuso: Intl.DateTimeFormat().resolvedOptions().timeZone, idioma: navigator.language, geo, geoNegada });
+export function evidenciasDoAparelho(geo: { lat: number; lng: number; precisao: number } | null, geoNegada: boolean, aparelho?: "PROPRIO" | "EMPRESA") {
+  return JSON.stringify({ aparelho, userAgent: navigator.userAgent, tela: `${screen.width}x${screen.height}@${devicePixelRatio}`, fuso: Intl.DateTimeFormat().resolvedOptions().timeZone, idioma: navigator.language, geo, geoNegada });
 }
 
 /** Localização opcional (negar não bloqueia). */

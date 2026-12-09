@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prismaSemEscopo } from "@/lib/prisma";
-import { MAX_MB_DOCUMENTO, podeVerDocumento, registrarLogDocumento, salvarArquivoDocumento } from "@/lib/documentos";
+import { documentoAssinadoEletronicamente, MSG_DOC_ASSINADO, MAX_MB_DOCUMENTO, podeVerDocumento, registrarLogDocumento, salvarArquivoDocumento } from "@/lib/documentos";
 
 // POST /api/documentos/[id]/versoes — nova via (vira a vigente). Se o documento
 // estava EM_RENOVACAO e a nova validade é futura, volta a VIGENTE (fluxo Renovar).
@@ -17,6 +17,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!doc || !podeVerDocumento(auth.session, doc)) {
     return NextResponse.json({ error: "Documento não encontrado" }, { status: 404 });
   }
+  if (await documentoAssinadoEletronicamente(doc.id)) return NextResponse.json({ error: MSG_DOC_ASSINADO }, { status: 409 });
 
   const form = await req.formData();
   const file = form.get("file") as File | null;

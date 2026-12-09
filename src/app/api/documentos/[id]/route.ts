@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireLeituraDocumento, requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import {
-  caminhosPastas, carregarDocumentoCompleto, excluirDocumentoParaLixeira, faltaValidade, podeVerDocumento,
+  caminhosPastas, carregarDocumentoCompleto, documentoAssinadoEletronicamente, excluirDocumentoParaLixeira, MSG_DOC_ASSINADO, faltaValidade, podeVerDocumento,
   registrarLogDocumento, statusDerivado,
 } from "@/lib/documentos";
 
@@ -115,6 +115,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
   if (!doc || !podeVerDocumento(auth.session, doc)) {
     return NextResponse.json({ error: "Documento não encontrado" }, { status: 404 });
   }
+  if (await documentoAssinadoEletronicamente(doc.id)) return NextResponse.json({ error: MSG_DOC_ASSINADO }, { status: 409 });
 
   await excluirDocumentoParaLixeira(doc, auth.session);
   return NextResponse.json({ ok: true });

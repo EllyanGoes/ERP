@@ -150,7 +150,7 @@ export default function DocumentoDetalhe({
 
   async function excluir(): Promise<string | null> {
     const res = await fetch(`/api/documentos/${id}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) return "Não foi possível excluir.";
+    if (!res?.ok) return (await res?.json().catch(() => null))?.error || "Não foi possível excluir.";
     onMudou?.();
     if (modo === "overlay") onFechar?.(); else router.push("/documentos");
     return null;

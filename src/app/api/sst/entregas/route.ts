@@ -90,6 +90,8 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get("id") ?? "";
   const e = await prisma.sstEpiEntrega.findUnique({ where: { id }, include: INCLUDE });
   if (!e) return NextResponse.json({ error: "Entrega não encontrada" }, { status: 404 });
+  if (e.assinaturaId && await prismaSemEscopo.assinaturaEletronica.count({ where: { id: e.assinaturaId, status: "ASSINADA" } }))
+    return NextResponse.json({ error: "Entrega com termo assinado eletronicamente não pode ser excluída — o termo é prova. Para corrigir, registre uma devolução." }, { status: 409 });
   await prismaSemEscopo.$transaction(async (tx) => {
     await estornarEstoqueEntrega(tx, e.movimentacaoEstoqueId);
     await salvarNaLixeira(tx, { empresaId: e.empresaId, tipo: "SST_REGISTRO", origemId: e.id, numero: null, descricao: `Entrega de EPI ${e.epi.nome} — ${e.colaborador.nome}`, snapshot: e, apagadoPor: auth.session.nome });

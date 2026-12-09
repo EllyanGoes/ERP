@@ -10,8 +10,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { CheckCircle2, FileText, Loader2, ShieldCheck, UserCheck } from "lucide-react";
-import { PadAssinatura, Selfie, evidenciasDoAparelho, mascaraCpf, useLocalizacao, type PadHandle } from "@/components/assinatura/Captura";
+import { CheckCircle2, FileText, Loader2, PenLine, ShieldCheck, UserCheck } from "lucide-react";
+import { AssinaturaDeitada, PadAssinatura, Selfie, evidenciasDoAparelho, mascaraCpf, pedirTelaDeitada, useLocalizacao, type PadHandle, type Traco } from "@/components/assinatura/Captura";
 import { Aceite, TermoEpi } from "@/components/assinatura/TermoEpi";
 
 type Item = { id: string; data: string; tipo: string; quantidade: number; epi: string; ca: string | null; tamanho: string | null };
@@ -38,13 +38,20 @@ export default function AssinaturaEpiDialog({ entregaIds, onClose, onAssinado }:
   const [aceite, setAceite] = useState(false);
   const [res, setRes] = useState<Resultado | null>(null);
   const pad = useRef<PadHandle>(null);
+  // Celular (do almoxarife/técnico): assinatura em tela cheia, deitado.
+  const [celular, setCelular] = useState(false);
+  useEffect(() => { setCelular(window.matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600); }, []);
+  const [deitar, setDeitar] = useState(false);
+  const [traco, setTraco] = useState<Traco | null>(null);
+  const [previa, setPrevia] = useState<string | null>(null);
+  useEffect(() => () => { if (previa) URL.revokeObjectURL(previa); }, [previa]);
   const { geo, negada } = useLocalizacao(etapa === "assinar");
   const chave = entregaIds?.join(",") ?? "";
 
   useEffect(() => {
     if (!chave) return;
     let vivo = true;
-    setA(null); setEtapa("termo"); setErro(""); setCpf(""); setSelfie(null); setAceite(false); setRes(null);
+    setA(null); setEtapa("termo"); setErro(""); setCpf(""); setSelfie(null); setAceite(false); setRes(null); setTraco(null); setPrevia(null);
     fetch("/api/sst/assinaturas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entregaIds: chave.split(","), canal: "PRESENCIAL" }) })
       .then(async (r) => { const j = await r.json().catch(() => ({})); if (!vivo) return; if (!r.ok) { setErro(j.error || "Erro ao abrir a assinatura"); return; } setA(j.data); })
       .catch(() => vivo && setErro("Sem conexão."));
@@ -67,9 +74,9 @@ export default function AssinaturaEpiDialog({ entregaIds, onClose, onAssinado }:
   }
   async function concluir() {
     if (!a || !selfie) return;
-    if (!pad.current || pad.current.vazio()) { setErro("Peça ao colaborador para assinar no quadro."); return; }
+    if (!celular && (!pad.current || pad.current.vazio())) { setErro("Peça ao colaborador para assinar no quadro."); return; }
     if (!aceite) { setErro("Marque o aceite antes de concluir."); return; }
-    const t = await pad.current.exportar();
+    const t = celular ? traco : await pad.current!.exportar();
     if (!t) { setErro("Assinatura muito curta: assine de novo."); return; }
     setEtapa("enviando"); setErro("");
     const fd = new FormData();
@@ -77,7 +84,7 @@ export default function AssinaturaEpiDialog({ entregaIds, onClose, onAssinado }:
     fd.set("traco", new File([t.png], "traco.png", { type: "image/png" }));
     fd.set("tracoPontos", JSON.stringify(t.pontos));
     fd.set("aceite", "1");
-    fd.set("evidencias", evidenciasDoAparelho(geo, negada));
+    fd.set("evidencias", evidenciasDoAparelho(geo, negada, "EMPRESA"));
     const r = await fetch(`/api/sst/assinaturas/${a.id}/concluir`, { method: "POST", body: fd }).catch(() => null);
     const j = await r?.json().catch(() => ({})) ?? {};
     if (!r?.ok) { setErro(j.error || "Erro ao concluir"); setEtapa("assinar"); return; }
@@ -88,7 +95,9 @@ export default function AssinaturaEpiDialog({ entregaIds, onClose, onAssinado }:
   const idx = ETAPAS.findIndex((e) => e.k === etapa);
 
   return (
-    <Dialog open={aberto} onOpenChange={(o) => { if (!o && etapa !== "enviando") fechar(); }}>
+    <>
+    <AssinaturaDeitada aberto={deitar} onFechar={() => setDeitar(false)} onPronto={(t) => { setTraco(t); setPrevia(URL.createObjectURL(t.png)); setDeitar(false); setErro(""); }} />
+    <Dialog open={aberto && !deitar} onOpenChange={(o) => { if (!o && etapa !== "enviando" && !deitar) fechar(); }}>
       <DialogContent className="sm:max-w-3xl max-h-[96vh] overflow-y-auto">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-primary" /> Assinar na tela — recebimento de EPI</DialogTitle></DialogHeader>
 
@@ -138,11 +147,18 @@ export default function AssinaturaEpiDialog({ entregaIds, onClose, onAssinado }:
         {c && (etapa === "assinar" || etapa === "enviando") && (
           <div className="space-y-3">
             <p className="text-sm text-foreground">{c.colaborador.nome}, assine com o dedo no quadro abaixo.</p>
-            <PadAssinatura ref={pad} desabilitado={etapa === "enviando"} />
+            {!celular ? <PadAssinatura ref={pad} desabilitado={etapa === "enviando"} />
+              : !traco ? <Button className="w-full h-14 text-base gap-2" onClick={() => { pedirTelaDeitada(); setDeitar(true); }}><PenLine className="w-5 h-5" /> Assinar com o celular deitado</Button>
+              : <div className="space-y-1.5">
+                  {previa && <div className="rounded-lg border border-border bg-white p-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={previa} alt="Assinatura" className="mx-auto max-h-28 w-auto" /></div>}
+                  <button type="button" disabled={etapa === "enviando"} onClick={() => { pedirTelaDeitada(); setDeitar(true); }} className="text-sm text-info underline">Refazer a assinatura</button>
+                </div>}
             <Aceite n={c.itens.length} marcado={aceite} onChange={setAceite} desabilitado={etapa === "enviando"} />
             <p className="text-[11px] text-muted-foreground">{geo ? `Localização registrada (precisão ~${Math.round(geo.precisao)} m).` : negada ? "Localização não autorizada pelo aparelho — a assinatura segue sem ela." : "Obtendo localização…"}</p>
             <DialogFooter><Button variant="outline" onClick={() => setEtapa("selfie")} disabled={etapa === "enviando"}>Voltar</Button>
-              <Button onClick={concluir} disabled={etapa === "enviando" || !aceite} className="gap-1.5">{etapa === "enviando" ? <><Loader2 className="w-4 h-4 animate-spin" /> Gerando o documento…</> : <><ShieldCheck className="w-4 h-4" /> Assinar</>}</Button></DialogFooter>
+              <Button onClick={concluir} disabled={etapa === "enviando" || !aceite || (celular && !traco)} className="gap-1.5">{etapa === "enviando" ? <><Loader2 className="w-4 h-4 animate-spin" /> Gerando o documento…</> : <><ShieldCheck className="w-4 h-4" /> Assinar</>}</Button></DialogFooter>
           </div>
         )}
 
@@ -165,5 +181,6 @@ export default function AssinaturaEpiDialog({ entregaIds, onClose, onAssinado }:
         {erro && !a && <DialogFooter><Button variant="outline" onClick={onClose}>Fechar</Button></DialogFooter>}
       </DialogContent>
     </Dialog>
+    </>
   );
 }

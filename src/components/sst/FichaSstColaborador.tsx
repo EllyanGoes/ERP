@@ -22,6 +22,7 @@ import { Loader2, HardHat, Stethoscope, Trash2, Plus, Printer, GraduationCap, Fi
 import AssinaturaEpiDialog from "@/components/sst/AssinaturaEpiDialog";
 import EnviarLinkAssinaturaDialog from "@/components/sst/EnviarLinkAssinaturaDialog";
 import TermoAssinadoDialog from "@/components/sst/TermoAssinadoDialog";
+import { FaixaAdesao } from "@/components/sst/AdesaoAssinatura";
 import { Semaforo, SeloAfastado, UploadAnexo, DocLink, AcoesLinha, fmtData, hojeISO, useLookups, TIPO_ASO, RESULTADO_ASO, TIPO_ENTREGA, type Pendencia } from "@/components/sst/comum";
 import EntregaEpiDialog from "@/components/sst/EntregaEpiDialog";
 import CautelaEpiDialog from "@/components/sst/CautelaEpiDialog";
@@ -40,6 +41,7 @@ type Ficha = {
   fichaAberta: { id: string; numero: number; data: string; _count: { itens: number } } | null;
   linksPendentes?: { id: string; validoAte: string; enviadoEm: string; entregaIds: string[] }[];
   telefone?: string | null;
+  adesaoAssinaturaEm?: string | null; adesaoAssinaturaDocId?: string | null; adesaoAssinaturaTelefone?: string | null;
   episStatus: { epi: { id: string; nome: string; vidaUtilDias: number | null; ca: string | null; descartavel?: boolean }; obrigatorio: boolean; quantidade: number; entregaVigente: { data: string; vencimentoUso: string | null } | null }[];
 };
 type Funcao = { id: string; nome: string; ativo: boolean };
@@ -238,8 +240,10 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
     if (!excluir) return;
     setSalvando(true);
     const url = excluir.tipo === "entrega" ? `/api/sst/entregas?id=${excluir.id}` : excluir.tipo === "ficha" ? `/api/sst/entregas/fichas/${excluir.id}` : excluir.tipo === "exame" ? `/api/sst/exames/${excluir.id}` : `/api/sst/asos/${excluir.id}`;
-    await fetch(url, { method: "DELETE" }).catch(() => {});
+    const r = await fetch(url, { method: "DELETE" }).catch(() => null);
+    const j = r && !r.ok ? await r.json().catch(() => ({})) : null;
     setSalvando(false); setExcluir(null); load();
+    if (r && !r.ok) alert(j?.error || "Não foi possível excluir.");
   }
 
   if (loading) return <div className="flex justify-center py-24"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>;
@@ -352,6 +356,7 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                     )}
                   </Card>
                   <Secao>Entregas e registros</Secao>
+                  <div className="mb-3"><FaixaAdesao c={f} onMudou={load} /></div>
                   <Card icon={<HardHat className="w-4 h-4" />} titulo={`Entregas de EPI${nEntregas ? ` · ${nEntregas}` : ""}`}
                     acao={<Button size="sm" onClick={() => abrirEntrega()} className="gap-1.5 bg-blue-600 hover:bg-blue-700"><Plus className="w-3.5 h-3.5" /> Entrega</Button>}>
               {f.fichaAberta && (
@@ -390,8 +395,8 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                     ...(hist && !fechada ? [{ label: "Fechar ficha (papel cheio / fim do mês)", icon: <Lock className="w-4 h-4 mr-2" />, onClick: () => patchFicha(fi.id, { fechar: true }) }] : []),
                     ...(!termo ? [{ label: hist ? (fechada ? "Anexar papel assinado" : "Fechar e anexar papel assinado") : "Anexar termo em papel (escaneado)", icon: <Paperclip className="w-4 h-4 mr-2" />, onClick: () => setAnexar(alvo) }] : []),
                     ...(hist && fechada ? [{ label: "Reabrir ficha", icon: <LockOpen className="w-4 h-4 mr-2" />, onClick: () => patchFicha(fi.id, { reabrir: true }) }] : []),
-                    ...(hist ? [{ label: "Excluir esta entrega", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setExcluir({ tipo: "entrega", id: itens[0].id }), danger: true, separadorAntes: true }] : []),
-                    { label: "Desfazer ficha", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setExcluir({ tipo: "ficha", id: fi.id }), danger: true, separadorAntes: !hist },
+                    ...(hist && !itens[0].assinatura ? [{ label: "Excluir esta entrega", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setExcluir({ tipo: "entrega", id: itens[0].id }), danger: true, separadorAntes: true }] : []),
+                    ...(eletrs.length && !hist ? [] : [{ label: "Desfazer ficha", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setExcluir({ tipo: "ficha", id: fi.id }), danger: true, separadorAntes: !hist }]),
                   ];
                 };
                 return (
@@ -443,7 +448,7 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                                 { label: "Enviar link p/ o celular", icon: <Smartphone className="w-4 h-4 mr-2" />, onClick: () => setLinkPara(g.itens.map((i) => i.id)) },
                                 { label: "Assinar aqui na tela", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinar(g.itens.map((i) => i.id)) },
                               ] : []),
-                              { label: "Excluir entrega", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setExcluir({ tipo: "entrega", id: g.itens[0].id }), danger: true },
+                              ...(eletr ? [] : [{ label: "Excluir entrega", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setExcluir({ tipo: "entrega", id: g.itens[0].id }), danger: true }]),
                             ]} /></td>
                           </tr>
                         );
@@ -697,7 +702,7 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
       {/* Popup da cautela (imprime na mesma aba) */}
       <CautelaEpiDialog fichaId={cautelaAberta} onClose={() => { setCautelaAberta(null); load(); }} />
       <TermoAssinadoDialog assinaturaId={verTermo} onClose={() => setVerTermo(null)} />
-      <EnviarLinkAssinaturaDialog alvo={linkPara ? { entregaIds: linkPara, nome: f.nome, telefone: f.telefone } : null} onClose={() => { setLinkPara(null); load(); }} />
+      <EnviarLinkAssinaturaDialog alvo={linkPara ? { entregaIds: linkPara, nome: f.nome, colaboradorId: f.id } : null} onClose={() => { setLinkPara(null); load(); }} />
       <AssinaturaEpiDialog entregaIds={assinar} onClose={() => { setAssinar(null); load(); }} onAssinado={() => load()} />
       <Dialog open={!!anexar} onOpenChange={(o) => !o && setAnexar(null)}>
         <DialogContent className="sm:max-w-lg">

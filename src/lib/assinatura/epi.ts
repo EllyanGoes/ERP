@@ -42,7 +42,7 @@ export function textoDeclaracao(c: Pick<ConteudoEpi, "empresa" | "colaborador" |
  * do link (vale LINK_VALIDADE_H) p/ o celular informado. Cancela só pendente que
  * cubra alguma das MESMAS linhas (link de outra entrega continua valendo).
  */
-export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: string[]; operadorId: string; operadorNome: string; ip: string | null; canal?: "PRESENCIAL" | "LINK"; telefone?: string | null }) {
+export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: string[]; operadorId: string; operadorNome: string; ip: string | null; canal?: "PRESENCIAL" | "LINK"; telefone?: string | null; salvarTelefone?: boolean }) {
   const canal = p.canal === "LINK" ? "LINK" : "PRESENCIAL";
   const tel = canal === "LINK" ? celularBr(p.telefone) : null;
   if (canal === "LINK" && !tel) throw new Error("Informe o celular do colaborador com DDD (11 dígitos).");
@@ -108,8 +108,8 @@ export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: str
     await registrarEvento(tx, a.id, "CRIADA", { titulo, itens: ids.length, operador: p.operadorNome, canal }, p.ip);
     if (token) {
       await registrarEvento(tx, a.id, "LINK_GERADO", { celular: mascararCelular(tel), validoAte: a.linkExpiraEm?.toISOString() ?? null, por: p.operadorNome }, p.ip);
-      // Celular novo/diferente vai p/ o cadastro (fica na trilha).
-      if (celularBr(colab.telefone) !== tel) {
+      // Celular só vai p/ o cadastro quando o técnico confirma (fica na trilha).
+      if (p.salvarTelefone && celularBr(colab.telefone) !== tel) {
         await tx.colaborador.update({ where: { id: colaboradorId }, data: { telefone: tel!.slice(2) } });
         await registrarEvento(tx, a.id, "TELEFONE_CADASTRADO", { anterior: colab.telefone ? mascararCelular(celularBr(colab.telefone)) : null, novo: mascararCelular(tel), por: p.operadorNome }, p.ip);
       }
@@ -144,7 +144,9 @@ export async function assinaturaPorToken(token: string) {
   return prismaSemEscopo.assinaturaEletronica.findUnique({ where: { linkTokenHash: hashToken(token) } });
 }
 
-export type EvidenciasCliente = { userAgent?: string; tela?: string; fuso?: string; idioma?: string; geo?: { lat: number; lng: number; precisao: number } | null; geoNegada?: boolean };
+/** aparelho: onde a assinatura foi feita — PROPRIO (celular do colaborador) ou
+ *  EMPRESA (aparelho da empresa, com o responsável). No link, o próprio signatário responde. */
+export type EvidenciasCliente = { aparelho?: "PROPRIO" | "EMPRESA"; userAgent?: string; tela?: string; fuso?: string; idioma?: string; geo?: { lat: number; lng: number; precisao: number } | null; geoNegada?: boolean };
 
 /**
  * Conclui: grava selfie/traço, monta o PDF com o protocolo, sela com o A1 da
@@ -175,7 +177,7 @@ export async function concluirAssinaturaEpi(p: {
       where: { id: a.id },
       data: { selfieUrl: selfie.url, selfieHash, tracoUrl: traco.url, tracoHash, traco: p.traco as Prisma.InputJsonValue, evidencias: evid as Prisma.InputJsonValue, assinadoEm: agora },
     });
-    await registrarEvento(tx, a.id, "ASSINADA", { selfieHash, tracoHash, geo: p.evidencias.geo ?? null, userAgent: p.evidencias.userAgent ?? null }, p.ip);
+    await registrarEvento(tx, a.id, "ASSINADA", { selfieHash, tracoHash, aparelho: aparelhoDe(a.canal, p.evidencias), geo: p.evidencias.geo ?? null, userAgent: p.evidencias.userAgent ?? null }, p.ip);
   });
   const eventos = await prismaSemEscopo.assinaturaEvento.findMany({ where: { assinaturaId: a.id }, orderBy: { seq: "asc" } });
 
@@ -206,18 +208,26 @@ export async function concluirAssinaturaEpi(p: {
   const ev1 = (t: string) => eventos.find((e) => e.tipo === t);
   const linkGerado = ev1("LINK_GERADO"), linkAberto = ev1("LINK_ABERTO"), idOk = [...eventos].reverse().find((e) => e.tipo === "IDENTIDADE_CONFIRMADA");
   const porLink = a.canal === "LINK";
+  const empresaAparelho = aparelhoDe(a.canal, ev) === "EMPRESA";
+  const op = a.operadorNome ?? "responsável pela entrega";
+  const comoFoi = !porLink
+    ? `o documento foi assinado presencialmente em aparelho da empresa, conduzido por ${op}`
+    : empresaAparelho
+      ? `o link de assinatura foi gerado por ${op} e o documento foi assinado presencialmente em aparelho da empresa, com o responsável pela entrega (declarado na assinatura)`
+      : "o documento foi enviado por link ao celular do signatário (WhatsApp) e assinado no próprio aparelho dele (declarado na assinatura)";
+  const forma = !porLink ? "presencial — aparelho da empresa" : empresaAparelho ? "link aberto em aparelho da empresa (presencial)" : "link no celular do próprio colaborador";
   const EV_TXT: Record<string, string> = {
-    CRIADA: "Documento gerado para assinatura", LINK_GERADO: "Link de assinatura gerado para o celular do colaborador", LINK_ABERTO: "Link aberto pelo signatário",
+    CRIADA: "Documento gerado para assinatura", LINK_GERADO: "Link de assinatura gerado para o celular do colaborador", LINK_ABERTO: "Link aberto",
     IDENTIDADE_ERRADA: "CPF informado não confere", IDENTIDADE_CONFIRMADA: "Identidade confirmada (CPF)", TELEFONE_CADASTRADO: "Celular cadastrado/alterado",
     ASSINADA: "Selfie e assinatura registradas", CANCELADA: "Cancelada",
   };
   const protocolo: Bloco[] = [
     { t: "titulo", texto: "Protocolo de assinatura eletrônica" },
-    { t: "par", texto: `Assinatura eletrônica avançada (Lei nº 14.063/2020, art. 4º, II, e MP nº 2.200-2/2001, art. 10, § 2º): ${porLink ? "o documento foi enviado por link exclusivo ao celular do signatário (WhatsApp) e assinado no aparelho dele" : "o documento foi assinado presencialmente no aparelho do responsável pela entrega"}, com identidade confirmada pelo CPF, selfie, assinatura manuscrita digital, data/hora do servidor, IP, aparelho e localização. Qualquer alteração deste arquivo é detectável pelo hash abaixo e pelo selo digital.`, tamanho: 8.5, cor: "cinza" },
+    { t: "par", texto: `Assinatura eletrônica avançada (Lei nº 14.063/2020, art. 4º, II, e MP nº 2.200-2/2001, art. 10, § 2º): ${comoFoi}, com identidade confirmada pelo CPF, selfie, assinatura manuscrita digital, data/hora do servidor, IP, aparelho e localização. Qualquer alteração deste arquivo é detectável pelo hash abaixo e pelo selo digital.`, tamanho: 8.5, cor: "cinza" },
     { t: "secao", texto: "Documento" },
     { t: "campos", colunas: 1, pares: [["Título", a.titulo], ["Código de verificação", a.codigo], ["Verificar em", urlVerif], ["SHA-256 do conteúdo assinado", a.conteudoHash]] },
     { t: "secao", texto: "Signatário" },
-    { t: "campos", pares: [["Nome", c.colaborador.nome], ["CPF", fmtCpf(c.colaborador.cpf)], ["Forma", porLink ? "link no celular do colaborador" : "presencial (aparelho do técnico)"], ["Celular do link", porLink ? mascararCelular(a.telefone) : "—"], ["Link enviado", linkGerado ? fmtDataHora(linkGerado.criadoEm) : "—"], ["Link aberto", linkAberto ? fmtDataHora(linkAberto.criadoEm) : "—"], ["Identidade", idOk ? `CPF confirmado em ${fmtDataHora(idOk.criadoEm)}` : "—"], ["Assinado em", `${fmtDataHora(agora)} (Brasília) · ${agora.toISOString()} UTC`]] },
+    { t: "campos", pares: [["Nome", c.colaborador.nome], ["CPF", fmtCpf(c.colaborador.cpf)], ["Forma", forma], ["Celular do link", porLink ? mascararCelular(a.telefone) : "—"], ["Link enviado", linkGerado ? fmtDataHora(linkGerado.criadoEm) : "—"], ["Link aberto", linkAberto ? fmtDataHora(linkAberto.criadoEm) : "—"], ["Identidade", idOk ? `CPF confirmado em ${fmtDataHora(idOk.criadoEm)}` : "—"], ["Assinado em", `${fmtDataHora(agora)} (Brasília) · ${agora.toISOString()} UTC`]] },
     { t: "imagens", itens: [{ rotulo: "Selfie no momento da assinatura", jpg: p.selfie }, { rotulo: "Assinatura manuscrita (traço)", png: p.tracoPng }] },
     { t: "campos", colunas: 1, pares: [["SHA-256 da selfie", selfieHash], ["SHA-256 do traço", tracoHash]] },
     { t: "secao", texto: "Ambiente" },
@@ -259,4 +269,11 @@ export async function concluirAssinaturaEpi(p: {
     }
   });
   return { codigo: a.codigo, pdfUrl: pdf.url, pdfHash, selado, documentoId, urlVerificacao: urlVerif };
+}
+
+/** Onde foi assinado: presencial é sempre aparelho da empresa; no link vale o que
+ *  o signatário respondeu (sem resposta = registros antigos, tratados como próprio). */
+export function aparelhoDe(canal: string, ev: { aparelho?: string } | null | undefined): "PROPRIO" | "EMPRESA" {
+  if (canal !== "LINK") return "EMPRESA";
+  return ev?.aparelho === "EMPRESA" ? "EMPRESA" : "PROPRIO";
 }

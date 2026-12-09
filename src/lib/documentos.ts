@@ -209,6 +209,12 @@ export function carregarDocumentoCompleto(id: string) {
 }
 export type DocumentoCompleto = NonNullable<Awaited<ReturnType<typeof carregarDocumentoCompleto>>>;
 
+/** Termo assinado eletronicamente é prova: não se exclui nem ganha nova versão (guarda sem prazo). */
+export const MSG_DOC_ASSINADO = "Documento assinado eletronicamente: é prova e fica guardado para sempre — não pode ser excluído nem substituído.";
+export async function documentoAssinadoEletronicamente(id: string): Promise<boolean> {
+  return (await prismaSemEscopo.assinaturaEletronica.count({ where: { documentoId: id, status: "ASSINADA" } })) > 0;
+}
+
 /**
  * Exclui o documento gravando o snapshot na Lixeira (restaurável em
  * /admin/lixeira). Arquivos do Drive vão para _lixeira/ (best-effort, fora da tx).
@@ -218,6 +224,7 @@ export async function excluirDocumentoParaLixeira(
   doc: DocumentoCompleto,
   session: Pick<SessionPayload, "nome" | "activeEmpresaId">,
 ): Promise<void> {
+  if (await documentoAssinadoEletronicamente(doc.id)) throw new Error(MSG_DOC_ASSINADO);
   await prismaSemEscopo.$transaction(async (tx) => {
     await salvarNaLixeira(tx, {
       empresaId: doc.empresaId ?? session.activeEmpresaId ?? EMPRESA_PADRAO_ID,
