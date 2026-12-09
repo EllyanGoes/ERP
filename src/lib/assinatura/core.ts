@@ -22,6 +22,28 @@ export function jsonCanonico(v: unknown): string {
   return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${jsonCanonico(o[k])}`).join(",")}}`;
 }
 
+/**
+ * Números com muitas casas (ex.: precisão do GPS 13.534000396728516) voltam do
+ * jsonb arredondados na última casa e quebram o hash. Tudo que vai p/ o hash E
+ * p/ o banco passa por aqui antes: decimais ficam com 12 algarismos significativos.
+ */
+export function normalizarNumeros<T>(v: T): T {
+  if (typeof v === "number") return (Number.isInteger(v) || !Number.isFinite(v) ? v : Number(v.toPrecision(12))) as T;
+  if (v === null || typeof v !== "object" || v instanceof Date) return v;
+  if (Array.isArray(v)) return v.map(normalizarNumeros) as T;
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, normalizarNumeros(x)])) as T;
+}
+
+/** Hash dos eventos gravados ANTES da normalização: o decimal veio de float32
+ *  (precisão do GPS) e o jsonb o devolveu arredondado na 16ª casa — Math.fround
+ *  recupera o valor exato original. Só serve p/ conferir, nunca p/ gravar. */
+function numerosFloat32(v: unknown): unknown {
+  if (typeof v === "number") { const f = Math.fround(v); return !Number.isInteger(v) && Math.abs(f - v) <= Math.abs(v) * 1e-14 ? f : v; }
+  if (v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map(numerosFloat32);
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, numerosFloat32(x)]));
+}
+
 // Sem 0/O/1/I/L p/ ditar sem erro.
 const ALFABETO = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 /** Código público de verificação: XXXX-XXXX-XXXX (~60 bits). */
@@ -65,7 +87,8 @@ type Tx = Prisma.TransactionClient | typeof prismaSemEscopo;
  * Acrescenta um evento à trilha (encadeado ao anterior). O 1º evento encadeia
  * no conteudoHash da assinatura. A tabela recusa UPDATE/DELETE (trigger).
  */
-export async function registrarEvento(tx: Tx, assinaturaId: string, tipo: string, dados: Record<string, unknown> | null = null, ip: string | null = null) {
+export async function registrarEvento(tx: Tx, assinaturaId: string, tipo: string, dadosIn: Record<string, unknown> | null = null, ip: string | null = null) {
+  const dados = dadosIn ? normalizarNumeros(dadosIn) : null;
   const ult = await tx.assinaturaEvento.findFirst({ where: { assinaturaId }, orderBy: { seq: "desc" }, select: { seq: true, hash: true } });
   const base = ult ? null : await tx.assinaturaEletronica.findUnique({ where: { id: assinaturaId }, select: { conteudoHash: true } });
   const seq = (ult?.seq ?? 0) + 1;
@@ -84,7 +107,8 @@ export async function cadeiaIntegra(assinaturaId: string): Promise<boolean> {
   for (let i = 0; i < evs.length; i++) {
     const e = evs[i];
     if (e.seq !== i + 1 || e.hashAnterior !== ant) return false;
-    if (sha256(`${ant}|${e.seq}|${e.tipo}|${jsonCanonico(e.dados)}|${e.ip ?? ""}|${e.criadoEm.toISOString()}`) !== e.hash) return false;
+    const h = (d: unknown) => sha256(`${ant}|${e.seq}|${e.tipo}|${jsonCanonico(d)}|${e.ip ?? ""}|${e.criadoEm.toISOString()}`);
+    if (h(e.dados) !== e.hash && h(numerosFloat32(e.dados)) !== e.hash) return false;
     ant = e.hash;
   }
   return true;

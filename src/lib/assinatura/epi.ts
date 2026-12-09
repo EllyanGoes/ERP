@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { prismaSemEscopo } from "@/lib/prisma";
 import { uploadBlob } from "@/lib/blob";
 import { criarAnexoSst } from "@/lib/sst-anexo";
-import { jsonCanonico, sha256, novoCodigoVerificacao, registrarEvento, mascararCelular, fmtDataHora, novoTokenLink, hashToken, cpfConfere, celularBr, LINK_VALIDADE_H, MAX_TENTATIVAS_IDENTIDADE, JANELA_CONCLUSAO_MIN } from "./core";
+import { jsonCanonico, normalizarNumeros, sha256, novoCodigoVerificacao, registrarEvento, mascararCelular, fmtDataHora, novoTokenLink, hashToken, cpfConfere, celularBr, LINK_VALIDADE_H, MAX_TENTATIVAS_IDENTIDADE, JANELA_CONCLUSAO_MIN } from "./core";
 import { gerarPdfAssinado, type Bloco } from "./pdf";
 import { certificadoParaSelar } from "./certificado";
 
@@ -84,7 +84,7 @@ export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: str
     tipo: "EPI_ENTREGA", ...base, ficha: f ? { id: f.id, numero: f.numero, historico: f.historico } : null,
     declaracao: textoDeclaracao(base), geradoEm: new Date().toISOString(),
   };
-  const conteudoHash = sha256(jsonCanonico(conteudo));
+  const conteudoHash = sha256(jsonCanonico(normalizarNumeros(conteudo)));
   const numero = f ? String(f.numero).padStart(4, "0") : null;
   const titulo = `${f?.historico ? "Recebimento de EPI" : "Termo de EPI"}${numero ? ` — ficha nº ${numero}` : ""} — ${colab.nome}`;
 
@@ -99,7 +99,7 @@ export async function criarAssinaturaEpi(p: { empresaId: string; entregaIds: str
     const a = await tx.assinaturaEletronica.create({
       data: {
         empresaId: p.empresaId, codigo: novoCodigoVerificacao(), documentoTipo: "EPI_ENTREGA", referenciaId: f?.id ?? null, titulo,
-        colaboradorId, signatarioNome: colab.nome, signatarioCpf: colab.cpf, conteudo: conteudo as unknown as Prisma.InputJsonValue, conteudoHash,
+        colaboradorId, signatarioNome: colab.nome, signatarioCpf: colab.cpf, conteudo: normalizarNumeros(conteudo) as unknown as Prisma.InputJsonValue, conteudoHash,
         operadorId: p.operadorId, operadorNome: p.operadorNome,
         canal, telefone: tel, linkTokenHash: token ? hashToken(token) : null, linkExpiraEm: token ? new Date(Date.now() + LINK_VALIDADE_H * 3_600_000) : null,
       },
