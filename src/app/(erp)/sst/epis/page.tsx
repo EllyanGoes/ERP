@@ -15,10 +15,13 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import { Loader2, Plus, Pencil, Trash2, HardHat, Printer, Paperclip, Power, X, Lock, LockOpen, Search } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2, HardHat, Printer, Paperclip, Power, X, Lock, LockOpen, Search, ShieldCheck, Smartphone } from "lucide-react";
 import { fmtData, useLookups, UploadAnexo, DocLink, AcoesLinha } from "@/components/sst/comum";
 import EntregaEpiDialog from "@/components/sst/EntregaEpiDialog";
 import CautelaEpiDialog from "@/components/sst/CautelaEpiDialog";
+import AssinaturaEpiDialog from "@/components/sst/AssinaturaEpiDialog";
+import EnviarLinkAssinaturaDialog from "@/components/sst/EnviarLinkAssinaturaDialog";
+import TermoAssinadoDialog from "@/components/sst/TermoAssinadoDialog";
 
 type ItemRef = { id: string; codigo: string; descricao: string; unidadeMedida: string };
 type Epi = {
@@ -29,13 +32,16 @@ type LinhaTamanho = { key: number; tamanho: string; itemId: string; ca: string; 
 const linhaVazia = (): LinhaTamanho => ({ key: Date.now(), tamanho: "", itemId: "", ca: "", caValidade: "", fabricante: "" });
 /** CA vencido (data passada). */
 const vencido = (d: string | null | undefined) => !!d && new Date(d).getTime() < Date.now();
-/** Falta arquivar o papel — a ficha de histórico aberta ainda está em uso, não conta. */
-const semPapel = (f: FichaRow) => !f.documentoId && !(f.historico && !f.fechadaEm);
+/** Linhas ainda sem assinatura (nem papel arquivado, nem eletrônica). */
+const linhasPendentes = (f: FichaRow) => f.documentoId ? [] : f.itens.filter((i) => !i.documentoId && !i.assinatura);
+/** Falta assinar — a ficha de histórico aberta ainda está em uso, não conta. */
+const semPapel = (f: FichaRow) => linhasPendentes(f).length > 0 && !(f.historico && !f.fechadaEm);
 /** Busca sem acento/caixa. */
 const norm = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const fmtQtd = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 type Colab = { id: string; nome: string; ativo: boolean; funcao: { nome: string } | null };
-type FichaRow = { id: string; numero: number; data: string; documentoId: string | null; assinadaEm: string | null; historico: boolean; fechadaEm: string | null; colaborador: { id: string; nome: string }; itens: { id: string; quantidade: number; epi: { nome: string } }[] };
+type FichaRow = { id: string; numero: number; data: string; documentoId: string | null; assinadaEm: string | null; historico: boolean; fechadaEm: string | null; colaborador: { id: string; nome: string; telefone?: string | null }; itens: { id: string; quantidade: number; documentoId: string | null; epi: { nome: string }; assinatura: { id: string; codigo: string; assinadoEm: string | null; canal: string } | null; link: { enviadoEm: string; validoAte: string | null } | null }[];
+  colaboradorTelefone?: string | null };
 
 export default function SstEpisPage() {
   useTabTitle("SST — EPIs");
@@ -60,6 +66,9 @@ export default function SstEpisPage() {
   useEffect(() => { load(); fetch("/api/sst/colaboradores").then((r) => r.json()).then((j) => setColabs(j.data ?? [])); }, []);
   const [anexarFicha, setAnexarFicha] = useState<FichaRow | null>(null);
   const [delFicha, setDelFicha] = useState<FichaRow | null>(null);
+  const [assinarLinhas, setAssinarLinhas] = useState<string[] | null>(null);
+  const [linkPara, setLinkPara] = useState<{ entregaIds: string[]; nome: string; telefone?: string | null } | null>(null);
+  const [verTermo, setVerTermo] = useState<string | null>(null);
   async function patchFicha(f: FichaRow, body: Record<string, unknown>) {
     const res = await fetch(`/api/sst/entregas/fichas/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await res.json().catch(() => ({}));
@@ -124,20 +133,20 @@ export default function SstEpisPage() {
         action={<div className="flex gap-2"><Button variant="outline" onClick={() => setEntrega(true)} className="gap-1.5"><HardHat className="w-4 h-4" /> Nova entrega</Button><Button onClick={() => abrir()} className="bg-blue-600 hover:bg-blue-700 gap-1.5"><Plus className="w-4 h-4" /> Novo EPI</Button></div>} />
       <div className="px-8 pb-8">
         <div className="flex items-center gap-1 mb-4 border-b border-border">
-          {([["epis", "Cadastro de EPIs"], ["fichas", `Fichas de entrega${fichas.filter(semPapel).length ? ` · ${fichas.filter(semPapel).length} sem papel assinado` : ""}`]] as const).map(([k, label]) => (
+          {([["epis", "Cadastro de EPIs"], ["fichas", `Fichas de entrega${fichas.filter(semPapel).length ? ` · ${fichas.filter(semPapel).length} sem assinatura` : ""}`]] as const).map(([k, label]) => (
             <button key={k} onClick={() => setAba(k)} className={cn("px-3 py-2 text-sm -mb-px border-b-2", aba === k ? "border-info text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}>{label}</button>
           ))}
           <div className="ml-auto mb-1.5 relative">
             <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder={aba === "fichas" ? "Buscar nº, colaborador ou EPI…" : "Buscar EPI, CA, fabricante ou item…"} className="h-8 w-72 pl-8 text-sm" />
           </div>
-          {aba === "fichas" && <label className="ml-3 flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer"><input type="checkbox" className="rounded" checked={soPendentes} onChange={(e) => setSoPendentes(e.target.checked)} /> só sem papel assinado</label>}
+          {aba === "fichas" && <label className="ml-3 flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer"><input type="checkbox" className="rounded" checked={soPendentes} onChange={(e) => setSoPendentes(e.target.checked)} /> só sem assinatura</label>}
         </div>
         {loading ? <div className="flex justify-center py-24"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div> : aba === "fichas" ? (
           <div className="bg-card rounded-xl border border-border overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-muted text-xs text-muted-foreground"><tr>
-                <th className="text-left px-4 py-2 font-semibold">Ficha</th><th className="text-left px-3 py-2 font-semibold">Data</th><th className="text-left px-3 py-2 font-semibold">Colaborador</th><th className="text-left px-3 py-2 font-semibold">Itens</th><th className="text-left px-3 py-2 font-semibold">Papel assinado</th><th className="px-3 py-2"></th>
+                <th className="text-left px-4 py-2 font-semibold">Ficha</th><th className="text-left px-3 py-2 font-semibold">Data</th><th className="text-left px-3 py-2 font-semibold">Colaborador</th><th className="text-left px-3 py-2 font-semibold">Itens</th><th className="text-left px-3 py-2 font-semibold">Assinatura</th><th className="px-3 py-2"></th>
               </tr></thead>
               <tbody>
                 {fichasVisiveis.map((f) => (
@@ -146,14 +155,17 @@ export default function SstEpisPage() {
                     <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{f.historico ? <>{fmtData(f.data)}<span className="block text-[11px]">{f.fechadaEm ? `até ${fmtData(f.fechadaEm)}` : "em aberto"}</span></> : fmtData(f.data)}</td>
                     <td className="px-3 py-2"><Link href={`/sst/colaboradores/${f.colaborador.id}`} className="text-foreground hover:text-info">{f.colaborador.nome}</Link></td>
                     <td className="px-3 py-2 text-muted-foreground text-xs">{f.itens.map((i) => `${i.quantidade}× ${i.epi.nome}`).join(", ")}</td>
-                    <td className="px-3 py-2">{f.documentoId ? <span className="inline-flex items-center gap-2 text-xs"><span className="text-success font-medium">arquivado {fmtData(f.assinadaEm)}</span><DocLink id={f.documentoId} label="ver" /></span>
-                      : f.historico && !f.fechadaEm ? <span className="text-xs text-info">em uso · {f.itens.length} linha(s)</span>
-                      : <span className="text-xs font-medium text-warning">aguardando {f.historico ? "arquivo" : "assinatura"}</span>}</td>
+                    <td className="px-3 py-2"><StatusAssinatura f={f} onVer={setVerTermo} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <AcoesLinha acoes={[
-                        { label: f.historico ? "Imprimir ficha" : "Imprimir cautela", icon: <Printer className="w-4 h-4 mr-2" />, onClick: () => setCautela(f.id) },
+                        ...(linhasPendentes(f).length ? [
+                          { label: linhasPendentes(f).some((i) => i.link) ? "Gerar novo link p/ o celular" : "Enviar link p/ o celular", icon: <Smartphone className="w-4 h-4 mr-2" />, onClick: () => setLinkPara({ entregaIds: linhasPendentes(f).map((i) => i.id), nome: f.colaborador.nome, telefone: f.colaborador.telefone }) },
+                          { label: "Assinar aqui na tela", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setAssinarLinhas(linhasPendentes(f).map((i) => i.id)) },
+                        ] : []),
+                        ...assinaturasDa(f).map((a, k) => ({ label: assinaturasDa(f).length > 1 ? `Ver termo assinado (${k + 1})` : "Ver termo assinado", icon: <ShieldCheck className="w-4 h-4 mr-2" />, onClick: () => setVerTermo(a.id), separadorAntes: k === 0 && linhasPendentes(f).length > 0 })),
+                        { label: f.historico ? "Imprimir ficha" : "Imprimir cautela", separadorAntes: linhasPendentes(f).length > 0 || assinaturasDa(f).length > 0, icon: <Printer className="w-4 h-4 mr-2" />, onClick: () => setCautela(f.id) },
                         ...(f.historico && !f.fechadaEm ? [{ label: "Fechar ficha (papel cheio / fim do mês)", icon: <Lock className="w-4 h-4 mr-2" />, onClick: () => patchFicha(f, { fechar: true }) }] : []),
-                        ...(!f.documentoId ? [{ label: f.historico ? (f.fechadaEm ? "Anexar papel assinado" : "Fechar e anexar papel assinado") : "Anexar termo assinado", icon: <Paperclip className="w-4 h-4 mr-2" />, onClick: () => setAnexarFicha(f) }] : []),
+                        ...(!f.documentoId ? [{ label: f.historico ? (f.fechadaEm ? "Anexar papel assinado" : "Fechar e anexar papel assinado") : "Anexar termo em papel (escaneado)", icon: <Paperclip className="w-4 h-4 mr-2" />, onClick: () => setAnexarFicha(f) }] : []),
                         ...(f.historico && f.fechadaEm ? [{ label: "Reabrir ficha", icon: <LockOpen className="w-4 h-4 mr-2" />, onClick: () => patchFicha(f, { reabrir: true }) }] : []),
                         { label: "Desfazer ficha", icon: <Trash2 className="w-4 h-4 mr-2" />, onClick: () => setDelFicha(f), danger: true, separadorAntes: true },
                       ]} />
@@ -287,8 +299,41 @@ export default function SstEpisPage() {
         </DialogContent>
       </Dialog>
 
+      <AssinaturaEpiDialog entregaIds={assinarLinhas} onClose={() => { setAssinarLinhas(null); load(); }} />
+      <EnviarLinkAssinaturaDialog alvo={linkPara} onClose={() => { setLinkPara(null); load(); }} />
+      <TermoAssinadoDialog assinaturaId={verTermo} onClose={() => setVerTermo(null)} />
       <ConfirmDialog open={!!delFicha} onOpenChange={(o) => !o && setDelFicha(null)} title="Desfazer ficha de entrega?" description={`Ficha nº ${delFicha ? String(delFicha.numero).padStart(4, "0") : ""} — ${delFicha?.colaborador.nome ?? ""}: as ${delFicha?.itens.length ?? 0} entregas são apagadas e o estoque (se baixado) é estornado.`} onConfirm={excluirFicha} loading={saving} confirmLabel="Desfazer" />
       <ConfirmDialog open={!!del} onOpenChange={(o) => !o && setDel(null)} title="Excluir EPI?" description={`${del?.nome ?? ""} — só é possível sem entregas registradas.`} onConfirm={excluir} loading={saving} confirmLabel="Excluir" />
+    </div>
+  );
+}
+
+/** Assinaturas eletrônicas distintas das linhas da ficha. */
+function assinaturasDa(f: FichaRow) {
+  const m = new Map<string, NonNullable<FichaRow["itens"][number]["assinatura"]>>();
+  for (const i of f.itens) if (i.assinatura) m.set(i.assinatura.id, i.assinatura);
+  return Array.from(m.values());
+}
+
+function StatusAssinatura({ f, onVer }: { f: FichaRow; onVer: (id: string) => void }) {
+  const ass = assinaturasDa(f);
+  const pend = linhasPendentes(f);
+  const link = pend.find((i) => i.link)?.link ?? null;
+  const aberta = f.historico && !f.fechadaEm;
+  const verEletr = ass.length > 0 && (
+    <button type="button" onClick={() => onVer(ass[ass.length - 1].id)} className="inline-flex items-center gap-1 text-xs text-success font-medium hover:underline">
+      <ShieldCheck className="w-3.5 h-3.5" /> {pend.length || aberta ? `${f.itens.length - pend.length} de ${f.itens.length} assinada(s)` : "assinado eletronicamente"}
+      {!pend.length && !aberta && ass[0].assinadoEm && <span className="font-normal text-muted-foreground">{fmtData(ass[0].assinadoEm)}</span>}
+      <span className="font-normal text-info">· ver</span>
+    </button>
+  );
+  // Termo avulso assinado na tela também grava o PDF em f.documentoId — não é papel.
+  if (f.documentoId && !(ass.length && f.itens.every((i) => i.assinatura))) return <span className="inline-flex items-center gap-2 text-xs"><span className="text-success font-medium">papel arquivado {fmtData(f.assinadaEm)}</span><DocLink id={f.documentoId} label="ver" /></span>;
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      {verEletr}
+      {link ? <span title={`Link enviado em ${new Date(link.enviadoEm).toLocaleString("pt-BR")}${link.validoAte ? ` — vale até ${new Date(link.validoAte).toLocaleString("pt-BR")}` : ""}`} className="inline-flex items-center gap-1 text-xs text-info"><Smartphone className="w-3.5 h-3.5" /> link enviado · aguardando</span>
+        : pend.length > 0 && (aberta ? <span className="text-xs text-info">em uso · {pend.length} linha(s) sem assinatura</span> : <span className="text-xs font-medium text-warning">aguardando assinatura</span>)}
     </div>
   );
 }

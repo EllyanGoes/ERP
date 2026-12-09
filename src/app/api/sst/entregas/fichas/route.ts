@@ -17,9 +17,17 @@ export async function GET(req: NextRequest) {
     where: { ...(colaboradorId ? { colaboradorId } : {}), ...(pendentes ? { documentoId: null } : {}) },
     orderBy: { numero: "desc" },
     take: 300,
-    include: FICHA_INCLUDE,
+    include: { ...FICHA_INCLUDE, itens: { ...FICHA_INCLUDE.itens, include: { ...FICHA_INCLUDE.itens.include, assinatura: { select: { id: true, codigo: true, assinadoEm: true, canal: true } } } } },
   });
-  return NextResponse.json({ data });
+  // Links de assinatura enviados ao celular e ainda não assinados (por linha).
+  const ids = data.flatMap((f) => f.itens.map((i) => i.id));
+  const links = ids.length ? await prismaSemEscopo.assinaturaEletronica.findMany({
+    where: { documentoTipo: "EPI_ENTREGA", canal: "LINK", status: "PENDENTE", linkExpiraEm: { gt: new Date() }, colaboradorId: { in: Array.from(new Set(data.map((f) => f.colaboradorId))) } },
+    select: { createdAt: true, linkExpiraEm: true, conteudo: true },
+  }) : [];
+  const linkPorLinha = new Map<string, { enviadoEm: Date; validoAte: Date | null }>();
+  for (const l of links) for (const i of (l.conteudo as { itens?: { id: string }[] }).itens ?? []) linkPorLinha.set(i.id, { enviadoEm: l.createdAt, validoAte: l.linkExpiraEm });
+  return NextResponse.json({ data: data.map((f) => ({ ...f, itens: f.itens.map((i) => ({ ...i, link: linkPorLinha.get(i.id) ?? null })) })) });
 }
 
 // POST /api/sst/entregas/fichas — entrega de vários EPIs p/ UM colaborador.
