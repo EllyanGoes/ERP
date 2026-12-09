@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { prismaSemEscopo } from "@/lib/prisma";
 import { uploadBlob } from "@/lib/blob";
 import { criarAnexoSst } from "@/lib/sst-anexo";
+import { textoAceite } from "./aceite";
 import { jsonCanonico, normalizarNumeros, sha256, novoCodigoVerificacao, registrarEvento, mascararCelular, fmtDataHora, novoTokenLink, hashToken, cpfConfere, celularBr, LINK_VALIDADE_H, MAX_TENTATIVAS_IDENTIDADE, JANELA_CONCLUSAO_MIN } from "./core";
 import { gerarPdfAssinado, type Bloco } from "./pdf";
 import { certificadoParaSelar } from "./certificado";
@@ -177,7 +178,7 @@ export async function concluirAssinaturaEpi(p: {
       where: { id: a.id },
       data: { selfieUrl: selfie.url, selfieHash, tracoUrl: traco.url, tracoHash, traco: p.traco as Prisma.InputJsonValue, evidencias: evid as Prisma.InputJsonValue, assinadoEm: agora },
     });
-    await registrarEvento(tx, a.id, "ASSINADA", { selfieHash, tracoHash, aparelho: aparelhoDe(a.canal, p.evidencias), geo: p.evidencias.geo ?? null, userAgent: p.evidencias.userAgent ?? null }, p.ip);
+    await registrarEvento(tx, a.id, "ASSINADA", { selfieHash, tracoHash, aceite: textoAceite(conteudo.itens.length), aparelho: aparelhoDe(a.canal, p.evidencias), geo: p.evidencias.geo ?? null, userAgent: p.evidencias.userAgent ?? null }, p.ip);
   });
   const eventos = await prismaSemEscopo.assinaturaEvento.findMany({ where: { assinaturaId: a.id }, orderBy: { seq: "asc" } });
 
@@ -224,6 +225,7 @@ export async function concluirAssinaturaEpi(p: {
   const protocolo: Bloco[] = [
     { t: "titulo", texto: "Protocolo de assinatura eletrônica" },
     { t: "par", texto: `Assinatura eletrônica avançada (Lei nº 14.063/2020, art. 4º, II, e MP nº 2.200-2/2001, art. 10, § 2º): ${comoFoi}, com identidade confirmada pelo CPF, selfie, assinatura manuscrita digital, data/hora do servidor, IP, aparelho e localização. Qualquer alteração deste arquivo é detectável pelo hash abaixo e pelo selo digital.`, tamanho: 8.5, cor: "cinza" },
+    { t: "par", texto: `Aceite marcado pelo signatário: “${textoAceite(c.itens.length)}”`, tamanho: 8.5 },
     { t: "secao", texto: "Documento" },
     { t: "campos", colunas: 1, pares: [["Título", a.titulo], ["Código de verificação", a.codigo], ["Verificar em", urlVerif], ["SHA-256 do conteúdo assinado", a.conteudoHash]] },
     { t: "secao", texto: "Signatário" },

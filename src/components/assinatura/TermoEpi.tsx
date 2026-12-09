@@ -2,6 +2,7 @@
 
 // Leitura do termo de EPI e aceite — iguais no tablet do técnico e no celular
 // do colaborador (página do link).
+import { textoAceite } from "@/lib/assinatura/aceite";
 type Item = { id: string; data: string; tipo: string; quantidade: number; epi: string; ca: string | null; tamanho: string | null };
 
 export const fmtDataUtc = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "UTC" });
@@ -29,7 +30,7 @@ export function Aceite({ n, marcado, onChange, desabilitado }: { n: number; marc
   return (
     <label className="flex items-start gap-2 text-sm text-foreground cursor-pointer">
       <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={marcado} onChange={(e) => onChange(e.target.checked)} disabled={desabilitado} />
-      <span>Li e concordo com o termo de recebimento dos {n} item(ns) acima e assino eletronicamente. Autorizo o registro da minha selfie, assinatura, data/hora, aparelho e localização como prova desta assinatura (LGPD, art. 7º, II, e art. 11, II, “a” — cumprimento da NR-06).</span>
+      <span>{textoAceite(n)}</span>
     </label>
   );
 }

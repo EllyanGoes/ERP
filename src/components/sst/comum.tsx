@@ -128,7 +128,7 @@ export function useLookups() {
  * devolve o documentoId para gravar no registro. Controlado: value/onChange.
  */
 export function UploadAnexo({ tipo, titulo, colaboradorId, validade, value, onChange, label = "Anexar arquivo", endpoint = "/api/sst/anexos" }: {
-  tipo: "termo-epi" | "adesao-assinatura" | "aso" | "exame" | "certificado" | "lista-presenca" | "dds-lista" | "outro" | "admissao" | "desligamento" | "curriculo"; titulo: string; colaboradorId?: string | null; validade?: string | null;
+  tipo: "termo-epi" | "aso" | "exame" | "certificado" | "lista-presenca" | "dds-lista" | "outro" | "admissao" | "desligamento" | "curriculo"; titulo: string; colaboradorId?: string | null; validade?: string | null;
   value: string | null; onChange: (documentoId: string | null) => void; label?: string;
   /** /api/rh/anexos p/ os tipos do RH (admissao, desligamento). */
   endpoint?: string;

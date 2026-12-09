@@ -22,7 +22,6 @@ import { Loader2, HardHat, Stethoscope, Trash2, Plus, Printer, GraduationCap, Fi
 import AssinaturaEpiDialog from "@/components/sst/AssinaturaEpiDialog";
 import EnviarLinkAssinaturaDialog from "@/components/sst/EnviarLinkAssinaturaDialog";
 import TermoAssinadoDialog from "@/components/sst/TermoAssinadoDialog";
-import { FaixaAdesao } from "@/components/sst/AdesaoAssinatura";
 import { Semaforo, SeloAfastado, UploadAnexo, DocLink, AcoesLinha, fmtData, hojeISO, useLookups, TIPO_ASO, RESULTADO_ASO, TIPO_ENTREGA, type Pendencia } from "@/components/sst/comum";
 import EntregaEpiDialog from "@/components/sst/EntregaEpiDialog";
 import CautelaEpiDialog from "@/components/sst/CautelaEpiDialog";
@@ -41,7 +40,6 @@ type Ficha = {
   fichaAberta: { id: string; numero: number; data: string; _count: { itens: number } } | null;
   linksPendentes?: { id: string; validoAte: string; enviadoEm: string; entregaIds: string[] }[];
   telefone?: string | null;
-  adesaoAssinaturaEm?: string | null; adesaoAssinaturaDocId?: string | null; adesaoAssinaturaTelefone?: string | null;
   episStatus: { epi: { id: string; nome: string; vidaUtilDias: number | null; ca: string | null; descartavel?: boolean }; obrigatorio: boolean; quantidade: number; entregaVigente: { data: string; vencimentoUso: string | null } | null }[];
 };
 type Funcao = { id: string; nome: string; ativo: boolean };
@@ -356,7 +354,6 @@ export default function FichaSstColaborador({ id, embutido = false }: { id: stri
                     )}
                   </Card>
                   <Secao>Entregas e registros</Secao>
-                  <div className="mb-3"><FaixaAdesao c={f} onMudou={load} /></div>
                   <Card icon={<HardHat className="w-4 h-4" />} titulo={`Entregas de EPI${nEntregas ? ` · ${nEntregas}` : ""}`}
                     acao={<Button size="sm" onClick={() => abrirEntrega()} className="gap-1.5 bg-blue-600 hover:bg-blue-700"><Plus className="w-3.5 h-3.5" /> Entrega</Button>}>
               {f.fichaAberta && (
