@@ -104,7 +104,9 @@ function respostaTexto(a: DadosOSPublica["atividades"][number]): string | null {
 
 // ── Página ──────────────────────────────────────────────────────────────────
 
-export default function OSPublica({ token, dados: d, voltar }: { token: string; dados: DadosOSPublica; voltar?: string | null }) {
+export default function OSPublica({ token, dados: d, voltar, aqui }: { token: string; dados: DadosOSPublica; voltar?: string | null; aqui?: string }) {
+  // Ficha do equipamento abre com "voltar" para esta OS (mantém ?eu/?de).
+  const fichaHref = (qr: string) => `/ativo/${qr}?voltar=${encodeURIComponent(aqui ?? `/os/${token}`)}`;
   const st = visualStatus(d);
   const pr = PRIORIDADE[d.prioridade] ?? { label: d.prioridade, cls: "bg-muted text-foreground" };
   const feitas = d.atividades.filter((a) => a.feita).length;
@@ -126,7 +128,7 @@ export default function OSPublica({ token, dados: d, voltar }: { token: string; 
               {d.ativo.parado && !d.paradaDesde && <span className="rounded-full bg-danger/15 text-danger px-2 py-0.5 font-medium">ativo parado</span>}
             </div>
             {d.ativo.qrToken && (
-              <a href={`/ativo/${d.ativo.qrToken}`} className="mt-3 -mx-1 flex items-center gap-2 rounded-xl bg-muted/60 px-3 py-2.5 text-sm font-medium text-foreground active:bg-muted">
+              <a href={fichaHref(d.ativo.qrToken)} className="mt-3 -mx-1 flex items-center gap-2 rounded-xl bg-muted/60 px-3 py-2.5 text-sm font-medium text-foreground active:bg-muted">
                 <FileText className="w-4 h-4 text-muted-foreground" /> Ficha do equipamento
                 <span className="text-xs font-normal text-muted-foreground">histórico e planos</span>
                 <ChevronRight className="w-4 h-4 ml-auto text-muted-foreground" />
@@ -155,7 +157,7 @@ export default function OSPublica({ token, dados: d, voltar }: { token: string; 
               return (
                 <li key={a.tag}>
                   {a.qrToken
-                    ? <a href={`/ativo/${a.qrToken}`} className="flex items-center gap-3 px-4 py-2.5 active:bg-muted">{corpo}</a>
+                    ? <a href={fichaHref(a.qrToken)} className="flex items-center gap-3 px-4 py-2.5 active:bg-muted">{corpo}</a>
                     : <div className="flex items-center gap-3 px-4 py-2.5">{corpo}</div>}
                 </li>
               );

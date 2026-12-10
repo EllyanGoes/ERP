@@ -24,10 +24,12 @@ export async function generateMetadata({ params }: { params: { token: string } }
   };
 }
 
-export default async function AtivoPublicoPage({ params }: { params: { token: string } }) {
+export default async function AtivoPublicoPage({ params, searchParams }: { params: { token: string }; searchParams: { voltar?: string } }) {
   const d = await carregar(params.token);
   if (!d) return <EtiquetaInvalida />;
-  return <AtivoPublico token={params.token} dados={d} agoraIso={new Date().toISOString()} medidores={await medidoresParaEquipe(params.token)} />;
+  // Veio da OS do link (?voltar=/os/<token>…): botão de voltar. Só aceita caminho da OS pública (nada de redirecionar p/ fora).
+  const voltar = typeof searchParams.voltar === "string" && /^\/os\/[0-9a-f]{32}(\?[A-Za-z0-9_.%=&-]*)?$/i.test(searchParams.voltar) ? searchParams.voltar : null;
+  return <AtivoPublico token={params.token} dados={d} agoraIso={new Date().toISOString()} medidores={await medidoresParaEquipe(params.token)} voltar={voltar} />;
 }
 
 /**

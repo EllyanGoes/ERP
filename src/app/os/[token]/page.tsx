@@ -22,10 +22,15 @@ export async function generateMetadata({ params }: { params: { token: string } }
   };
 }
 
-export default async function OSPublicaPage({ params, searchParams }: { params: { token: string }; searchParams: { de?: string } }) {
+export default async function OSPublicaPage({ params, searchParams }: { params: { token: string }; searchParams: { de?: string; eu?: string } }) {
   const d = await carregar(params.token);
   if (!d) return <LinkInvalido />;
   // Veio do link pessoal "Minhas OS" (?de=<token assinado>): botão de voltar para a lista.
   const de = typeof searchParams.de === "string" && colaboradorDoTokenMinhasOS(searchParams.de) ? searchParams.de : null;
-  return <OSPublica token={params.token} dados={d} voltar={de ? `/minhas-os/${de}` : null} />;
+  const q = new URLSearchParams();
+  if (typeof searchParams.eu === "string") q.set("eu", searchParams.eu);
+  if (de) q.set("de", de);
+  const qs = q.toString();
+  const aqui = `/os/${params.token}${qs ? `?${qs}` : ""}`;
+  return <OSPublica token={params.token} dados={d} voltar={de ? `/minhas-os/${de}` : null} aqui={aqui} />;
 }

@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
-  Activity, AlertTriangle, CalendarClock, CheckCircle2, ChevronLeft, ClipboardList, Clock, Cog, History,
+  Activity, AlertTriangle, ArrowLeft, CalendarClock, CheckCircle2, ChevronLeft, ClipboardList, Clock, Cog, History,
   Loader2, MapPin, OctagonX, Send, ShieldCheck, Wrench, Gauge,
 } from "lucide-react";
 import type { DadosAtivoPublico, SaudePeriodo } from "@/lib/manutencao/publico";
@@ -354,7 +354,7 @@ function Confirmacao({ numero, dados, onFechar }: { numero: string; dados: Dados
 
 export type MedidorInterno = { id: string; nome: string; unidade: string; acumulado: number; ultimaLeitura: string | null };
 
-export default function AtivoPublico({ token, dados: d, agoraIso, medidores }: { token: string; dados: DadosAtivoPublico; agoraIso: string; medidores?: MedidorInterno[] | null }) {
+export default function AtivoPublico({ token, dados: d, agoraIso, medidores, voltar }: { token: string; dados: DadosAtivoPublico; agoraIso: string; medidores?: MedidorInterno[] | null; voltar?: string | null }) {
   const router = useRouter();
   const agora = new Date(agoraIso).getTime();
   const [solicitando, setSolicitando] = useState(false);
@@ -380,7 +380,13 @@ export default function AtivoPublico({ token, dados: d, agoraIso, medidores }: {
       {/* Cabeçalho da empresa */}
       <header className="border-b border-border bg-card">
         <div className="max-w-lg mx-auto px-4 py-3 flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-foreground text-background flex items-center justify-center shrink-0"><Cog className="w-4 h-4" /></div>
+          {voltar ? (
+            <a href={voltar} className="-ml-1 inline-flex items-center gap-1 rounded-lg px-2 h-9 text-sm font-semibold text-info active:bg-muted shrink-0" aria-label="Voltar para a OS">
+              <ArrowLeft className="w-5 h-5" /> Voltar à OS
+            </a>
+          ) : (
+            <div className="w-8 h-8 rounded-lg bg-foreground text-background flex items-center justify-center shrink-0"><Cog className="w-4 h-4" /></div>
+          )}
           <div className="min-w-0">
             <p className="text-sm font-semibold text-foreground truncate">{d.empresa || "Manutenção"}</p>
             <p className="text-[11px] text-muted-foreground leading-none">Manutenção · ficha do equipamento</p>
