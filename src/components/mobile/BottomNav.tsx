@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, ThumbsUp, Search, LayoutGrid, type LucideIcon } from "lucide-react";
+import { Home, ThumbsUp, Search, LayoutGrid, Wrench, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePendentesApp } from "./PendentesContext";
 
 type Aba = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: boolean };
 
-// Destinos da barra inferior. "Campo" (entregas/OS) entra quando a fase M4
-// tiver telas — docs/mobile-web-prd.md.
+// Destinos da barra inferior (docs/mobile-web-prd.md). O PCM ocupa o lugar de
+// "Campo": abrir SS vale para todos; painel e OS, para quem tem o módulo.
 const ABAS: Aba[] = [
   { href: "/m", label: "Início", icon: Home, exact: true },
   { href: "/m/aprovacoes", label: "Aprovações", icon: ThumbsUp, badge: true },
+  { href: "/m/pcm", label: "PCM", icon: Wrench },
   { href: "/m/buscar", label: "Buscar", icon: Search },
   { href: "/m/mais", label: "Mais", icon: LayoutGrid },
 ];

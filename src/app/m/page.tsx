@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ThumbsUp, ShoppingCart, Trash2, UserMinus, Briefcase, Search, ChevronRight, CheckCircle2, Monitor } from "lucide-react";
+import { ThumbsUp, ShoppingCart, Trash2, UserMinus, Briefcase, Search, ChevronRight, CheckCircle2, Monitor, Wrench } from "lucide-react";
 import MobileHeader from "@/components/mobile/MobileHeader";
 import { usePendentesApp } from "@/components/mobile/PendentesContext";
 import { useSession } from "@/lib/session-context";
@@ -61,6 +61,17 @@ export default function InicioMobile() {
               ))}
             </ul>
           )}
+        </Link>
+
+        <Link href="/m/pcm/ss/nova" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm active:bg-muted">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-500/10 text-orange-600 dark:text-orange-400">
+            <Wrench className="h-5 w-5" />
+          </span>
+          <div className="flex-1">
+            <p className="font-semibold">Pedir manutenção</p>
+            <p className="text-sm text-muted-foreground">Abrir solicitação de serviço (SS)</p>
+          </div>
+          <ChevronRight className="h-5 w-5 text-muted-foreground" />
         </Link>
 
         <Link href="/m/buscar" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm active:bg-muted">

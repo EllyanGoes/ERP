@@ -29,7 +29,16 @@ bar, listas em cards, ações curtas e tocáveis).
   comparadas e itens do fornecedor indicado. APIs reaproveitadas; só foi
   acrescentado `GET /api/aprovacoes/[id]` (mesma consulta da lista, em
   `src/lib/aprovacoes-include.ts`).
-- Próximas: M2 (dashboards), M3 (consultas), M4 (campo), push de aprovações.
+- **PCM (adiantado da M4) — feito.** Aba PCM na barra inferior (lugar de "Campo"):
+  `/m/pcm` atalhos + painel da manutenção (`GET /api/pcm/painel`: máquinas paradas,
+  SS, OS atrasadas/emergência/a validar, backlog, aderência, % corretiva, custo, OS
+  urgentes); `/m/pcm/os` Minhas/Todas abertas com busca, tocar abre a página de
+  execução `/os/<link>` (`POST /api/pcm/os/[id]/link`) já identificada (`?eu=` com o
+  colaborador do usuário); `/m/pcm/ss` fila de triagem (PCM) ou minhas SS;
+  `/m/pcm/ss/nova` abrir SS (qualquer usuário). Triagem e criação de OS seguem no
+  desktop. Falta: foto na SS e leitura do QR pela câmera.
+- Próximas: M2 (dashboards financeiro/faturamento), M3 (consultas), push de
+  notificações (Web Push: VAPID + inscrição por aparelho + envio no `notificarUsuario`).
 
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação
