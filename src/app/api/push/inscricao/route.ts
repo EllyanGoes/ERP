@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   await prismaSemEscopo.pushInscricao.upsert({
     where: { endpoint },
     create: { usuarioId: auth.session.sub, endpoint, p256dh, auth: chave, userAgent },
-    update: { usuarioId: auth.session.sub, p256dh, auth: chave, userAgent },
+    update: { usuarioId: auth.session.sub, colaboradorId: null, p256dh, auth: chave, userAgent },
   });
   return NextResponse.json({ ok: true });
 }

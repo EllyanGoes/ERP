@@ -67,6 +67,22 @@ bar, listas em cards, ações curtas e tocáveis).
   desktop (`/api/comercial/relatorios/faturamento`). Gráficos em
   `components/mobile/Graficos.tsx` (recharts; série 1 azul, 2 laranja, legenda com
   totais, tooltip no toque).
+- **"Minhas OS" como app do mecânico — feito.** Decisão: mecânico não precisa de
+  login; o link pessoal (`/minhas-os/<token>`, HMAC do colaborador) vira o app dele.
+  (1) Instalável: manifest por link (`/minhas-os/<token>/manifest.webmanifest`,
+  start_url = o link, ícone laranja "OS", escopo `/` para as OS abrirem dentro do
+  app) + faixa "Coloque na tela do celular" (Android: botão Instalar; iPhone: passo a
+  passo do Safari). (2) Push do colaborador: `PushInscricao` ganhou `colaboradorId`
+  (`usuarioId` ficou opcional), API pública `/api/publico/minhas-os/<token>/push`
+  (GET chave, POST inscrição, POST ?teste=1, DELETE), service worker no escopo
+  `/minhas-os/`. Aviso quando a OS passa a ser dele (responsável ou executante) ao
+  criar OS, converter SS ou editar a OS — só para quem entrou agora; emergência com
+  destaque; toque abre a OS já identificado (`lib/manutencao/aviso-executante.ts`).
+  Preventivas geradas em lote não avisam (aparecem no Minhas OS). (3) "Pedir serviço" e
+  "Ler QR da máquina" no Minhas OS (`/minhas-os/<token>/nova-ss`): mesmo formulário
+  do app (`components/manutencao/FormNovaSS.tsx`), APIs públicas do link (ativos das
+  empresas do colaborador, `?qr=`, SS com origem `MECANICO` — 20/dia —, fotos nas 2 h
+  seguintes).
 - Próximas: M3 (consultas: produto, cliente, pedido, estoque).
 
 ## Objetivo

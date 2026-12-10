@@ -26,13 +26,30 @@ function instalado() {
   return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-async function registro() {
-  // O shell do app registra o service worker (escopo /m); aqui só esperamos.
-  return navigator.serviceWorker.getRegistration("/m").then((r) => r ?? navigator.serviceWorker.register("/sw.js", { scope: "/m" }));
+/**
+ * Onde a inscrição vive. App do ERP: escopo /m e API com sessão. "Minhas OS" do
+ * mecânico: escopo /minhas-os/ e API pública do link (token na URL).
+ */
+export type ConfigPush = { escopo: string; api: string; teste: string };
+export const PUSH_ERP: ConfigPush = { escopo: "/m", api: "/api/push/inscricao", teste: "/api/push/teste" };
+
+async function registro(escopo: string) {
+  return navigator.serviceWorker.getRegistration(escopo).then((r) => r ?? navigator.serviceWorker.register("/sw.js", { scope: escopo }));
 }
 
-async function salvar(sub: PushSubscription) {
-  await fetch("/api/push/inscricao", {
+/** navigator.serviceWorker.ready só resolve para o SW que controla a página; aqui o escopo pode ser outro. */
+async function waitActive(reg: ServiceWorkerRegistration) {
+  if (reg.active) return;
+  const sw = reg.installing ?? reg.waiting;
+  if (!sw) return;
+  await new Promise<void>((res) => {
+    sw.addEventListener("statechange", () => { if (sw.state === "activated") res(); });
+    setTimeout(res, 5000);
+  });
+}
+
+async function salvar(api: string, sub: PushSubscription) {
+  await fetch(api, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ subscription: sub.toJSON() }),
@@ -40,18 +57,19 @@ async function salvar(sub: PushSubscription) {
 }
 
 /** Remove a inscrição deste aparelho (ex.: ao sair da conta). Best-effort. */
-export async function desinscreverEsteAparelho() {
+export async function desinscreverEsteAparelho(cfg: ConfigPush = PUSH_ERP) {
   try {
     if (!("serviceWorker" in navigator)) return;
-    const reg = await navigator.serviceWorker.getRegistration("/m");
+    const reg = await navigator.serviceWorker.getRegistration(cfg.escopo);
     const sub = await reg?.pushManager.getSubscription();
     if (!sub) return;
-    await fetch("/api/push/inscricao", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    await fetch(cfg.api, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
     await sub.unsubscribe();
   } catch { /* ignora */ }
 }
 
-export function usePush() {
+export function usePush(cfg: ConfigPush = PUSH_ERP) {
+  const { escopo, api, teste } = cfg;
   const [estado, setEstado] = useState<EstadoPush>("carregando");
   const [chave, setChave] = useState<string | null>(null);
   const [erro, setErro] = useState("");
@@ -62,21 +80,21 @@ export function usePush() {
       return;
     }
     if (!("PushManager" in window)) { setEstado(ehIOS() && !instalado() ? "ios-instalar" : "sem-suporte"); return; }
-    const j = await fetch("/api/push/inscricao").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const j = await fetch(api).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!j?.publicKey) { setEstado("indisponivel"); return; }
     setChave(j.publicKey);
     if (Notification.permission === "denied") { setEstado("bloqueado"); return; }
-    const reg = await registro().catch(() => null);
+    const reg = await registro(escopo).catch(() => null);
     const sub = await reg?.pushManager.getSubscription();
     if (sub && Notification.permission === "granted") {
       // Reafirma a inscrição para o usuário logado agora (o aparelho pode ter
       // trocado de conta) — upsert no servidor.
-      await salvar(sub).catch(() => {});
+      await salvar(api, sub).catch(() => {});
       setEstado("ativo");
     } else {
       setEstado("inativo");
     }
-  }, []);
+  }, [api, escopo]);
 
   useEffect(() => { void verificar(); }, [verificar]);
 
@@ -86,11 +104,11 @@ export function usePush() {
     try {
       const perm = await Notification.requestPermission();
       if (perm !== "granted") { setEstado(perm === "denied" ? "bloqueado" : "inativo"); return; }
-      const reg = await registro();
-      await navigator.serviceWorker.ready;
+      const reg = await registro(escopo);
+      await waitActive(reg);
       const sub = (await reg.pushManager.getSubscription())
         ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveParaBytes(chave) as BufferSource }));
-      await salvar(sub);
+      await salvar(api, sub);
       setEstado("ativo");
     } catch (e) {
       // Ex.: "Registration failed - push service error" (sem acesso ao serviço
@@ -98,19 +116,19 @@ export function usePush() {
       console.warn("[push] inscrição falhou:", e);
       setErro("Não foi possível ativar agora: o serviço de notificações do aparelho não respondeu. Confira a internet e tente de novo.");
     }
-  }, [chave]);
+  }, [chave, api, escopo]);
 
   const desativar = useCallback(async () => {
-    await desinscreverEsteAparelho();
+    await desinscreverEsteAparelho({ escopo, api, teste });
     setEstado("inativo");
-  }, []);
+  }, [escopo, api, teste]);
 
   const testar = useCallback(async (): Promise<string> => {
-    const r = await fetch("/api/push/teste", { method: "POST" }).catch(() => null);
+    const r = await fetch(teste, { method: "POST" }).catch(() => null);
     const j = await r?.json().catch(() => null);
     if (!r?.ok) return j?.error || "Falha ao enviar o teste.";
     return j.enviados > 0 ? "Teste enviado — deve chegar em instantes." : "Nenhum aparelho inscrito recebeu o teste.";
-  }, []);
+  }, [teste]);
 
   return { estado, erro, ativar, desativar, testar };
 }

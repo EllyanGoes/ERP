@@ -5,6 +5,7 @@ import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { criarOrdem, ErroOS } from "@/lib/manutencao/ordem";
 import { notificarUsuario } from "@/lib/notificacoes";
 import { copiarAnexosSSParaOS } from "@/lib/manutencao/ss-anexos";
+import { avisarExecutantesOS } from "@/lib/manutencao/aviso-executante";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -40,6 +41,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       ordemId = ordem.id;
       await prismaSemEscopo.manutSolicitacao.update({ where: { id }, data: { status: "CONVERTIDA", ordemId, ativoId, ...triagem } });
       await copiarAnexosSSParaOS(id, ordem.id, ss.numero);
+      await avisarExecutantesOS(ordem.id, [ordem.responsavelId]);
       aviso = `virou a ${ordem.numero}`;
     } catch (e) {
       if (e instanceof ErroOS) return NextResponse.json({ error: e.message }, { status: e.status });

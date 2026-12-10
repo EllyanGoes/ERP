@@ -4,7 +4,8 @@
 // "Vencida". Tocar abre a OS (/os/<linkToken>?eu=<id>) já identificado.
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ChevronDown, ChevronRight, Clock, Cog, RefreshCw, Search, Timer, Wrench } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Cog, Plus, QrCode, RefreshCw, Search, Timer, Wrench } from "lucide-react";
+import AppMecanico from "./AppMecanico";
 import { cn } from "@/lib/utils";
 import type { CartaoOS, MinhasOS as Dados } from "@/lib/manutencao/backlog-executante";
 
@@ -75,7 +76,17 @@ export default function MinhasOS({ token, colaboradorId, dados: d }: { token: st
         </div>
       </header>
 
-      <div className="max-w-lg mx-auto pb-10">
+      <AppMecanico token={token} />
+      <div className="max-w-lg mx-auto grid grid-cols-2 gap-2 px-4 pt-3">
+        <a href={`/minhas-os/${token}/nova-ss`} className="flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card text-sm font-semibold text-foreground active:bg-muted">
+          <Plus className="h-5 w-5 text-orange-600" /> Pedir serviço
+        </a>
+        <a href={`/minhas-os/${token}/nova-ss?qr=1`} className="flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card text-sm font-semibold text-foreground active:bg-muted">
+          <QrCode className="h-5 w-5 text-orange-600" /> Ler QR da máquina
+        </a>
+      </div>
+
+      <div className="max-w-lg mx-auto pb-10 pt-3">
         {grupos.map((g) => (g.itens.length > 0 || (aba === "fazer" && g.id === "mim")) && (
           <section key={g.id}>
             <button type="button" onClick={() => setFechados({ ...fechados, [g.id]: !fechados[g.id] })}

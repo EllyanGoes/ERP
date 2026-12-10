@@ -6,6 +6,7 @@ import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { acoesPermitidas, pendenciasEncerramento, recomputarStatusAtivo, PRIORIDADES } from "@/lib/manutencao/ordem";
 import { salvarNaLixeira } from "@/lib/lixeira";
 import { registrarAtividade } from "@/lib/projetos";
+import { avisarExecutantesOS, pessoasDaOS } from "@/lib/manutencao/aviso-executante";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -111,6 +112,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const p0 = "paradaInicio" in b ? data.paradaInicio : undefined;
   const p1 = "paradaFim" in b ? data.paradaFim : undefined;
   if (p0 instanceof Date && p1 instanceof Date && p1 < p0) return NextResponse.json({ error: "O fim da parada é anterior ao início." }, { status: 400 });
+  const mexeuPessoas = "responsavelId" in b || !!executantes;
+  const antes = mexeuPessoas ? await pessoasDaOS(id) : null;
   const o = await prisma.manutOrdem.update({ where: { id }, data });
   if (ativosExtras) {
     const lista = ativosExtras.filter((a) => a !== o.ativoId); // o principal não se repete
@@ -131,6 +134,10 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   } else if ("responsavelId" in b && o.responsavelId) {
     // virou responsável: não fica duplicado como executante
     await prismaSemEscopo.manutOrdemExecutante.deleteMany({ where: { ordemId: id, colaboradorId: o.responsavelId } });
+  }
+  if (antes) {
+    const novos = Array.from(await pessoasDaOS(id)).filter((c) => !antes.has(c));
+    await avisarExecutantesOS(id, novos);
   }
   if ("paradaInicio" in b || "paradaFim" in b || data.ativoId) {
     await recomputarStatusAtivo(o.ativoId, prismaSemEscopo);

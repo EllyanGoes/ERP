@@ -2,7 +2,7 @@
 // enviado por WhatsApp a partir de Manutenção › Relatórios › Backlog por
 // executante. Sem login (liberada no middleware); token = colaboradorId + HMAC.
 // Cada OS abre a página pública da OS já identificado (?eu=).
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cache } from "react";
 import { ClipboardList } from "lucide-react";
 import { minhasOS } from "@/lib/manutencao/backlog-executante";
@@ -12,11 +12,19 @@ export const dynamic = "force-dynamic";
 
 const carregar = cache((token: string) => minhasOS(token));
 
+export const viewport: Viewport = { themeColor: "#c2410c", viewportFit: "cover" };
+
 export async function generateMetadata({ params }: { params: { token: string } }): Promise<Metadata> {
   const d = await carregar(params.token);
   return {
     title: d ? `Minhas OS — ${d.nome}` : "Link inválido",
     robots: { index: false, follow: false },
+    // Instalável como app próprio do mecânico (Tela de Início / Instalar app).
+    ...(d ? {
+      manifest: `/minhas-os/${params.token}/manifest.webmanifest`,
+      appleWebApp: { capable: true, title: "Minhas OS", statusBarStyle: "default" as const },
+      icons: { apple: "/icons/os-apple-touch.png", icon: "/icons/os-192.png" },
+    } : {}),
   };
 }
 

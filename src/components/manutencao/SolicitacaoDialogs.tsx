@@ -23,7 +23,7 @@ export type SS = {
 export type AcaoTriagem = "converter" | "anexar" | "recusar";
 
 export const STATUS_SS: Record<string, string> = { ABERTA: "Aguardando triagem", CONVERTIDA: "Virou OS", ANEXADA: "Anexada a OS", RECUSADA: "Recusada" };
-export const ORIGEM_SS: Record<string, string> = { USUARIO: "Usuário", SST_INSPECAO: "Inspeção SST", SST_INCIDENTE: "Incidente SST", CHECKLIST: "Checklist / QR" };
+export const ORIGEM_SS: Record<string, string> = { USUARIO: "Usuário", SST_INSPECAO: "Inspeção SST", SST_INCIDENTE: "Incidente SST", CHECKLIST: "Checklist", QR: "QR do ativo", MECANICO: "Link do mecânico" };
 export const ssUrgente = (s: Pick<SS, "status" | "ativoParado" | "prioridade">) => s.status === "ABERTA" && (s.ativoParado || s.prioridade === "EMERGENCIA");
 
 type NovaSS = { ativoId: string; localTexto: string; descricao: string; ativoParado: boolean; paradoDesde: string; prioridade: string };

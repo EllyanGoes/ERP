@@ -58,18 +58,33 @@ export type PushMensagem = { titulo: string; mensagem: string; link?: string | n
 
 /** Envia a todos os aparelhos inscritos do usuário (best-effort, não lança). */
 export async function enviarPush(usuarioId: string, m: PushMensagem): Promise<{ enviados: number; falhas: number }> {
+  return enviar({ usuarioId }, {
+    title: m.titulo,
+    body: m.mensagem,
+    url: linkNoApp(m.link, m.tipo),
+    // mesma pendência (tipo + link) substitui a anterior em vez de empilhar
+    tag: `${m.tipo}|${m.link ?? ""}`,
+  });
+}
+
+/**
+ * Push para o "Minhas OS" do mecânico (link pessoal, sem login): aparelhos
+ * inscritos pelo colaborador. `url` já é o destino final (ex.: /os/<link>?eu=…).
+ */
+export async function enviarPushColaborador(colaboradorId: string, m: { titulo: string; mensagem: string; url: string; tag: string }) {
+  return enviar({ colaboradorId }, { title: m.titulo, body: m.mensagem, url: m.url, tag: m.tag });
+}
+
+async function enviar(
+  where: { usuarioId: string } | { colaboradorId: string },
+  conteudo: { title: string; body: string; url: string; tag: string },
+): Promise<{ enviados: number; falhas: number }> {
   const out = { enviados: 0, falhas: 0 };
   if (!configurar()) return out;
   try {
-    const inscricoes = await prismaSemEscopo.pushInscricao.findMany({ where: { usuarioId } });
+    const inscricoes = await prismaSemEscopo.pushInscricao.findMany({ where });
     if (inscricoes.length === 0) return out;
-    const payload = JSON.stringify({
-      title: m.titulo,
-      body: m.mensagem,
-      url: linkNoApp(m.link, m.tipo),
-      // mesma pendência (tipo + link) substitui a anterior em vez de empilhar
-      tag: `${m.tipo}|${m.link ?? ""}`,
-    });
+    const payload = JSON.stringify(conteudo);
     await Promise.all(inscricoes.map(async (i) => {
       try {
         await webpush.sendNotification(
