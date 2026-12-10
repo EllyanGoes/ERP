@@ -5,8 +5,10 @@
 //   • Backlog em semanas = horas restantes (estimada − apontada) ÷ capacidade
 //     semanal (executantes × h/semana). Referência de PCM: 2 a 4 semanas é saudável;
 //     abaixo de 2 sobra gente, acima de 4 o trabalho acumula.
-//   • Quadro: uma coluna por executante (o RESPONSÁVEL da OS) + "Sem executante".
-//     Arrastar o cartão atribui a OS; cada coluna envia o link pessoal "Minhas OS".
+//   • Quadro: uma coluna por executante (responsável + executantes da OS) + "Sem
+//     executante". A OS com 2+ executantes aparece em cada coluna (horas divididas).
+//     Arrastar troca o executante daquela coluna; com Shift ADICIONA mais um.
+//     Cada coluna envia o link pessoal "Minhas OS".
 //   • Lista: a fila inteira, ordenada por urgência, com atribuição e programação na linha.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -41,6 +43,8 @@ const fmtDia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { time
 const fmtH = (h: number) => `${h.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
 /** Horas que ainda faltam na OS (estimada − apontada); sem estimativa = null. */
 const restante = (o: OSBacklog) => (o.horasEstimadas == null ? null : Math.max(0, o.horasEstimadas - o.horasApontadas));
+/** Pessoas na OS (responsável primeiro). */
+const pessoas = (o: OSBacklog) => [o.responsavelId, ...o.executantesIds].filter((x): x is string => !!x);
 const idadeDias = (o: OSBacklog) => Math.floor((Date.now() - new Date(o.criadaEm).getTime()) / 86_400_000);
 
 function urgencia(a: OSBacklog, b: OSBacklog): number {
@@ -74,7 +78,7 @@ export default function BacklogPCMPage() {
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState<string | null>(null);
   const [adicionando, setAdicionando] = useState(false);
-  const [arrastando, setArrastando] = useState<string | null>(null);
+  const [arrastando, setArrastando] = useState<{ id: string; de: string } | null>(null);
   const [sobre, setSobre] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
@@ -94,14 +98,14 @@ export default function BacklogPCMPage() {
   const filtradas = useMemo(() => {
     const t = q.trim().toLowerCase();
     return (os ?? []).filter((o) => (!soVencidas || o.vencida)
-      && (!t || [o.numero, o.titulo, o.ativo ?? "", o.tipoNome, o.responsavelId ? nomeDe(o.responsavelId) : ""].some((x) => x.toLowerCase().includes(t))))
+      && (!t || [o.numero, o.titulo, o.ativo ?? "", o.tipoNome, ...pessoas(o).map(nomeDe)].some((x) => x.toLowerCase().includes(t))))
       .sort(urgencia);
   }, [os, q, soVencidas, nomeDe]);
 
   // Colunas: quem é responsável de alguma OS + adicionados à mão (persistidos).
   const colunas = useMemo(() => {
     const ids = new Set<string>(extras);
-    for (const o of os ?? []) if (o.responsavelId) ids.add(o.responsavelId);
+    for (const o of os ?? []) for (const p of pessoas(o)) ids.add(p);
     return Array.from(ids).sort((a, b) => nomeDe(a).localeCompare(nomeDe(b), "pt-BR"));
   }, [os, extras, nomeDe]);
 
@@ -116,7 +120,7 @@ export default function BacklogPCMPage() {
       capacidade,
       semanas: capacidade > 0 ? horas / capacidade : null,
       vencidas: todas.filter((o) => o.vencida).length,
-      semExecutante: todas.filter((o) => !o.responsavelId).length,
+      semExecutante: todas.filter((o) => pessoas(o).length === 0).length,
       bloqueadas: todas.filter((o) => o.bloqueada).length,
     };
   }, [os, colunas.length, hSemana]);
@@ -132,17 +136,25 @@ export default function BacklogPCMPage() {
       setErro(j?.error || "Não foi possível salvar."); setOs(antes);
       return;
     }
-    if ("programadaPara" in corpo || "prazo" in corpo) carregar(); // recalcula "vencida"
+    if ("programadaPara" in corpo || "prazo" in corpo || "responsavelId" in corpo) carregar(); // recalcula "vencida" / executantes
   }
 
-  function soltar(coluna: string) {
-    const id = arrastando;
+  /** Solta o cartão: troca quem estava na coluna de origem pelo da coluna de destino
+   *  (Shift = adiciona sem tirar ninguém). Em "Sem executante" tira a pessoa de origem. */
+  function soltar(coluna: string, adicionar: boolean) {
+    const a = arrastando;
     setArrastando(null); setSobre(null);
-    if (!id) return;
-    const o = os?.find((x) => x.id === id);
-    const novo = coluna === SEM ? null : coluna;
-    if (!o || o.responsavelId === novo) return;
-    atualizar(id, { responsavelId: novo });
+    if (!a || a.de === coluna) return;
+    const o = os?.find((x) => x.id === a.id);
+    if (!o) return;
+    const atual = pessoas(o);
+    let nova: string[];
+    if (coluna === SEM) nova = atual.filter((p) => p !== a.de);
+    else if (atual.includes(coluna)) nova = adicionar ? atual : atual.filter((p) => p !== a.de);
+    else if (adicionar || a.de === SEM) nova = [...atual, coluna];
+    else nova = atual.map((p) => (p === a.de ? coluna : p));
+    if (nova.join() === atual.join()) return;
+    atualizar(o.id, { responsavelId: nova[0] ?? null, executantesIds: nova.slice(1) });
   }
 
   const opcoesColab = useMemo(() => colaboradores.map((c) => ({ value: c.id, label: c.nome })), [colaboradores]);
@@ -207,16 +219,17 @@ export default function BacklogPCMPage() {
         ) : visao === "quadro" ? (
           <div className="flex gap-3 overflow-x-auto pb-3 items-start">
             {[SEM, ...colunas].map((col) => {
-              const itens = filtradas.filter((o) => (col === SEM ? !o.responsavelId : o.responsavelId === col));
-              const horas = itens.reduce((s, o) => s + (restante(o) ?? 0), 0);
+              const itens = filtradas.filter((o) => (col === SEM ? pessoas(o).length === 0 : pessoas(o).includes(col)));
+              // OS com vários executantes: as horas restantes se dividem entre eles.
+              const horas = itens.reduce((s, o) => s + (restante(o) ?? 0) / Math.max(1, pessoas(o).length), 0);
               const semanas = col === SEM ? null : horas / hSemana;
               const exec = execs.find((e) => e.id === col);
-              const manual = col !== SEM && extras.includes(col) && !(os ?? []).some((o) => o.responsavelId === col);
+              const manual = col !== SEM && extras.includes(col) && !(os ?? []).some((o) => pessoas(o).includes(col));
               return (
                 <section key={col}
                   onDragOver={(e) => { if (arrastando) { e.preventDefault(); setSobre(col); } }}
                   onDragLeave={() => setSobre((s) => (s === col ? null : s))}
-                  onDrop={(e) => { e.preventDefault(); soltar(col); }}
+                  onDrop={(e) => { e.preventDefault(); soltar(col, e.shiftKey); }}
                   className={cn("w-72 shrink-0 rounded-xl border bg-muted/40 flex flex-col max-h-[calc(100vh-17rem)]",
                     sobre === col ? "border-info ring-2 ring-info/30" : "border-border", col === SEM && itens.length > 0 && "border-warning/50 bg-warning/5")}>
                   <header className="px-3 pt-2.5 pb-2 border-b border-border/70 space-y-1">
@@ -236,8 +249,8 @@ export default function BacklogPCMPage() {
                   </header>
                   <div className="p-2 space-y-2 overflow-y-auto min-h-[4rem]">
                     {itens.map((o) => (
-                      <Cartao key={o.id} o={o} salvando={salvando === o.id}
-                        onDragStart={() => setArrastando(o.id)} onDragEnd={() => { setArrastando(null); setSobre(null); }} />
+                      <Cartao key={o.id} o={o} salvando={salvando === o.id} outros={pessoas(o).filter((p) => p !== col).map(nomeDe)}
+                        onDragStart={() => setArrastando({ id: o.id, de: col })} onDragEnd={() => { setArrastando(null); setSobre(null); }} />
                     ))}
                     {itens.length === 0 && <p className="text-[11px] text-muted-foreground text-center py-4">{col === SEM ? "Tudo atribuído." : "Arraste OS para cá."}</p>}
                   </div>
@@ -276,6 +289,7 @@ export default function BacklogPCMPage() {
                     <td className="px-3 py-1.5">
                       <ComboboxWithCreate options={opcoesColab} value={o.responsavelId ?? ""} allowNone noneLabel="Sem executante" placeholder="Atribuir…" triggerClassName="h-8"
                         onChange={(v) => atualizar(o.id, { responsavelId: v || null })} />
+                      {o.executantesIds.length > 0 && <p className="text-[11px] text-info mt-0.5 truncate" title={o.executantesIds.map(nomeDe).join(", ")}>+ {o.executantesIds.map((p) => nomeDe(p).split(" ")[0]).join(", ")}</p>}
                     </td>
                   </tr>
                 );
@@ -285,7 +299,7 @@ export default function BacklogPCMPage() {
           </div>
         )}
         <p className="text-[11px] text-muted-foreground">
-          Executante = responsável da OS. Horas restantes = estimada − já apontada (OS sem estimativa não entram na conta — estime-as na OS).
+          Executantes = responsável + executantes da OS (arraste com Shift para adicionar mais um). Horas restantes = estimada − já apontada (OS sem estimativa não entram na conta — estime-as na OS).
           Em aguardando material/terceiro a OS conta no backlog, mas não dá para executar.
         </p>
       </div>
@@ -307,7 +321,7 @@ function Kpi({ rotulo, valor, extra, cor, alerta, onClick, ativo }: {
   );
 }
 
-function Cartao({ o, salvando, onDragStart, onDragEnd }: { o: OSBacklog; salvando: boolean; onDragStart: () => void; onDragEnd: () => void }) {
+function Cartao({ o, salvando, outros, onDragStart, onDragEnd }: { o: OSBacklog; salvando: boolean; outros: string[]; onDragStart: () => void; onDragEnd: () => void }) {
   const pr = PRIORIDADE[o.prioridade] ?? { label: o.prioridade, dot: "bg-muted-foreground" };
   const quando = o.prazo ?? o.programadaPara;
   const r = restante(o);
@@ -324,6 +338,7 @@ function Cartao({ o, salvando, onDragStart, onDragEnd }: { o: OSBacklog; salvand
       </div>
       <p className="text-sm text-foreground leading-snug mt-1 line-clamp-2">{o.titulo}</p>
       {o.ativo && <p className="text-[11px] text-muted-foreground truncate">{o.ativo}</p>}
+      {outros.length > 0 && <p className="text-[11px] text-info truncate" title={outros.join(", ")}>com {outros.map((n) => n.split(" ")[0]).join(", ")}</p>}
       <div className="flex items-center gap-2 mt-1.5 text-[11px]">
         <span className={cn("text-muted-foreground", o.bloqueada && "text-warning")}>{o.statusLabel}</span>
         {o.vencida ? (

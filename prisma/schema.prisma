@@ -408,6 +408,8 @@ model Colaborador {
   manutEquipes               ManutEquipeMembro[]
   manutOrdensResp            ManutOrdem[]                 @relation("ManutOrdemResponsavel")
   manutApontamentos          ManutApontamento[]
+  manutOrdensExecutante      ManutOrdemExecutante[]
+  manutRelatos               ManutOrdemRelato[]
 }
 
 // ── Escala de trabalho ───────────────────────────────────────────────────────
@@ -6597,6 +6599,7 @@ model ManutAtivo {
   imobilizado      Imobilizado?           @relation(fields: [imobilizadoId], references: [id], onDelete: SetNull)
   fornecedor       Fornecedor?            @relation(fields: [fornecedorId], references: [id], onDelete: SetNull)
   ordens           ManutOrdem[]
+  ordensExtras     ManutOrdemAtivo[]
   solicitacoes     ManutSolicitacao[]
   medidores        ManutMedidor[]
   planos           ManutPlanoAtivo[]
@@ -6730,7 +6733,7 @@ model ManutSolicitacao {
 
 // Ordem de Serviço. Conclusão em DUAS etapas: técnico ENCERRA, PCM CONCLUI.
 model ManutOrdem {
-  id                 String               @id @default(cuid())
+  id                 String                 @id @default(cuid())
   empresaId          String
   numero             String
   // obrigatório nas OS novas (UI/API); nulo só no histórico do Engeman sem ativo
@@ -6740,21 +6743,21 @@ model ManutOrdem {
   planoId            String?
   planoAtivoId       String?
   // OS de rota: as demais aplicações (ManutPlanoAtivo) atendidas por esta OS — ao concluir, todas avançam.
-  planoAtivosRota    String[]             @default([])
+  planoAtivosRota    String[]               @default([])
   // vencimento que originou a OS (data ISO ou leitura) — idempotência do gerador
   planoRef           String?
   equipeId           String?
   responsavelId      String? // Colaborador
   // EMERGENCIA | ALTA | MEDIA | BAIXA
-  prioridade         String               @default("MEDIA")
+  prioridade         String                 @default("MEDIA")
   // ABERTA | PLANEJADA | EM_EXECUCAO | PAUSADA | AGUARDANDO_MATERIAL |
   // AGUARDANDO_TERCEIRO | ENCERRADA | CONCLUIDA | CANCELADA
-  status             String               @default("ABERTA")
+  status             String                 @default("ABERTA")
   descricao          String
   programadaPara     DateTime?
   prazo              DateTime?
-  horasEstimadas     Decimal?             @db.Decimal(10, 2)
-  exigeParada        Boolean              @default(false)
+  horasEstimadas     Decimal?               @db.Decimal(10, 2)
+  exigeParada        Boolean                @default(false)
   iniciadaEm         DateTime?
   encerradaEm        DateTime?
   encerradaPor       String?
@@ -6764,36 +6767,42 @@ model ManutOrdem {
   paradaFim          DateTime?
   observacaoTecnica  String?
   centroCustoId      String?
-  leituraMedidor     Decimal?             @db.Decimal(15, 2)
-  custoMaoObra       Decimal              @default(0) @db.Decimal(15, 2)
-  custoMaterial      Decimal              @default(0) @db.Decimal(15, 2)
-  custoTerceiros     Decimal              @default(0) @db.Decimal(15, 2)
+  leituraMedidor     Decimal?               @db.Decimal(15, 2)
+  custoMaoObra       Decimal                @default(0) @db.Decimal(15, 2)
+  custoMaterial      Decimal                @default(0) @db.Decimal(15, 2)
+  custoTerceiros     Decimal                @default(0) @db.Decimal(15, 2)
   canceladaEm        DateTime?
   motivoCancelamento String?
   // Link público da OS (enviado por WhatsApp aos mecânicos): /os/<linkToken>, sem login
-  linkToken          String?              @unique
-  codOrdLegado       Int?                 @unique // CODORD do Engeman
+  linkToken          String?                @unique
+  codOrdLegado       Int?                   @unique // CODORD do Engeman
   criadoPor          String?
   atualizadoPor      String?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
-  empresa            Empresa              @relation(fields: [empresaId], references: [id])
-  ativo              ManutAtivo?          @relation(fields: [ativoId], references: [id], onDelete: SetNull)
-  tipo               ManutTipo            @relation(fields: [tipoId], references: [id])
-  plano              ManutPlano?          @relation(fields: [planoId], references: [id], onDelete: SetNull)
-  equipe             ManutEquipe?         @relation(fields: [equipeId], references: [id], onDelete: SetNull)
-  responsavel        Colaborador?         @relation("ManutOrdemResponsavel", fields: [responsavelId], references: [id], onDelete: SetNull)
-  centroCusto        CentroCusto?         @relation(fields: [centroCustoId], references: [id], onDelete: SetNull)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  empresa            Empresa                @relation(fields: [empresaId], references: [id])
+  ativo              ManutAtivo?            @relation(fields: [ativoId], references: [id], onDelete: SetNull)
+  tipo               ManutTipo              @relation(fields: [tipoId], references: [id])
+  plano              ManutPlano?            @relation(fields: [planoId], references: [id], onDelete: SetNull)
+  equipe             ManutEquipe?           @relation(fields: [equipeId], references: [id], onDelete: SetNull)
+  responsavel        Colaborador?           @relation("ManutOrdemResponsavel", fields: [responsavelId], references: [id], onDelete: SetNull)
+  centroCusto        CentroCusto?           @relation(fields: [centroCustoId], references: [id], onDelete: SetNull)
   servicos           ManutOrdemServico[]
   materiais          ManutOrdemMaterial[]
   apontamentos       ManutApontamento[]
   terceiros          ManutOrdemTerceiro[]
   eventos            ManutOrdemEvento[]
+  // Ativos ALÉM do principal (ativoId — que segue sendo o dos indicadores/custos).
+  ativosExtras       ManutOrdemAtivo[]
+  // Executantes além do responsável (responsavelId = quem lidera).
+  executantes        ManutOrdemExecutante[]
+  // "Serviço executado" descrito por cada executante (pelo link ou no ERP).
+  relatos            ManutOrdemRelato[]
   solicitacoes       ManutSolicitacao[]
   requisicoes        RequisicaoMaterial[]
   // OS aberta a partir de uma tarefa do módulo Projetos (reforma, melhoria…)
   tarefaId           String?
-  tarefa             Tarefa?              @relation(fields: [tarefaId], references: [id], onDelete: SetNull)
+  tarefa             Tarefa?                @relation(fields: [tarefaId], references: [id], onDelete: SetNull)
 
   @@unique([empresaId, numero])
   @@unique([planoAtivoId, planoRef])
@@ -6884,6 +6893,46 @@ model ManutOrdemTerceiro {
   createdAt      DateTime    @default(now())
   ordem          ManutOrdem  @relation(fields: [ordemId], references: [id], onDelete: Cascade)
   fornecedor     Fornecedor? @relation(fields: [fornecedorId], references: [id], onDelete: SetNull)
+
+  @@index([ordemId])
+}
+
+// Ativos adicionais da OS (o principal continua em ManutOrdem.ativoId).
+model ManutOrdemAtivo {
+  ordemId   String
+  ativoId   String
+  createdAt DateTime   @default(now())
+  ordem     ManutOrdem @relation(fields: [ordemId], references: [id], onDelete: Cascade)
+  ativo     ManutAtivo @relation(fields: [ativoId], references: [id], onDelete: Cascade)
+
+  @@id([ordemId, ativoId])
+  @@index([ativoId])
+}
+
+// Executantes da OS além do responsável.
+model ManutOrdemExecutante {
+  ordemId       String
+  colaboradorId String
+  createdAt     DateTime    @default(now())
+  ordem         ManutOrdem  @relation(fields: [ordemId], references: [id], onDelete: Cascade)
+  colaborador   Colaborador @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+
+  @@id([ordemId, colaboradorId])
+  @@index([colaboradorId])
+}
+
+// Relato do serviço executado — um por executante por OS (colaboradorId, ou nome
+// livre de quem preencheu pelo link sem estar escalado).
+model ManutOrdemRelato {
+  id            String       @id @default(cuid())
+  ordemId       String
+  colaboradorId String?
+  nome          String
+  texto         String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  ordem         ManutOrdem   @relation(fields: [ordemId], references: [id], onDelete: Cascade)
+  colaborador   Colaborador? @relation(fields: [colaboradorId], references: [id], onDelete: SetNull)
 
   @@index([ordemId])
 }

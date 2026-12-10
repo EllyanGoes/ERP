@@ -22,6 +22,7 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
 //   { acao: "parar", apontamentoId }                  → fecha o cronômetro (agora)
 //   { acao: "manual", inicio, fim, observacao? }      → lança horas (≤ 24h, não no futuro)
 //   { acao: "responder", linhaId, resposta?, executado? } → checklist / serviço feito
+//   { acao: "relato", texto }                         → "serviço executado" dele (vazio apaga)
 //   { acao: "falha", descricao?, sintomaId, causaId } → registro de falha (OS corretiva)
 //   { acao: "encerrar", fimParada?, observacao? }     → ENCERRA (PCM valida e conclui no ERP)
 // Só enquanto a OS está aberta (nada depois de encerrada). Mesmas regras da tela
@@ -120,6 +121,18 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
           conforme = v >= min && v <= max;
         }
         await db.manutOrdemServico.update({ where: { id: linha.id }, data: { resposta, conforme, executado: !!resposta } });
+        break;
+      }
+      case "relato": {
+        // "Serviço executado" — um texto por executante nesta OS (vazio apaga o dele).
+        const texto = String(b.texto ?? "").trim().slice(0, 4000);
+        const meu = await db.manutOrdemRelato.findFirst({
+          where: { ordemId: os.id, ...(colab ? { colaboradorId: colab.id } : { colaboradorId: null, nome: nomeExec }) },
+          select: { id: true },
+        });
+        if (!texto) { if (meu) await db.manutOrdemRelato.delete({ where: { id: meu.id } }); break; }
+        if (meu) await db.manutOrdemRelato.update({ where: { id: meu.id }, data: { texto } });
+        else await db.manutOrdemRelato.create({ data: { ordemId: os.id, colaboradorId: colab?.id ?? null, nome: nomeExec, texto } });
         break;
       }
       case "falha": {

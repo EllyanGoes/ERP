@@ -33,15 +33,17 @@ export async function GET(req: NextRequest) {
   if (sp.get("minhas") === "1") {
     and.push({ OR: [
       { responsavel: { usuarioId: auth.session.sub } },
+      { executantes: { some: { colaborador: { usuarioId: auth.session.sub } } } },
       { apontamentos: { some: { colaborador: { usuarioId: auth.session.sub } } } },
     ] });
   }
-  // executanteId = colaborador responsável ou com apontamento na OS (filtro "Executante").
+  // executanteId = colaborador responsável, executante ou com apontamento na OS (filtro "Executante").
   const executanteId = sp.get("executanteId");
   if (executanteId) {
-    and.push({ OR: [{ responsavelId: executanteId }, { apontamentos: { some: { colaboradorId: executanteId } } }] });
+    and.push({ OR: [{ responsavelId: executanteId }, { executantes: { some: { colaboradorId: executanteId } } }, { apontamentos: { some: { colaboradorId: executanteId } } }] });
   }
-  if (sp.get("ativoId")) where.ativoId = sp.get("ativoId")!;
+  // ativoId: principal ou um dos ativos adicionais da OS
+  if (sp.get("ativoId")) and.push({ OR: [{ ativoId: sp.get("ativoId")! }, { ativosExtras: { some: { ativoId: sp.get("ativoId")! } } }] });
   if (sp.get("equipeId")) where.equipeId = sp.get("equipeId")!;
   if (sp.get("tipoId")) where.tipoId = sp.get("tipoId")!;
   const de = parseData(sp.get("de")), ate = parseData(sp.get("ate"));

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, CheckCircle2, ClipboardCheck, Clock, ExternalLink, Loader2, Play, Plus, Square, Timer, UserRound, X,
+  AlertTriangle, CheckCircle2, ClipboardCheck, Clock, ExternalLink, FileText, Loader2, Play, Plus, Square, Timer, UserRound, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import DatePicker from "@/components/shared/DatePicker";
@@ -187,6 +187,10 @@ export default function ExecucaoOS({ token, dados: d, exec }: { token: string; d
         </section>
       )}
 
+      {/* Serviço executado — cada executante descreve o que fez */}
+      <RelatoServico relatos={d.relatos} eu={eu} ocupado={ocupado === "relato"}
+        onSalvar={(texto) => enviar("relato", { acao: "relato", texto })} onPedirIdentificacao={pedirIdentificacao} />
+
       {/* Falha (OS corretiva) */}
       {exec.exigeFalha && (
         <RegistrarFalha exec={exec} ocupado={ocupado === "falha"} onRegistrar={(corpo) => enviar("falha", { acao: "falha", ...corpo })} />
@@ -321,6 +325,64 @@ function Atividade({ a, ocupado, onSalvar }: {
         </div>
       )}
     </li>
+  );
+}
+
+// ── Serviço executado ──────────────────────────────────────────────────────
+
+/** Mesmo formato do servidor (lib/manutencao/os-publica nomeCurto): "João S.". */
+function nomeCurtoCliente(n: string): string {
+  const p = n.trim().split(/\s+/).filter(Boolean);
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
+  if (!p.length) return "";
+  return p.length > 1 ? `${cap(p[0])} ${p[p.length - 1].charAt(0).toUpperCase()}.` : cap(p[0]);
+}
+
+function RelatoServico({ relatos, eu, ocupado, onSalvar, onPedirIdentificacao }: {
+  relatos: DadosOSPublica["relatos"]; eu: Eu | null; ocupado: boolean;
+  onSalvar: (texto: string) => Promise<boolean>; onPedirIdentificacao: () => void;
+}) {
+  const ehMeu = (r: DadosOSPublica["relatos"][number]) => !!eu && (eu.id ? r.executanteId === eu.id : !r.executanteId && r.nome === nomeCurtoCliente(eu.nome));
+  const meu = relatos.find(ehMeu);
+  const outros = relatos.filter((r) => !ehMeu(r));
+  const [texto, setTexto] = useState(meu?.texto ?? "");
+  const [salvo, setSalvo] = useState(false);
+  useEffect(() => { setTexto(meu?.texto ?? ""); }, [meu?.texto]);
+  const mudou = texto.trim() !== (meu?.texto ?? "");
+  return (
+    <section className="space-y-2.5">
+      <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
+        <FileText className="w-4 h-4" /> Serviço executado
+      </h2>
+      <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        <div>
+          <label htmlFor="relato" className="text-sm font-medium text-foreground">{eu ? `O que você fez, ${eu.nome.split(" ")[0]}?` : "O que você fez?"}</label>
+          <textarea id="relato" rows={4} maxLength={4000} value={texto} onFocus={() => { if (!eu) onPedirIdentificacao(); }}
+            onChange={(e) => { setTexto(e.target.value); setSalvo(false); }}
+            placeholder="Ex.: troquei o rolamento do lado acionado, alinhei a correia e testei em vazio por 10 min. Ficou faltando a graxa — pedir ao almoxarifado."
+            className={cn(campo, "mt-1.5")} />
+          <div className="flex items-center gap-2 mt-2">
+            <button type="button" disabled={ocupado || !mudou}
+              onClick={async () => { if (await onSalvar(texto.trim())) setSalvo(true); }}
+              className="h-11 rounded-xl bg-foreground text-background px-5 text-base font-semibold inline-flex items-center gap-2 disabled:opacity-40">
+              {ocupado && <Loader2 className="w-4 h-4 animate-spin" />} Salvar
+            </button>
+            {salvo && !mudou && <span className="text-sm text-success inline-flex items-center gap-1"><CheckCircle2 className="w-4 h-4" /> salvo</span>}
+            {meu && !salvo && !mudou && <span className="text-xs text-muted-foreground">salvo em {fmtDia(meu.atualizadoEm)} {fmtHora(meu.atualizadoEm)}</span>}
+          </div>
+        </div>
+        {outros.length > 0 && (
+          <ul className="border-t border-border pt-3 space-y-3">
+            {outros.map((r, i) => (
+              <li key={i}>
+                <p className="text-xs font-semibold text-foreground">{r.nome} <span className="font-normal text-muted-foreground">· {fmtDia(r.atualizadoEm)} {fmtHora(r.atualizadoEm)}</span></p>
+                <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed mt-0.5">{r.texto}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }
 

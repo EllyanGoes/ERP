@@ -80,8 +80,14 @@ export type DadosOSPublica = {
     falha: string | null;
   }[];
   itensGerais: ItemOSPublico[];
+  /** Ativos além do principal. */
+  ativosExtras: { tag: string; nome: string; localizacao: string | null; qrToken: string | null }[];
   equipe: { nome: string; membros: string[] } | null;
   responsavel: string | null;
+  /** Executantes além do responsável (nome curto). */
+  executantes: string[];
+  /** "Serviço executado" de cada executante. */
+  relatos: { executanteId: string | null; nome: string; texto: string; atualizadoEm: string }[];
   /** Preenchimento pelo link (null = OS encerrada/concluída/cancelada → só leitura). */
   execucao: {
     /** Quem pode se identificar: responsável + equipe (+ quem já apontou). */
@@ -126,6 +132,9 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
         ativo: { select: { tag: true, nome: true, paiId: true, localizacao: true, status: true, qrToken: true, ativo: true } },
         equipe: { select: { nome: true, membros: { select: { colaborador: { select: { id: true, nome: true, ativo: true } } } } } },
         responsavel: { select: { nome: true } },
+        ativosExtras: { orderBy: { createdAt: "asc" }, select: { ativo: { select: { tag: true, nome: true, localizacao: true, qrToken: true, ativo: true } } } },
+        executantes: { orderBy: { createdAt: "asc" }, select: { colaborador: { select: { nome: true, ativo: true } } } },
+        relatos: { orderBy: { updatedAt: "asc" }, select: { colaboradorId: true, nome: true, texto: true, updatedAt: true, colaborador: { select: { nome: true } } } },
         servicos: {
           orderBy: { seq: "asc" },
           select: {
@@ -213,6 +222,9 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
       membros: o.equipe.membros.filter((m) => m.colaborador.ativo).map((m) => primeiroNome(m.colaborador.nome)).filter((n): n is string => !!n),
     } : null,
     responsavel: primeiroNome(o.responsavel?.nome),
+    ativosExtras: o.ativosExtras.map(({ ativo: a }) => ({ tag: a.tag, nome: a.nome, localizacao: a.localizacao, qrToken: a.ativo ? a.qrToken : null })),
+    executantes: o.executantes.filter((e) => e.colaborador.ativo).map((e) => nomeCurto(e.colaborador.nome)),
+    relatos: o.relatos.map((r) => ({ executanteId: r.colaboradorId, nome: nomeCurto(r.colaborador?.nome ?? r.nome), texto: r.texto, atualizadoEm: r.updatedAt.toISOString() })),
     execucao,
   };
 
@@ -241,21 +253,85 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
 }
 
 /**
- * Quem pode se identificar no link da OS: responsável + integrantes ativos da
- * equipe + quem já tem apontamento nela. É também a lista que a rota POST aceita.
+ * Quem pode se identificar no link da OS: responsável + executantes + integrantes
+ * ativos da equipe + quem já tem apontamento nela. É também a lista que a rota POST aceita.
  */
 export async function executantesDaOrdem(ordemId: string): Promise<{ id: string; nome: string }[]> {
   const o = await prismaSemEscopo.manutOrdem.findUnique({
     where: { id: ordemId },
     select: {
       responsavel: { select: { id: true, nome: true, ativo: true } },
+      executantes: { select: { colaborador: { select: { id: true, nome: true, ativo: true } } } },
       equipe: { select: { membros: { select: { colaborador: { select: { id: true, nome: true, ativo: true } } } } } },
       apontamentos: { select: { colaborador: { select: { id: true, nome: true, ativo: true } } } },
     },
   });
   if (!o) return [];
-  const todos = [o.responsavel, ...(o.equipe?.membros.map((m) => m.colaborador) ?? []), ...o.apontamentos.map((a) => a.colaborador)];
+  const todos = [o.responsavel, ...o.executantes.map((e) => e.colaborador), ...(o.equipe?.membros.map((m) => m.colaborador) ?? []), ...o.apontamentos.map((a) => a.colaborador)];
   const porId = new Map<string, { id: string; nome: string }>();
   for (const c of todos) if (c && c.ativo && !porId.has(c.id)) porId.set(c.id, { id: c.id, nome: nomeCurto(c.nome) });
   return Array.from(porId.values()).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+/**
+ * Folha A4 da OS para a impressão pelo link (/os/<token>/imprimir) — mesmo formato
+ * da impressão do ERP (components/manutencao/FolhaOS), SEM custos/valores e sem
+ * fornecedor. Mesma validade do link (fechada há > 30 dias → null).
+ */
+export async function folhaOSPublica(token: string): Promise<{ os: import("@/components/manutencao/FolhaOS").FolhaOSDados; empresa: string } | null> {
+  const base = await ordemPorLinkToken(token);
+  if (!base) return null;
+  const db = prismaSemEscopo;
+  const o = await db.manutOrdem.findFirst({
+    where: { id: base.id, empresaId: base.empresaId },
+    include: {
+      ativo: { select: { tag: true, nome: true, localizacao: true } },
+      tipo: { select: { sigla: true, nome: true } },
+      plano: { select: { codigo: true, nome: true } },
+      equipe: { select: { nome: true } },
+      responsavel: { select: { nome: true } },
+      centroCusto: { select: { codigo: true, nome: true } },
+      servicos: { orderBy: { seq: "asc" }, include: { servico: { select: { descricao: true } } } },
+      materiais: { orderBy: { descricao: "asc" }, include: { item: { select: { codigo: true } } } },
+      apontamentos: { orderBy: { inicio: "asc" } },
+      terceiros: { select: { id: true, descricao: true } },
+      solicitacoes: { orderBy: { createdAt: "asc" }, select: { numero: true, solicitanteNome: true } },
+      tarefa: { select: { titulo: true, projeto: { select: { nome: true } } } },
+      ativosExtras: { orderBy: { createdAt: "asc" }, select: { ativo: { select: { tag: true, nome: true, localizacao: true } } } },
+      executantes: { orderBy: { createdAt: "asc" }, select: { colaborador: { select: { nome: true } } } },
+      relatos: { orderBy: { updatedAt: "asc" }, select: { nome: true, texto: true, updatedAt: true, colaborador: { select: { nome: true } } } },
+      empresa: { select: { nomeFantasia: true, razaoSocial: true } },
+    },
+  });
+  if (!o) return null;
+  const fechadaEm = o.status === "CONCLUIDA" ? (o.concluidaEm ?? o.updatedAt) : o.status === "CANCELADA" ? (o.canceladaEm ?? o.updatedAt) : null;
+  if (fechadaEm && Date.now() - fechadaEm.getTime() > VALIDADE_LINK_FECHADA_DIAS * DIA) return null;
+  const iso = (d: Date | null) => d?.toISOString() ?? null;
+  const dec = (v: unknown) => (v == null ? null : String(v));
+  return {
+    empresa: o.empresa.nomeFantasia || o.empresa.razaoSocial || "",
+    os: {
+      id: o.id, numero: o.numero, status: o.status, prioridade: o.prioridade, descricao: o.descricao,
+      createdAt: o.createdAt.toISOString(), criadoPor: null,
+      programadaPara: iso(o.programadaPara), prazo: iso(o.prazo), horasEstimadas: dec(o.horasEstimadas), exigeParada: o.exigeParada,
+      iniciadaEm: iso(o.iniciadaEm), encerradaEm: iso(o.encerradaEm), encerradaPor: o.encerradaPor, concluidaEm: iso(o.concluidaEm), concluidaPor: o.concluidaPor,
+      paradaInicio: iso(o.paradaInicio), paradaFim: iso(o.paradaFim), observacaoTecnica: o.observacaoTecnica, leituraMedidor: dec(o.leituraMedidor), localTexto: o.localTexto,
+      custoMaoObra: "0", custoMaterial: "0", custoTerceiros: "0",
+      ativo: o.ativo, tipo: o.tipo, plano: o.plano, equipe: o.equipe, responsavel: o.responsavel, centroCusto: o.centroCusto,
+      servicos: o.servicos.map((s) => ({
+        id: s.id, seq: s.seq, descricao: s.descricao, tipoResposta: s.tipoResposta, faixaMin: dec(s.faixaMin), faixaMax: dec(s.faixaMax),
+        resposta: s.resposta, conforme: s.conforme, executado: s.executado, tempoHoras: dec(s.tempoHoras), servico: s.servico,
+      })),
+      materiais: o.materiais.map((m) => ({
+        id: m.id, servicoId: m.servicoId, descricao: m.descricao, quantidade: String(m.quantidade), unidade: m.unidade, valorTotal: "0", origem: m.origem, item: m.item,
+      })),
+      apontamentos: o.apontamentos.map((a) => ({ id: a.id, nome: a.nome, inicio: a.inicio.toISOString(), fim: iso(a.fim), observacao: a.observacao })),
+      terceiros: o.terceiros.map((t) => ({ id: t.id, descricao: t.descricao, valor: "0", fornecedor: null })),
+      solicitacoes: o.solicitacoes,
+      tarefa: o.tarefa,
+      ativosExtras: o.ativosExtras,
+      executantes: o.executantes,
+      relatos: o.relatos.map((r) => ({ nome: r.nome, texto: r.texto, updatedAt: r.updatedAt.toISOString(), colaborador: r.colaborador })),
+    },
+  };
 }

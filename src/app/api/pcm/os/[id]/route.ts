@@ -25,6 +25,10 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       equipe: { select: { id: true, nome: true } },
       responsavel: { select: { id: true, nome: true } },
       centroCusto: { select: { id: true, codigo: true, nome: true } },
+      // Ativos além do principal e executantes além do responsável.
+      ativosExtras: { orderBy: { createdAt: "asc" }, select: { ativo: { select: { id: true, codApl: true, tag: true, nome: true, status: true, localizacao: true } } } },
+      executantes: { orderBy: { createdAt: "asc" }, select: { colaborador: { select: { id: true, nome: true } } } },
+      relatos: { orderBy: { updatedAt: "asc" }, select: { id: true, colaboradorId: true, nome: true, texto: true, createdAt: true, updatedAt: true } },
       servicos: {
         orderBy: { seq: "asc" },
         include: {
@@ -86,6 +90,17 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if ("leituraMedidor" in b) data.leituraMedidor = b.leituraMedidor === "" || b.leituraMedidor == null ? null : Number(b.leituraMedidor);
   if ("exigeParada" in b) data.exigeParada = !!b.exigeParada;
   if ("observacaoTecnica" in b) data.observacaoTecnica = b.observacaoTecnica?.trim() || null;
+  // Conjuntos (substituem o que havia): ativos além do principal e executantes além do responsável.
+  const ativosExtras: string[] | null = Array.isArray(b.ativosExtrasIds) ? Array.from(new Set((b.ativosExtrasIds as unknown[]).map(String).filter(Boolean))) : null;
+  const executantes: string[] | null = Array.isArray(b.executantesIds) ? Array.from(new Set((b.executantesIds as unknown[]).map(String).filter(Boolean))) : null;
+  if (ativosExtras?.length) {
+    const ok = await prismaSemEscopo.manutAtivo.count({ where: { id: { in: ativosExtras }, empresaId: atual.empresaId } });
+    if (ok !== ativosExtras.length) return NextResponse.json({ error: "Há ativo de outra empresa ou inexistente." }, { status: 400 });
+  }
+  if (executantes?.length) {
+    const ok = await prismaSemEscopo.colaborador.count({ where: { id: { in: executantes } } });
+    if (ok !== executantes.length) return NextResponse.json({ error: "Executante não encontrado." }, { status: 400 });
+  }
   if (b.ativoId && b.ativoId !== atual.ativoId) {
     const a = await prisma.manutAtivo.findUnique({ where: { id: b.ativoId }, select: { id: true, centroCustoId: true } });
     if (!a) return NextResponse.json({ error: "Ativo não encontrado." }, { status: 404 });
@@ -96,6 +111,26 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const p1 = "paradaFim" in b ? data.paradaFim : undefined;
   if (p0 instanceof Date && p1 instanceof Date && p1 < p0) return NextResponse.json({ error: "O fim da parada é anterior ao início." }, { status: 400 });
   const o = await prisma.manutOrdem.update({ where: { id }, data });
+  if (ativosExtras) {
+    const lista = ativosExtras.filter((a) => a !== o.ativoId); // o principal não se repete
+    await prismaSemEscopo.$transaction([
+      prismaSemEscopo.manutOrdemAtivo.deleteMany({ where: { ordemId: id, ativoId: { notIn: lista } } }),
+      prismaSemEscopo.manutOrdemAtivo.createMany({ data: lista.map((ativoId) => ({ ordemId: id, ativoId })), skipDuplicates: true }),
+    ]);
+  } else if (data.ativoId) {
+    // trocou o principal: se ele estava entre os adicionais, sai de lá
+    await prismaSemEscopo.manutOrdemAtivo.deleteMany({ where: { ordemId: id, ativoId: o.ativoId ?? "" } });
+  }
+  if (executantes) {
+    const lista = executantes.filter((c) => c !== o.responsavelId);
+    await prismaSemEscopo.$transaction([
+      prismaSemEscopo.manutOrdemExecutante.deleteMany({ where: { ordemId: id, colaboradorId: { notIn: lista } } }),
+      prismaSemEscopo.manutOrdemExecutante.createMany({ data: lista.map((colaboradorId) => ({ ordemId: id, colaboradorId })), skipDuplicates: true }),
+    ]);
+  } else if ("responsavelId" in b && o.responsavelId) {
+    // virou responsável: não fica duplicado como executante
+    await prismaSemEscopo.manutOrdemExecutante.deleteMany({ where: { ordemId: id, colaboradorId: o.responsavelId } });
+  }
   if ("paradaInicio" in b || "paradaFim" in b || data.ativoId) {
     await recomputarStatusAtivo(o.ativoId, prismaSemEscopo);
     if (atual.ativoId && atual.ativoId !== o.ativoId) await recomputarStatusAtivo(atual.ativoId, prismaSemEscopo);

@@ -7,7 +7,7 @@
 import { cn } from "@/lib/utils";
 import {
   CalendarClock, CheckCircle2, ChevronRight, ClipboardCheck, ClipboardList, Clock, Cog, ExternalLink, FileText,
-  MapPin, OctagonX, Package, Users, Wrench,
+  MapPin, OctagonX, Package, Printer, Users, Wrench,
 } from "lucide-react";
 import type { DadosOSPublica, ItemOSPublico } from "@/lib/manutencao/os-publica";
 import ExecucaoOS from "./ExecucaoOS";
@@ -112,10 +112,13 @@ export default function OSPublica({ token, dados: d }: { token: string; dados: D
       <header className="border-b border-border bg-card">
         <div className="max-w-lg mx-auto px-4 py-3 flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-foreground text-background flex items-center justify-center shrink-0"><Cog className="w-4 h-4" /></div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-foreground truncate">{d.empresa || "Manutenção"}</p>
             <p className="text-[11px] text-muted-foreground leading-none">Manutenção · ordem de serviço</p>
           </div>
+          <a href={`/os/${token}/imprimir`} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 h-9 text-sm font-medium text-foreground active:bg-muted">
+            <Printer className="w-4 h-4" /> Imprimir
+          </a>
         </div>
       </header>
 
@@ -197,6 +200,30 @@ export default function OSPublica({ token, dados: d }: { token: string; dados: D
               <MapPin className="w-4 h-4 text-muted-foreground" /> {d.localTexto || "Sem equipamento informado"}
             </div>
           )}
+          {d.ativosExtras.length > 0 && (
+            <ul className="rounded-2xl border border-border bg-card divide-y divide-border">
+              <li className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Também nesta OS · {d.ativosExtras.length}</li>
+              {d.ativosExtras.map((a) => {
+                const corpo = (
+                  <>
+                    <span className="font-mono text-sm font-bold text-foreground">{a.tag}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm text-foreground truncate">{a.nome}</span>
+                      {a.localizacao && <span className="block text-[11px] text-muted-foreground truncate">{a.localizacao}</span>}
+                    </span>
+                    {a.qrToken && <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
+                  </>
+                );
+                return (
+                  <li key={a.tag}>
+                    {a.qrToken
+                      ? <a href={`/ativo/${a.qrToken}`} className="flex items-center gap-3 px-4 py-2.5 active:bg-muted">{corpo}</a>
+                      : <div className="flex items-center gap-3 px-4 py-2.5">{corpo}</div>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Secao>
 
         {/* O que fazer */}
@@ -248,13 +275,33 @@ export default function OSPublica({ token, dados: d }: { token: string; dados: D
         )}
 
         {/* Equipe */}
-        {(d.equipe || d.responsavel) && (
+        {/* Serviço executado (só leitura depois de encerrada; com a OS aberta fica no ExecucaoOS) */}
+        {!d.execucao && d.relatos.length > 0 && (
+          <Secao titulo="Serviço executado" icone={FileText}>
+            <ul className="rounded-2xl border border-border bg-card divide-y divide-border">
+              {d.relatos.map((r, i) => (
+                <li key={i} className="px-4 py-3">
+                  <p className="text-xs font-semibold text-foreground">{r.nome} <span className="font-normal text-muted-foreground">· {fmtDataHora(r.atualizadoEm)}</span></p>
+                  <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed mt-1">{r.texto}</p>
+                </li>
+              ))}
+            </ul>
+          </Secao>
+        )}
+
+        {(d.equipe || d.responsavel || d.executantes.length > 0) && (
           <Secao titulo="Equipe" icone={Users}>
             <dl className="rounded-2xl border border-border bg-card p-4 grid grid-cols-2 gap-x-4 gap-y-2">
               {d.responsavel && (
                 <div className="min-w-0">
                   <dt className="text-[11px] text-muted-foreground">Responsável</dt>
                   <dd className="text-sm font-medium text-foreground truncate">{d.responsavel}</dd>
+                </div>
+              )}
+              {d.executantes.length > 0 && (
+                <div className="col-span-2">
+                  <dt className="text-[11px] text-muted-foreground">Executantes</dt>
+                  <dd className="text-sm text-foreground">{d.executantes.join(", ")}</dd>
                 </div>
               )}
               {d.equipe && (

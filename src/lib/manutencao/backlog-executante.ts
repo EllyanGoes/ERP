@@ -9,8 +9,8 @@
 // • Visão do PCM (/pcm/relatorios, aba Backlog por executante): mesmas regras,
 //   agrupado por pessoa, só da empresa ativa.
 //
-// "É da pessoa" = responsável da OS, integrante da equipe da OS, ou já apontou
-// horas nela. Atribuída = responsável ou apontou; Da equipe = só pela equipe.
+// "É da pessoa" = responsável ou executante da OS, integrante da equipe da OS, ou
+// já apontou horas nela. Atribuída = responsável/executante/apontou; Da equipe = só pela equipe.
 // Sem sessão não há escopo: tudo aqui usa prismaSemEscopo e filtra pelo colaborador.
 // ─────────────────────────────────────────────────────────────────────────────
 import { createHmac, timingSafeEqual } from "crypto";
@@ -46,6 +46,7 @@ export function whereOSDoExecutante(colaboradorId: string): Prisma.ManutOrdemWhe
   return {
     OR: [
       { responsavelId: colaboradorId },
+      { executantes: { some: { colaboradorId } } },
       { equipe: { membros: { some: { colaboradorId } } } },
       { apontamentos: { some: { colaboradorId } } },
     ],
@@ -76,6 +77,7 @@ export type CartaoOS = {
 const SELECT_CARTAO = {
   id: true, numero: true, linkToken: true, descricao: true, status: true, prioridade: true,
   programadaPara: true, prazo: true, responsavelId: true, encerradaEm: true, concluidaEm: true, updatedAt: true, localTexto: true,
+  executantes: { select: { colaboradorId: true } },
   tipo: { select: { nome: true } },
   ativo: { select: { tag: true, nome: true } },
 } satisfies Prisma.ManutOrdemSelect;
@@ -137,7 +139,7 @@ async function cartoes(linhas: LinhaOS[], colaboradorId: string): Promise<Cartao
       programadaPara: o.programadaPara?.toISOString() ?? null,
       prazo: o.prazo?.toISOString() ?? null,
       vencida: vencidaOS(o),
-      vinculo: o.responsavelId === colaboradorId || apontou.has(o.id) ? "MIM" : "EQUIPE",
+      vinculo: o.responsavelId === colaboradorId || o.executantes.some((e) => e.colaboradorId === colaboradorId) || apontou.has(o.id) ? "MIM" : "EQUIPE",
       emAndamento: rodando.has(o.id),
       fechadaEm: fechadaEm?.toISOString() ?? null,
     };
@@ -207,6 +209,7 @@ export async function backlogPorExecutante(empresaId: string): Promise<{ executa
     where: { empresaId, status: { in: STATUS_PREENCHIVEL } },
     select: {
       id: true, numero: true, descricao: true, status: true, prioridade: true, prazo: true, programadaPara: true, createdAt: true, responsavelId: true,
+      executantes: { select: { colaboradorId: true } },
       tipo: { select: { nome: true } },
       equipe: { select: { membros: { select: { colaboradorId: true } } } },
       apontamentos: { where: { colaboradorId: { not: null } }, select: { colaboradorId: true } },
@@ -216,7 +219,7 @@ export async function backlogPorExecutante(empresaId: string): Promise<{ executa
   const por = new Map<string, Acc>();
   let semExecutante = 0;
   for (const o of ordens) {
-    const mim = new Set<string>([o.responsavelId, ...o.apontamentos.map((a) => a.colaboradorId)].filter((x): x is string => !!x));
+    const mim = new Set<string>([o.responsavelId, ...o.executantes.map((e) => e.colaboradorId), ...o.apontamentos.map((a) => a.colaboradorId)].filter((x): x is string => !!x));
     const equipe = new Set((o.equipe?.membros ?? []).map((m) => m.colaboradorId).filter((id) => !mim.has(id)));
     if (!mim.size && !equipe.size) { semExecutante++; continue; }
     const vencida = vencidaOS(o);
@@ -268,6 +271,8 @@ export type OSBacklog = {
   horasEstimadas: number | null;
   horasApontadas: number;
   responsavelId: string | null;
+  /** Executantes além do responsável. */
+  executantesIds: string[];
   equipe: string | null;
   criadaEm: string;
   emAndamento: boolean;
@@ -276,9 +281,9 @@ export type OSBacklog = {
 export type ExecutanteBacklog = { id: string; nome: string; telefone: string | null; link: string };
 
 /**
- * Backlog = OS ainda por executar (STATUS_PREENCHIVEL) da empresa. Executante da
- * OS no processo = o RESPONSÁVEL (é o que o PCM atribui arrastando); equipe e
- * apontamentos entram só para sugerir colunas.
+ * Backlog = OS ainda por executar (STATUS_PREENCHIVEL) da empresa. Executantes da
+ * OS no processo = responsável + executantes (é o que o PCM atribui arrastando);
+ * equipe e apontamentos entram só para sugerir colunas.
  */
 export async function backlogPCM(empresaId: string): Promise<{ os: OSBacklog[]; executantes: ExecutanteBacklog[] }> {
   const db = prismaSemEscopo;
@@ -287,6 +292,7 @@ export async function backlogPCM(empresaId: string): Promise<{ os: OSBacklog[]; 
     select: {
       id: true, numero: true, descricao: true, status: true, prioridade: true, prazo: true, programadaPara: true, createdAt: true,
       horasEstimadas: true, responsavelId: true, localTexto: true,
+      executantes: { select: { colaboradorId: true } },
       tipo: { select: { sigla: true, nome: true } },
       ativo: { select: { tag: true, nome: true } },
       equipe: { select: { nome: true, membros: { select: { colaboradorId: true } } } },
@@ -296,6 +302,7 @@ export async function backlogPCM(empresaId: string): Promise<{ os: OSBacklog[]; 
   const ids = new Set<string>();
   for (const o of ordens) {
     if (o.responsavelId) ids.add(o.responsavelId);
+    for (const e of o.executantes) ids.add(e.colaboradorId);
     for (const m of o.equipe?.membros ?? []) ids.add(m.colaboradorId);
     for (const a of o.apontamentos) if (a.colaboradorId) ids.add(a.colaboradorId);
   }
@@ -319,6 +326,7 @@ export async function backlogPCM(empresaId: string): Promise<{ os: OSBacklog[]; 
       horasEstimadas: o.horasEstimadas != null ? Number(o.horasEstimadas) : null,
       horasApontadas: Math.round(o.apontamentos.reduce((s, a) => s + Math.max(0, (a.fim?.getTime() ?? agora) - a.inicio.getTime()), 0) / 36_000) / 100,
       responsavelId: o.responsavelId,
+      executantesIds: o.executantes.map((e) => e.colaboradorId).filter((c) => c !== o.responsavelId),
       equipe: o.equipe?.nome ?? null,
       criadaEm: o.createdAt.toISOString(),
       emAndamento: o.apontamentos.some((a) => !a.fim),

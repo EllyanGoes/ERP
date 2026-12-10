@@ -65,6 +65,9 @@ type OSDet = {
   tipo: { sigla: string; nome: string; natureza: string; contaComoFalha: boolean };
   plano: { id: string; codigo: string; nome: string } | null;
   equipe: { nome: string } | null; responsavel: { nome: string } | null; centroCusto: { id: string; codigo: string; nome: string } | null;
+  ativosExtras: { ativo: { id: string; codApl: number; tag: string; nome: string; status: string; localizacao: string | null } }[];
+  executantes: { colaborador: { id: string; nome: string } }[];
+  relatos: { id: string; colaboradorId: string | null; nome: string; texto: string; createdAt: string; updatedAt: string }[];
   servicos: Servico[];
   materiais: { id: string; itemId: string | null; servicoId: string | null; descricao: string; quantidade: string; unidade: string | null; valorTotal: string; origem: string; item: { codigo: string } | null }[];
   apontamentos: Apont[];
@@ -624,12 +627,52 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                   </div>
                 ) : <span className="text-muted-foreground">{o.localTexto ?? "Sem ativo"}</span>}
               </CampoG>
+              <CampoG l="Outros ativos">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {o.ativosExtras.map(({ ativo: a }) => (
+                    <span key={a.id} className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 pl-2 pr-1 py-0.5 text-xs">
+                      <Link href={`/pcm/ativos?ativo=${a.codApl}`} className="text-info hover:underline"><span className="font-mono">{a.tag}</span> — {a.nome}</Link>
+                      {a.status === "PARADO" && <span className="text-[10px] text-danger">parado</span>}
+                      {!fechada && (
+                        <button type="button" title="Tirar da OS" onClick={() => patchOS({ ativosExtrasIds: o.ativosExtras.map((x) => x.ativo.id).filter((x) => x !== a.id) })}
+                          className="rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted"><X className="w-3 h-3" /></button>
+                      )}
+                    </span>
+                  ))}
+                  {!fechada ? (
+                    <div className="w-72">
+                      <AtivoCombobox ativos={lk.ativos.filter((x) => x.id !== o.ativo?.id && !o.ativosExtras.some((e) => e.ativo.id === x.id))} value=""
+                        onChange={(v) => { if (v) patchOS({ ativosExtrasIds: [...o.ativosExtras.map((x) => x.ativo.id), v] }); }} placeholder="+ Adicionar ativo" />
+                    </div>
+                  ) : o.ativosExtras.length === 0 && <span className="text-muted-foreground">—</span>}
+                </div>
+              </CampoG>
               <CampoG l="Responsável">
                 <div className="flex items-center gap-2">
                   {o.responsavel && <AvatarUsuario nome={o.responsavel.nome} />}
                   {fechada ? <span>{o.responsavel?.nome ?? "—"}</span> : (
                     <div className="w-64"><ComboboxWithCreate value={o.responsavelId ?? ""} onChange={(v) => patchOS({ responsavelId: v })} allowNone noneLabel="Sem responsável" options={lk.colaboradores.map((c) => ({ value: c.id, label: c.nome }))} placeholder="+ Adicionar" /></div>
                   )}
+                </div>
+              </CampoG>
+              <CampoG l="Executantes">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {o.executantes.map(({ colaborador: c }) => (
+                    <span key={c.id} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 pl-1 pr-1 py-0.5 text-xs">
+                      <AvatarUsuario nome={c.nome} /> {c.nome}
+                      {!fechada && (
+                        <button type="button" title="Tirar da OS" onClick={() => patchOS({ executantesIds: o.executantes.map((x) => x.colaborador.id).filter((x) => x !== c.id) })}
+                          className="rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted"><X className="w-3 h-3" /></button>
+                      )}
+                    </span>
+                  ))}
+                  {!fechada ? (
+                    <div className="w-64">
+                      <ComboboxWithCreate value="" placeholder="+ Adicionar executante"
+                        options={lk.colaboradores.filter((c) => c.id !== o.responsavelId && !o.executantes.some((e) => e.colaborador.id === c.id)).map((c) => ({ value: c.id, label: c.nome }))}
+                        onChange={(v) => { if (v) patchOS({ executantesIds: [...o.executantes.map((x) => x.colaborador.id), v] }); }} />
+                    </div>
+                  ) : o.executantes.length === 0 && <span className="text-muted-foreground">—</span>}
                 </div>
               </CampoG>
               <CampoG l="Categoria">
@@ -676,6 +719,18 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                 </div>
               </CampoG>
               <CampoG l="Descrição"><p className="whitespace-pre-wrap text-foreground">{o.descricao}</p></CampoG>
+              {o.relatos.length > 0 && (
+                <CampoG l="Serviço executado">
+                  <div className="space-y-2">
+                    {o.relatos.map((r) => (
+                      <div key={r.id} className="rounded-lg border border-border bg-muted/30 px-3 py-2">
+                        <p className="text-[11px] text-muted-foreground"><b className="text-foreground">{lk.colaboradores.find((c) => c.id === r.colaboradorId)?.nome ?? r.nome}</b> · {fmtDataHora(r.updatedAt)}</p>
+                        <p className="whitespace-pre-wrap text-foreground text-sm">{r.texto}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CampoG>
+              )}
               {o.observacaoTecnica && <CampoG l="Observação técnica"><p className="whitespace-pre-wrap text-foreground text-xs">{o.observacaoTecnica}</p></CampoG>}
             </dl>
             <div className="mt-4 pt-3 border-t border-border/60"><Autoria criadoPor={o.criadoPor} atualizadoPor={o.atualizadoPor} criadoEm={o.createdAt} atualizadoEm={o.updatedAt} /></div>
