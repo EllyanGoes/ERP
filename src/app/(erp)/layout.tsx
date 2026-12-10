@@ -16,6 +16,7 @@ import { empresasParaSessao } from "@/lib/empresa";
 import { prisma } from "@/lib/prisma";
 import { UiPrefsProvider, type UiPrefs } from "@/lib/ui-prefs";
 import NovaVersaoAviso from "@/components/layout/NovaVersaoAviso";
+import AbrirAppMobile from "@/components/layout/AbrirAppMobile";
 import { headers } from "next/headers";
 import { RegistroPopupProvider } from "@/lib/registro-popup";
 
@@ -88,6 +89,7 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
           </div>
           <CommandPalette />
           <HelpPanel />
+          <AbrirAppMobile />
           <EnterFieldNavigation />
           <ColumnResizer />
         </DirtyFormProvider>

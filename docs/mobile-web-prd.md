@@ -15,6 +15,22 @@ Este documento descreve a **primeira versão** de uma experiência mobile **pela
 (sem app nativo), usando o **ClickUp como referência** de UX (navegação por bottom tab
 bar, listas em cards, ações curtas e tocáveis).
 
+## Andamento
+- **M0 — feito.** Shell `/m` (`src/app/m/layout.tsx`, `src/components/mobile/*`):
+  barra inferior com 4 abas (**Início · Aprovações · Buscar · Mais**; "Campo" entra
+  com a M4), topo com `EmpresaSelector`, `useIsMobile` (`src/lib/use-is-mobile.ts`),
+  middleware leva `/`, `/inicio` e `/aprovacoes` para o app no celular, com escape
+  hatch pelo cookie `erp_ui=desktop` ("Usar a versão completa"; o botão "Voltar ao
+  app" da versão completa apaga). PWA: `src/app/manifest.ts`, `public/icons/*`,
+  `public/sw.js` (só aviso de offline nas navegações, sem cache de dados).
+- **M1 — feito.** `/m/aprovacoes`: as 4 filas do desktop (compras, exclusões,
+  desligamentos, requisições de vaga) em cards, decisão por folha inferior com
+  confirmação, aba Respondidas; `/m/aprovacoes/[id]`: resumo da compra, propostas
+  comparadas e itens do fornecedor indicado. APIs reaproveitadas; só foi
+  acrescentado `GET /api/aprovacoes/[id]` (mesma consulta da lista, em
+  `src/lib/aprovacoes-include.ts`).
+- Próximas: M2 (dashboards), M3 (consultas), M4 (campo), push de aprovações.
+
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação
 repensada para o toque — que cobre um **subconjunto curado de workflows de alto valor**,

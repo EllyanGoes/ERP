@@ -21,72 +21,10 @@ import RequisicoesVagaPendentes from "@/components/aprovacoes/RequisicoesVagaPen
 import CompraPopup, { type CompraPopupAlvo } from "@/components/compras/CompraPopup";
 import type { ColumnDef } from "@tanstack/react-table";
 
-// ── Types ──────────────────────────────────────────────────────────────────────
-
-type SCItem = {
-  quantidade: unknown;
-  unidade: string | null;
-  item: { descricao: string; unidadeMedida: string; unidade: { sigla: string } | null };
-};
-
-type SC = {
-  id: string; numero: string; numeroCompra: string | null; empresaId: string; status: string; prioridade: number;
-  justificativa: string | null; motivo: string | null; solicitante: string | null; createdAt: string;
-  filial: { id: string; nomeFantasia: string | null; razaoSocial: string } | null;
-  itens: SCItem[];
-};
-
-type Cotacao = {
-  id: string; numero: string; numeroCompra: string | null; empresaId: string; nome: string | null; createdAt: string;
-  necessidade: { numero: string; numeroCompra: string | null } | null;
-  fornecedores: { status: string; totalCalculado: string | number | null; fornecedor: { razaoSocial: string; nomeFantasia: string | null } }[];
-};
-
-type PedidoAprov = {
-  id: string; numero: string; numeroCompra: string | null; empresaId: string; status: string; valorTotal: string | number | null; createdAt: string;
-  fornecedor: { razaoSocial: string; nomeFantasia: string | null };
-  _count: { itens: number };
-};
-
-type Aprovacao = {
-  id: string; etapaOrdem: number; etapaNome: string | null;
-  status: "PENDENTE" | "APROVADO" | "REPROVADO";
-  observacao: string | null; respondidoEm: string | null;
-  createdAt: string; waMsgId: string | null;
-  solicitadoPorNome: string | null;
-  necessidade: SC | null;
-  cotacao: Cotacao | null;
-  pedidoCompra: PedidoAprov | null;
-};
-
-const PRIORIDADE: Record<number, { label: string; cls: string }> = {
-  1: { label: "Muito Baixa", cls: "text-muted-foreground" },
-  2: { label: "Baixa",       cls: "text-blue-500" },
-  3: { label: "Média",       cls: "text-amber-500" },
-  4: { label: "Alta",        cls: "text-orange-500" },
-  5: { label: "Crítica",     cls: "text-danger font-semibold" },
-};
-
-// ── Número da compra ─────────────────────────────────────────────────────────
-// O processo (SC → CT → PC → DE) é identificado pelo número único da compra
-// (PC-0430); os números internos de cada documento não aparecem na tela.
-
-/** Número da compra de uma cotação (o da SC de origem prevalece), ou o próprio. */
-function compraDaCotacao(c: Cotacao): string {
-  return c.necessidade?.numeroCompra || c.numeroCompra || c.necessidade?.numero || c.numero;
-}
-
-/** O pedido já leva o número da compra (PC-0430/2 no 2º pedido do processo). */
-function compraDoPedido(p: PedidoAprov): string {
-  return p.numeroCompra && !p.numero.startsWith(p.numeroCompra) ? p.numeroCompra : p.numero;
-}
-
-function numeroDaAprovacao(r: Aprovacao): string {
-  if (r.necessidade) return r.necessidade.numeroCompra || r.necessidade.numero;
-  if (r.cotacao) return compraDaCotacao(r.cotacao);
-  if (r.pedidoCompra) return compraDoPedido(r.pedidoCompra);
-  return "";
-}
+import {
+  PRIORIDADE, numeroDaAprovacao, compraDaCotacao, compraDoPedido,
+  type Aprovacao,
+} from "@/lib/aprovacoes-compra";
 
 /**
  * Alvo do popup da compra (em vez de navegar para outra aba): já na etapa e no

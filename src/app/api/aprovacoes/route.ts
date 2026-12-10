@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { APROVACAO_INCLUDE, comNomeSolicitante } from "@/lib/aprovacoes-include";
 
 // GET /api/aprovacoes?status=PENDENTE&page=1&limit=20
 export async function GET(req: NextRequest) {
@@ -35,54 +36,7 @@ export async function GET(req: NextRequest) {
       skip,
       take: limit,
       orderBy: { createdAt: "desc" },
-      include: {
-        necessidade: {
-          select: {
-            id: true,
-            numero: true,
-            numeroCompra: true,
-            empresaId: true,
-            status: true,
-            prioridade: true,
-            justificativa: true,
-            motivo: true,
-            solicitante: true,
-            createdAt: true,
-            filial: { select: { id: true, nomeFantasia: true, razaoSocial: true } },
-            itens: {
-              select: {
-                quantidade: true,
-                unidade: true,
-                item: { select: { descricao: true, unidadeMedida: true, unidade: { select: { sigla: true } } } },
-              },
-            },
-          },
-        },
-        pedidoCompra: {
-          select: {
-            id: true, numero: true, numeroCompra: true, empresaId: true, status: true, valorTotal: true, createdAt: true,
-            fornecedor: { select: { razaoSocial: true, nomeFantasia: true } },
-            _count: { select: { itens: true } },
-          },
-        },
-        cotacao: {
-          select: {
-            id: true,
-            numero: true,
-            numeroCompra: true,
-            empresaId: true,
-            nome: true,
-            createdAt: true,
-            necessidade: { select: { numero: true, numeroCompra: true } },
-            fornecedores: {
-              // A indicada vem primeiro; as demais mostram ao aprovador o que foi comparado.
-              where: { OR: [{ melhorOpcao: true }, { status: "RESPONDIDA" }] },
-              orderBy: [{ melhorOpcao: "desc" }, { totalCalculado: "asc" }],
-              select: { status: true, totalCalculado: true, fornecedor: { select: { razaoSocial: true, nomeFantasia: true } } },
-            },
-          },
-        },
-      },
+      include: APROVACAO_INCLUDE,
     }),
   ]);
 
@@ -91,19 +45,7 @@ export async function GET(req: NextRequest) {
     ? total
     : await prisma.aprovacaoSC.count({ where: { aprovadorId: session.sub, status: "PENDENTE" } });
 
-  // solicitadoPor guarda só o id do usuário — resolve os nomes p/ o card
-  // mostrar quem encaminhou p/ aprovação.
-  const solicitanteIds = Array.from(
-    new Set(items.map((i) => i.solicitadoPor).filter((v): v is string => !!v))
-  );
-  const solicitantes = solicitanteIds.length > 0
-    ? await prisma.usuario.findMany({ where: { id: { in: solicitanteIds } }, select: { id: true, nome: true } })
-    : [];
-  const nomePorId = new Map(solicitantes.map((u) => [u.id, u.nome]));
-  const data = items.map((i) => ({
-    ...i,
-    solicitadoPorNome: i.solicitadoPor ? nomePorId.get(i.solicitadoPor) ?? null : null,
-  }));
+  const data = await comNomeSolicitante(items);
 
   return NextResponse.json({ data, total, page, limit, pendingCount });
 }
