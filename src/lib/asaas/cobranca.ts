@@ -40,10 +40,13 @@ export async function garantirClienteAsaas(integ: IntegracaoAsaas, clienteId: st
   const c = await prismaSemEscopo.cliente.findUnique({ where: { id: clienteId } });
   if (!c) throw new Error("Cliente do título não encontrado.");
   const extras = emailsExtras(c.emailsCobranca, c.email);
+  // Celular → mobilePhone (é o que recebe SMS/WhatsApp da Asaas); telefone → phone.
+  const cel = soDigitos(c.celular), tel = soDigitos(c.telefone);
+  const fones = { ...(cel.length >= 10 ? { mobilePhone: cel } : {}), ...(tel.length >= 10 ? { phone: tel } : {}) };
   if (ja) {
-    // Mantém e-mail e cópias em dia na Asaas (mudam no cadastro do ERP).
+    // Mantém e-mail, cópias e telefones em dia na Asaas (mudam no cadastro do ERP).
     if (c.email) {
-      await asaas(integ.cred, `/customers/${ja.asaasCustomerId}`, { method: "PUT", body: { email: c.email, additionalEmails: extras } })
+      await asaas(integ.cred, `/customers/${ja.asaasCustomerId}`, { method: "PUT", body: { email: c.email, additionalEmails: extras, ...fones } })
         .catch((e) => console.error("[asaas] atualizar e-mails do cliente:", e));
     }
     return ja.asaasCustomerId;
@@ -56,13 +59,12 @@ export async function garantirClienteAsaas(integ: IntegracaoAsaas, clienteId: st
   const busca = await asaas<ListaAsaas<{ id: string; deleted?: boolean }>>(integ.cred, "/customers", { query: { cpfCnpj: doc } });
   let id = busca.data.find((x) => !x.deleted)?.id;
   if (!id) {
-    const fone = soDigitos(c.celular) || soDigitos(c.telefone);
     const criado = await asaas<{ id: string }>(integ.cred, "/customers", {
       body: {
         name: c.razaoSocial,
         cpfCnpj: doc,
         email: c.email,
-        ...(fone.length >= 10 ? { mobilePhone: fone } : {}),
+        ...(cel.length >= 10 ? fones : tel.length >= 10 ? { mobilePhone: tel } : {}),
         ...(soDigitos(c.cep).length === 8 ? { postalCode: soDigitos(c.cep) } : {}),
         ...(c.logradouro ? { address: c.logradouro } : {}),
         ...(c.numero ? { addressNumber: c.numero } : {}),
@@ -76,7 +78,7 @@ export async function garantirClienteAsaas(integ: IntegracaoAsaas, clienteId: st
     });
     id = criado.id;
   } else {
-    await asaas(integ.cred, `/customers/${id}`, { method: "PUT", body: { email: c.email, additionalEmails: extras } }).catch(() => {});
+    await asaas(integ.cred, `/customers/${id}`, { method: "PUT", body: { email: c.email, additionalEmails: extras, ...fones } }).catch(() => {});
   }
   await prismaSemEscopo.clienteAsaas.upsert({
     where: { empresaId_clienteId: { empresaId: integ.empresaId, clienteId } },
