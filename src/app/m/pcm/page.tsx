@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertOctagon, ChevronRight, ClipboardList, Loader2, Plus, Wrench } from "lucide-react";
+import { AlertOctagon, ChevronRight, ClipboardList, Loader2, Plus, QrCode, Wrench } from "lucide-react";
 import MobileHeader from "@/components/mobile/MobileHeader";
 import { PrioridadeBadge, StatusOSBadge, brl } from "@/components/manutencao/comum";
 import { useSession } from "@/lib/session-context";
@@ -60,6 +60,15 @@ export default function PcmMobile() {
             <span className="font-semibold leading-tight">{temPcm ? "Solicitações" : "Minhas solicitações"}</span>
           </Link>
         </div>
+
+        <Link href="/m/pcm/ss/nova?qr=1" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm active:bg-muted">
+          <QrCode className="h-5 w-5 text-primary" />
+          <span className="flex-1">
+            <span className="block font-semibold">Ler QR do equipamento</span>
+            <span className="block text-xs text-muted-foreground">Abre a solicitação já com o equipamento</span>
+          </span>
+          <ChevronRight className="h-5 w-5 text-muted-foreground" />
+        </Link>
 
         {temPcm && (
           <Link href="/m/pcm/os" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm active:bg-muted">

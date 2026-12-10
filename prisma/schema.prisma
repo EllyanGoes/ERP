@@ -6745,9 +6745,26 @@ model ManutSolicitacao {
   empresa         Empresa     @relation(fields: [empresaId], references: [id])
   ativo           ManutAtivo? @relation(fields: [ativoId], references: [id], onDelete: SetNull)
   ordem           ManutOrdem? @relation(fields: [ordemId], references: [id], onDelete: SetNull)
+  anexos          ManutSolicitacaoAnexo[]
 
   @@unique([empresaId, numero])
   @@index([empresaId, status])
+}
+
+// Fotos da SS (tiradas pelo celular de quem pediu). Blob privado em
+// manutencao/ss/<solicitacaoId>/…; na triagem viram anexos da OS (mesma URL).
+model ManutSolicitacaoAnexo {
+  id            String           @id @default(cuid())
+  solicitacaoId String
+  nome          String
+  url           String
+  tamanho       Int
+  tipo          String
+  criadoPor     String?
+  createdAt     DateTime         @default(now())
+  solicitacao   ManutSolicitacao @relation(fields: [solicitacaoId], references: [id], onDelete: Cascade)
+
+  @@index([solicitacaoId])
 }
 
 // Ordem de Serviço. Conclusão em DUAS etapas: técnico ENCERRA, PCM CONCLUI.

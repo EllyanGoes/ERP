@@ -4,6 +4,7 @@ import { requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { criarOrdem, ErroOS } from "@/lib/manutencao/ordem";
 import { notificarUsuario } from "@/lib/notificacoes";
+import { copiarAnexosSSParaOS } from "@/lib/manutencao/ss-anexos";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       }, prismaSemEscopo);
       ordemId = ordem.id;
       await prismaSemEscopo.manutSolicitacao.update({ where: { id }, data: { status: "CONVERTIDA", ordemId, ativoId, ...triagem } });
+      await copiarAnexosSSParaOS(id, ordem.id, ss.numero);
       aviso = `virou a ${ordem.numero}`;
     } catch (e) {
       if (e instanceof ErroOS) return NextResponse.json({ error: e.message }, { status: e.status });
@@ -48,6 +50,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (!os || ["CONCLUIDA", "CANCELADA"].includes(os.status)) return NextResponse.json({ error: "Escolha uma OS em aberto." }, { status: 400 });
     ordemId = os.id;
     await prismaSemEscopo.manutSolicitacao.update({ where: { id }, data: { status: "ANEXADA", ordemId, ...triagem } });
+    await copiarAnexosSSParaOS(id, os.id, ss.numero);
     await prismaSemEscopo.manutOrdemEvento.create({ data: { ordemId, tipo: "SS_ANEXADA", detalhe: `${ss.numero} de ${ss.solicitanteNome ?? "—"}`, usuario: auth.session.nome } });
     aviso = `foi anexada à ${os.numero} (já em andamento)`;
   } else if (b.acao === "recusar") {

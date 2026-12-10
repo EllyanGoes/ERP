@@ -17,6 +17,7 @@ type SS = {
   localTexto: string | null; solicitanteNome: string | null; motivoRecusa: string | null; createdAt: string;
   ativo: { tag: string; nome: string } | null;
   ordem: { numero: string; status: string } | null;
+  anexos?: { id: string; nome: string; url: string; tipo: string }[];
 };
 
 export default function SolicitacoesMobile() {
@@ -77,6 +78,16 @@ export default function SolicitacoesMobile() {
                 </div>
                 <p className="mt-1 text-sm font-medium">{s.ativo ? `${s.ativo.tag} · ${s.ativo.nome}` : s.localTexto}</p>
                 <p className="text-sm text-muted-foreground">{s.descricao}</p>
+                {!!s.anexos?.length && (
+                  <div className="mt-2 flex gap-2 overflow-x-auto">
+                    {s.anexos.map((f) => (
+                      <a key={f.id} href={f.url} target="_blank" rel="noreferrer" className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={f.url} alt={f.nome} loading="lazy" className="h-full w-full object-cover" />
+                      </a>
+                    ))}
+                  </div>
+                )}
                 <p className="mt-2 text-xs text-muted-foreground">
                   {s.solicitanteNome ?? "—"} · {fmtDataHora(s.createdAt)}
                   {s.ordem && <> · <span className="font-medium text-foreground">{s.ordem.numero}</span></>}

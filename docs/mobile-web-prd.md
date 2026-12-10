@@ -36,7 +36,18 @@ bar, listas em cards, ações curtas e tocáveis).
   execução `/os/<link>` (`POST /api/pcm/os/[id]/link`) já identificada (`?eu=` com o
   colaborador do usuário); `/m/pcm/ss` fila de triagem (PCM) ou minhas SS;
   `/m/pcm/ss/nova` abrir SS (qualquer usuário). Triagem e criação de OS seguem no
-  desktop. Falta: foto na SS e leitura do QR pela câmera.
+  desktop.
+- **Foto na SS e QR pela câmera — feito.** Em `/m/pcm/ss/nova`: até 5 fotos
+  (câmera ou galeria), comprimidas no aparelho (`src/lib/imagem.ts`, lado maior
+  1600 px, JPEG) e enviadas depois de criada a SS (`POST
+  /api/pcm/solicitacoes/[id]/anexos`, tabela `ManutSolicitacaoAnexo`, blob privado
+  `manutencao/ss/…`). Na triagem (converter/anexar) as fotos viram anexos da OS com a
+  mesma URL; apagar o anexo da OS só remove o blob se nada mais o usa. Leitor de QR
+  (`components/mobile/LeitorQR.tsx`: BarcodeDetector nativo ou jsQR; sem câmera, lê
+  de uma foto da etiqueta) → `GET /api/pcm/ativos/por-qr?token=` preenche o
+  equipamento. Atalho "Ler QR do equipamento" em `/m/pcm` (`?qr=1`). Fotos aparecem
+  na lista de SS do app e na triagem do desktop. Pendente: foto pela página pública
+  do QR (`/ativo/<token>`, sem login).
 - **Push — feito.** Web Push com chaves VAPID (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
   `VAPID_SUBJECT`; sem elas fica desligado). Tabela `PushInscricao` (uma por
   aparelho); `notificarUsuario` (todo aviso do sino) também envia push
@@ -45,8 +56,7 @@ bar, listas em cards, ações curtas e tocáveis).
   POST, DELETE) e `/api/push/teste`. Ativar/testar/desativar em Mais → Notificações;
   convite no Início; sair da conta desinscreve o aparelho. iPhone: só com o app na
   Tela de Início (iOS 16.4+).
-- Próximas: M2 (dashboards financeiro/faturamento), M3 (consultas), foto na SS e QR
-  pela câmera.
+- Próximas: M2 (dashboards financeiro/faturamento), M3 (consultas).
 
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação
