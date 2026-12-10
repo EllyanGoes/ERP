@@ -45,7 +45,7 @@ type CentroCustoOpt  = { id: string; codigo: string; nome: string; fabril?: bool
 type TesOpt          = { id: string; codigo: string; nome: string; sentido: string; estocavel: boolean; compoeCusto: boolean; permiteCapitalizar: boolean; centroCustoSugeridoId: string | null; ativo: boolean };
 type ItemOpt         = { id: string; codigo: string; descricao: string; unidadeMedida: string; unidade: { sigla: string } | null; fabril?: boolean; capitaliza?: boolean; categoriaEstoque?: string | null; compoeCusto?: boolean; naturezaPadraoId?: string | null };
 
-type OsAbertaOpt = { id: string; numero: string; descricao: string; centroCustoId: string | null; ativo: { tag: string; nome: string } | null; equipe: { nome: string } | null };
+type OsAbertaOpt = { id: string; numero: string; descricao: string; centroCustoId: string | null; ativo: { tag: string; nome: string } | null; equipe: { nome: string } | null; pendentes?: { itemId: string; quantidade: number; informado: boolean }[] };
 type ItemRow = {
   _key:         string;
   itemId:       string;
@@ -804,6 +804,34 @@ export default function RequisicaoCreateForm() {
     }
   }, [itensCat, searchParams, fetchUnidades]);
 
+  // OS escolhida (ou vinda da própria OS): a requisição nasce com os itens que ainda
+  // faltam requisitar — os que o mecânico informou que usou e os previstos. Soma
+  // só os que não estão nas linhas; linha vazia é substituída. Uma vez por OS.
+  const osAplicada = useRef<string>("");
+  const [avisoOs, setAvisoOs] = useState("");
+  useEffect(() => {
+    if (!ordemServicoId || osAplicada.current === ordemServicoId || itensCat.length === 0 || osAbertas.length === 0) return;
+    osAplicada.current = ordemServicoId;
+    const pend = (osAbertas.find((o) => o.id === ordemServicoId)?.pendentes ?? []).filter((p) => itensCat.some((i) => i.id === p.itemId));
+    setAvisoOs("");
+    if (!pend.length) return;
+    const ja = new Set(rows.map((r) => r.itemId).filter(Boolean));
+    const novas: ItemRow[] = pend.filter((p) => !ja.has(p.itemId)).map((p) => {
+      const it = itensCat.find((i) => i.id === p.itemId);
+      return { ...emptyRow(), itemId: p.itemId, quantidade: String(p.quantidade), naturezaFinanceiraId: it?.naturezaPadraoId || naturezaFinanceiraId || "" };
+    });
+    if (!novas.length) return;
+    setRows((prev) => [...prev.filter((r) => r.itemId), ...novas]);
+    setAvisoOs(`${novas.length} ${novas.length === 1 ? "item da OS adicionado" : "itens da OS adicionados"} (${pend.some((p) => p.informado) ? "inclui o que o mecânico informou que usou" : "previstos"}) — confira as quantidades.`);
+    for (const r of novas) {
+      fetchUnidades(r.itemId).then((list) => {
+        const principal = list.find((u) => u.isPrincipal) ?? list[0];
+        if (principal) setRows((prev) => prev.map((x) => x._key === r._key ? { ...x, unidade: principal.sigla, unidadeId: principal.unidadeId } : x));
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ordemServicoId, osAbertas, itensCat, fetchUnidades, naturezaFinanceiraId]);
+
   function handleItemSelect(key: string, itemId: string, _sigla: string) {
     // Zera a unidade ao trocar de produto; carrega as unidades do cadastro e
     // assume a principal por padrão (a conversão usa o fator de cada unidade).
@@ -1094,11 +1122,12 @@ export default function RequisicaoCreateForm() {
                       ...(ordemServicoId && !osAbertas.some((x) => x.id === ordemServicoId) ? [{ value: ordemServicoId, label: os || "OS vinculada" }] : []),
                       ...osAbertas.map((o) => ({
                         value: o.id,
-                        label: `${o.numero} — ${o.ativo ? `${o.ativo.tag} ${o.ativo.nome}` : "sem ativo"} — ${o.descricao.slice(0, 60)}`,
+                        label: `${o.numero} — ${o.ativo ? `${o.ativo.tag} ${o.ativo.nome}` : "sem ativo"} — ${o.descricao.slice(0, 60)}${o.pendentes?.length ? ` · ${o.pendentes.length} item(ns) a requisitar` : ""}`,
                         group: o.equipe?.nome ?? undefined,
                       })),
                     ]}
                   />
+                  {avisoOs && <p className="text-xs text-info">{avisoOs}</p>}
                 </div>
               )}
             </div>

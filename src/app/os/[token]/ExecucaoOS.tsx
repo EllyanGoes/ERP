@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, Camera, Check, CheckCircle2, Clock, ExternalLink, FileText, Loader2, LockOpen, Package, Pause, Play, Plus, RotateCw, Square,
+  AlertTriangle, Camera, Check, CheckCircle2, Clock, ExternalLink, FileText, Loader2, LockOpen, Package, Pause, Play, Plus, RotateCw, Search, Square,
   Timer, Trash2, UserRound, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -198,7 +198,7 @@ export default function ExecucaoOS({ token, dados: d, exec, detalhes }: { token:
             </>
           ) },
         { id: "itens", label: "Itens", badge: nItens || null, conteudo: (
-          <ItensOS d={d} meuNome={meuNomeCurto} ocupado={ocupado}
+          <ItensOS token={token} d={d} meuNome={meuNomeCurto} ocupado={ocupado}
             onAdicionar={(corpo) => enviar("material", { acao: "material", ...corpo })}
             onTirar={(id) => enviar(`material:${id}`, { acao: "material-remover", materialId: id })} />
         ) },
@@ -396,18 +396,78 @@ function ColocarEmEspera({ status, ocupado, erro, onFechar, onSalvar }: {
 
 // ── Itens (previstos + informados pelo mecânico) ───────────────────────────
 
-const UNIDADES = ["un", "pç", "m", "kg", "l", "cx", "rl"];
+type ProdutoBusca = { id: string; codigo: string; descricao: string; unidade: string | null; saldo: number };
 
-function ItensOS({ d, meuNome, ocupado, onAdicionar, onTirar }: {
-  d: DadosOSPublica; meuNome: string | null; ocupado: string | null;
+/** Busca nos produtos cadastrados (rota pública do token) — só o que existe no almoxarifado. */
+function BuscaProduto({ token, valor, onEscolher }: { token: string; valor: ProdutoBusca | null; onEscolher: (p: ProdutoBusca | null) => void }) {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState<ProdutoBusca[]>([]);
+  const [buscando, setBuscando] = useState(false);
+  useEffect(() => {
+    const termo = q.trim();
+    if (termo.length < 2) { setRes([]); return; }
+    let cancel = false;
+    setBuscando(true);
+    const t = setTimeout(() => {
+      fetch(`/api/publico/os/${token}/produtos?q=${encodeURIComponent(termo)}`)
+        .then((r) => r.json()).then((j) => { if (!cancel) setRes(j?.data ?? []); })
+        .catch(() => { if (!cancel) setRes([]); })
+        .finally(() => { if (!cancel) setBuscando(false); });
+    }, 300);
+    return () => { cancel = true; clearTimeout(t); };
+  }, [q, token]);
+
+  if (valor) {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-info/50 bg-info/5 px-3.5 py-2.5">
+        <Package className="w-5 h-5 text-info shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-foreground leading-snug">{valor.descricao}</p>
+          <p className="text-[11px] text-muted-foreground"><span className="font-mono">{valor.codigo}</span>{valor.unidade ? ` · ${valor.unidade}` : ""} · saldo {fmtNum(valor.saldo)}</p>
+        </div>
+        <button type="button" onClick={() => onEscolher(null)} className="text-sm font-medium text-info px-2 py-1 shrink-0">Trocar</button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar produto (código ou nome)…" className={cn(campo, "pl-10")} autoComplete="off" />
+        {buscando && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2" />}
+      </div>
+      {res.length > 0 && (
+        <ul className="rounded-xl border border-border bg-card divide-y divide-border max-h-72 overflow-y-auto" data-sem-deslize>
+          {res.map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => { onEscolher(p); setQ(""); setRes([]); }} className="w-full text-left px-3.5 py-2.5 active:bg-muted">
+                <span className="block text-sm text-foreground leading-snug">{p.descricao}</span>
+                <span className="block text-[11px] text-muted-foreground"><span className="font-mono">{p.codigo}</span>{p.unidade ? ` · ${p.unidade}` : ""} · saldo {fmtNum(p.saldo)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {q.trim().length >= 2 && !buscando && res.length === 0 && (
+        <p className="text-xs text-muted-foreground px-1">Nenhum produto encontrado. Tente outra palavra ou o código — item que não está cadastrado, peça ao PCM para cadastrar.</p>
+      )}
+    </div>
+  );
+}
+
+function ItensOS({ token, d, meuNome, ocupado, onAdicionar, onTirar }: {
+  token: string; d: DadosOSPublica; meuNome: string | null; ocupado: string | null;
   onAdicionar: (corpo: Record<string, unknown>) => Promise<boolean>; onTirar: (id: string) => void;
 }) {
-  const [f, setF] = useState({ descricao: "", quantidade: "1", unidade: "un", servicoId: "" });
+  const [produto, setProduto] = useState<ProdutoBusca | null>(null);
+  const [quantidade, setQuantidade] = useState("1");
+  const [servicoId, setServicoId] = useState("");
   const grupos = [
     { titulo: d.atividades.some((a) => a.itens.length) ? "Da OS" : null, itens: d.itensGerais },
     ...d.atividades.filter((a) => a.itens.length).map((a) => ({ titulo: `${numAtv(a.seq)} · ${a.descricao}`, itens: a.itens })),
   ].filter((g) => g.itens.length);
   const atividades = useMemo(() => d.atividades.map((a) => ({ value: a.id, label: `${numAtv(a.seq)} ${a.descricao}` })), [d.atividades]);
+  const qtdOk = Number(quantidade.replace(",", ".")) > 0;
   return (
     <>
       {grupos.length > 0 ? grupos.map((g, i) => (
@@ -432,26 +492,26 @@ function ItensOS({ d, meuNome, ocupado, onAdicionar, onTirar }: {
 
       <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
         <p className="text-sm font-semibold text-foreground inline-flex items-center gap-2"><Plus className="w-4 h-4" /> Informar item usado</p>
-        <input maxLength={200} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="Ex.: rolamento 6205 2RS, graxa, correia A-42" className={campo} />
-        <div className="flex items-start gap-2">
-          <input inputMode="decimal" value={f.quantidade} onChange={(e) => setF({ ...f, quantidade: e.target.value })} aria-label="Quantidade" className={cn(campo, "w-20 h-11 py-0 text-center shrink-0")} />
-          <div className="flex flex-wrap gap-1.5 flex-1">
-            {UNIDADES.map((u) => (
-              <button key={u} type="button" onClick={() => setF({ ...f, unidade: u })}
-                className={cn("h-11 min-w-11 px-2.5 rounded-xl border text-sm font-medium", f.unidade === u ? "border-info bg-info text-info-foreground" : "border-border bg-card text-foreground")}>{u}</button>
-            ))}
-          </div>
-        </div>
-        {atividades.length > 0 && (
-          <ComboboxWithCreate options={atividades} value={f.servicoId} onChange={(v) => setF({ ...f, servicoId: v })} allowNone noneLabel="Da OS (sem atividade)"
-            placeholder="Em qual atividade? (opcional)" triggerClassName="h-12 text-base" />
+        <BuscaProduto token={token} valor={produto} onEscolher={setProduto} />
+        {produto && (
+          <>
+            <div className="flex items-center gap-2">
+              <label className="text-sm font-medium text-foreground shrink-0">Quantidade</label>
+              <input inputMode="decimal" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} aria-label="Quantidade" className={cn(campo, "w-28 h-11 py-0 text-center")} />
+              {produto.unidade && <span className="text-sm text-muted-foreground">{produto.unidade}</span>}
+            </div>
+            {atividades.length > 0 && (
+              <ComboboxWithCreate options={atividades} value={servicoId} onChange={setServicoId} allowNone noneLabel="Da OS (sem atividade)"
+                placeholder="Em qual atividade? (opcional)" triggerClassName="h-12 text-base" />
+            )}
+            <button type="button" disabled={ocupado === "material" || !qtdOk}
+              onClick={async () => { if (await onAdicionar({ itemId: produto.id, quantidade, servicoId: servicoId || null })) { setProduto(null); setQuantidade("1"); setServicoId(""); } }}
+              className="w-full h-12 rounded-xl bg-foreground text-background text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40">
+              {ocupado === "material" && <Loader2 className="w-4 h-4 animate-spin" />} Adicionar
+            </button>
+          </>
         )}
-        <button type="button" disabled={ocupado === "material" || !f.descricao.trim() || !(Number(f.quantidade.replace(",", ".")) > 0)}
-          onClick={async () => { if (await onAdicionar({ ...f, servicoId: f.servicoId || null })) setF({ descricao: "", quantidade: "1", unidade: f.unidade, servicoId: "" }); }}
-          className="w-full h-12 rounded-xl bg-foreground text-background text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40">
-          {ocupado === "material" && <Loader2 className="w-4 h-4 animate-spin" />} Adicionar
-        </button>
-        <p className="text-[11px] text-muted-foreground">Só registra o que foi usado — o PCM confere e faz a baixa do estoque.</p>
+        <p className="text-[11px] text-muted-foreground">Só registra o que foi usado — o PCM requisita ao almoxarifado, que faz a baixa do estoque.</p>
       </section>
     </>
   );

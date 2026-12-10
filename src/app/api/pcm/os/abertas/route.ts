@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireModuloAny } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { STATUS_ABERTOS } from "@/lib/manutencao/consultas";
+import { pendentesDeRequisicao } from "@/lib/manutencao/os-requisicao";
 
 // GET /api/pcm/os/abertas — OS em aberto da empresa ativa, para quem requisita
 // material escolher para qual OS ele vai (formulário de requisição). Leitura
@@ -19,5 +20,8 @@ export async function GET() {
       ativo: { select: { tag: true, nome: true } }, equipe: { select: { nome: true } },
     },
   });
-  return NextResponse.json({ data });
+  // Itens que ainda faltam requisitar (informados pelo mecânico ou previstos) — a
+  // requisição já nasce com eles ao escolher a OS.
+  const pend = await pendentesDeRequisicao(data.map((o) => o.id));
+  return NextResponse.json({ data: data.map((o) => ({ ...o, pendentes: pend.get(o.id) ?? [] })) });
 }

@@ -23,7 +23,7 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
 //   { acao: "manual", inicio, fim, observacao? }      → lança horas (≤ 24h, não no futuro)
 //   { acao: "responder", linhaId, resposta?, executado? } → checklist / serviço feito
 //   { acao: "estado", para: "PROGRESSO" | "ESPERA", tipoEspera?, motivo? } → botões de Estado (mexem no cronômetro)
-//   { acao: "material", descricao, quantidade, unidade?, servicoId? } → item informado (não baixa estoque)
+//   { acao: "material", itemId, quantidade, servicoId? } → item usado (produto cadastrado; não baixa estoque — PCM requisita)
 //   { acao: "material-remover", materialId }          → tira item que ele mesmo informou
 //   { acao: "relato", texto }                         → "serviço executado" dele (vazio apaga)
 //   { acao: "falha", descricao?, sintomaId, causaId } → registro de falha (OS corretiva)
@@ -159,16 +159,18 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
       case "material": {
         // Item que o mecânico usou/vai usar — só registro (origem INFORMADO): não baixa estoque;
         // o PCM confere e requisita no ERP.
-        const descricao = String(b.descricao ?? "").trim().replace(/\s+/g, " ").slice(0, 200);
+        // Só produto cadastrado (vira linha de requisição do almoxarifado).
+        const item = b.itemId ? await db.item.findFirst({ where: { id: String(b.itemId), ativo: true }, select: { id: true, descricao: true, unidade: { select: { sigla: true } } } }) : null;
+        if (!item) return NextResponse.json({ error: "Escolha o item na lista de produtos cadastrados." }, { status: 400 });
         const quantidade = Number(String(b.quantidade ?? "").replace(",", "."));
-        if (!descricao) return NextResponse.json({ error: "Diga qual item." }, { status: 400 });
         if (!Number.isFinite(quantidade) || quantidade <= 0 || quantidade > 1e6) return NextResponse.json({ error: "Informe a quantidade." }, { status: 400 });
-        const unidade = String(b.unidade ?? "").trim().slice(0, 10) || null;
+        const descricao = item.descricao;
+        const unidade = item.unidade?.sigla ?? null;
         const servicoId = b.servicoId ? String(b.servicoId) : null;
         if (servicoId && !(await db.manutOrdemServico.findFirst({ where: { id: servicoId, ordemId: os.id }, select: { id: true } }))) {
           return NextResponse.json({ error: "Atividade não encontrada." }, { status: 404 });
         }
-        await db.manutOrdemMaterial.create({ data: { ordemId: os.id, descricao, quantidade, unidade, servicoId, origem: "INFORMADO", informadoPor: autor } });
+        await db.manutOrdemMaterial.create({ data: { ordemId: os.id, itemId: item.id, descricao, quantidade, unidade, servicoId, origem: "INFORMADO", informadoPor: autor } });
         await db.manutOrdemEvento.create({ data: { ordemId: os.id, tipo: "MATERIAL", detalhe: `informou ${quantidade} ${unidade ?? ""} ${descricao}`.replace(/\s+/g, " "), usuario: autor } });
         break;
       }

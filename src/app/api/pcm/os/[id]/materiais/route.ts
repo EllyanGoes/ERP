@@ -68,6 +68,18 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (r.erro) return r.erro;
   const b = await req.json().catch(() => ({}));
   if (!b.materialId) return NextResponse.json({ error: "materialId obrigatório." }, { status: 400 });
+  // Dispensar (ou desfazer) item INFORMADO pelo mecânico: não vai virar requisição.
+  if ("dispensar" in b) {
+    const mi = await prismaSemEscopo.manutOrdemMaterial.findFirst({ where: { id: b.materialId, ordemId: id, origem: "INFORMADO" } });
+    if (!mi) return NextResponse.json({ error: "Só item informado pelo mecânico pode ser dispensado." }, { status: 404 });
+    const motivo = b.dispensar == null ? null : String(b.dispensar).trim().slice(0, 300);
+    if (b.dispensar != null && !motivo) return NextResponse.json({ error: "Diga o motivo da dispensa." }, { status: 400 });
+    const material = await prismaSemEscopo.manutOrdemMaterial.update({
+      where: { id: mi.id },
+      data: motivo ? { dispensadoMotivo: motivo, dispensadoPor: auth.session.nome ?? null, dispensadoEm: new Date() } : { dispensadoMotivo: null, dispensadoPor: null, dispensadoEm: null },
+    });
+    return NextResponse.json({ data: material });
+  }
   const data: { quantidade?: number; servicoId?: string | null } = {};
   if ("quantidade" in b) {
     const quantidade = parseQtd(b.quantidade);

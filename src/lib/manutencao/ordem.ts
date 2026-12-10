@@ -3,6 +3,7 @@ import { prismaSemEscopo } from "@/lib/prisma";
 import { proximaSequenciaDaEmpresa } from "@/lib/empresa";
 import { custosComFallback } from "@/lib/custo-empresa";
 import { inicioDoDia, proximaOcorrencia, somarIntervalo, usaCalendario, usaMedidor } from "@/lib/manutencao/gatilho";
+import { informadosSemRequisicao } from "@/lib/manutencao/os-requisicao";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Motor da Ordem de Serviço (docs/manutencao-prd.md §5). Única porta de mudança
@@ -211,6 +212,9 @@ export async function transicionarOrdem(
   if (acao === "concluir") {
     const pend = await pendenciasEncerramento(ordemId, db);
     if (pend.length) throw new ErroOS(pend.join(" "));
+    // Material que o mecânico disse que usou tem de sair do estoque (requisição) ou ser dispensado.
+    const semReq = await informadosSemRequisicao(ordemId, db);
+    if (semReq.length) throw new ErroOS(`Itens usados sem requisição: ${semReq.join("; ")}. Requisite ao almoxarifado ou dispense na aba Itens.`);
     data.concluidaEm = agora;
     data.concluidaPor = opts.usuario;
   }

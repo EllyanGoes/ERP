@@ -70,7 +70,7 @@ type OSDet = {
   relatos: { id: string; colaboradorId: string | null; nome: string; texto: string; createdAt: string; updatedAt: string }[];
   anexos: { id: string; nome: string; url: string; tipo: string; tamanho: number; criadoPor: string | null; createdAt: string }[];
   servicos: Servico[];
-  materiais: { id: string; itemId: string | null; servicoId: string | null; descricao: string; quantidade: string; unidade: string | null; valorTotal: string; origem: string; informadoPor?: string | null; item: { codigo: string } | null }[];
+  materiais: { id: string; itemId: string | null; servicoId: string | null; descricao: string; quantidade: string; unidade: string | null; valorTotal: string; origem: string; informadoPor?: string | null; dispensadoMotivo?: string | null; dispensadoPor?: string | null; item: { codigo: string } | null }[];
   apontamentos: Apont[];
   terceiros: { id: string; descricao: string; valor: string; pedidoCompraId: string | null; fornecedor: { razaoSocial: string; nomeFantasia: string | null } | null }[];
   eventos: { id: string; tipo: string; detalhe: string | null; usuario: string | null; createdAt: string }[];
@@ -420,12 +420,9 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
   if (erroCarga) return <div className={cn("text-sm text-danger flex items-start gap-2", modo === "overlay" ? "px-6 py-10" : "p-8")}><span className="flex-1">{erroCarga}</span>{botaoFechar}</div>;
   if (!o) return <div className={cn("flex justify-center", modo === "overlay" ? "py-16" : "py-24")}><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>;
 
-  // Previstos com produto do ERP vão junto: a requisição já nasce com as linhas
-  // (mesmo produto em atividades diferentes soma numa linha só).
-  const kitMap = new Map<string, number>();
-  for (const m of o.materiais) if (m.origem === "PREVISTO" && m.itemId) kitMap.set(m.itemId, (kitMap.get(m.itemId) ?? 0) + Number(m.quantidade));
-  const kit = Array.from(kitMap).map(([itemId, q]) => `${itemId}:${q}`).join(",");
-  const requisitarHref = `/suprimentos/requisicoes-materiais/nova?ordemServicoId=${o.id}&os=${encodeURIComponent(o.numero)}${o.centroCusto ? `&centroCustoId=${o.centroCusto.id}` : ""}${kit ? `&kit=${kit}` : ""}`;
+  // A requisição carrega sozinha os itens pendentes da OS (o que o mecânico informou
+  // que usou, senão o previsto; menos o já requisitado) — ver lib/manutencao/os-requisicao.
+  const requisitarHref = `/suprimentos/requisicoes-materiais/nova?ordemServicoId=${o.id}&os=${encodeURIComponent(o.numero)}${o.centroCusto ? `&centroCustoId=${o.centroCusto.id}` : ""}`;
   const custoTotal = Number(o.custoMaoObra) + Number(o.custoMaterial) + Number(o.custoTerceiros);
   const ativoLk = o.ativo ? lk.ativos.find((a) => a.id === o.ativo!.id) : undefined;
   const prazoAtrasado = !!o.prazo && !["ENCERRADA", "CONCLUIDA", "CANCELADA"].includes(o.status) && new Date(o.prazo) < new Date(new Date().toDateString());
@@ -926,7 +923,7 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                     const editavel = !fechada && m.origem === "PREVISTO";
                     const removivel = !fechada && (m.origem === "PREVISTO" || m.origem === "INFORMADO");
                     const atv = m.servicoId ? o.servicos.find((s) => s.id === m.servicoId) : null;
-                    const sit = m.origem === "PREVISTO" ? situacaoReserva(m.itemId, o.requisicoes) : null;
+                    const sit = m.origem === "PREVISTO" || (m.origem === "INFORMADO" && !m.dispensadoMotivo) ? situacaoReserva(m.itemId, o.requisicoes) : null;
                     return (
                       <tr key={m.id} className="border-t border-border/60 align-middle">
                         <td className="py-1.5">{m.item?.codigo && <span className="text-xs text-muted-foreground mr-1">{m.item.codigo}</span>}{m.descricao}
@@ -944,7 +941,19 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                               onBlur={(e) => { const v = e.target.value.trim(); if (v && Number(v.replace(",", ".")) !== Number(m.quantidade)) patchMaterial(m.id, { quantidade: v }); }} />
                           ) : <span className="text-xs">{Number(m.quantidade)}{m.unidade ? ` ${m.unidade}` : ""}</span>}
                         </td>
-                        <td className="py-1.5 pl-3">{sit ? <SeloReserva s={sit} /> : <span className="text-[11px] text-muted-foreground">—</span>}</td>
+                        <td className="py-1.5 pl-3">
+                          {m.dispensadoMotivo
+                            ? <span className="text-[11px] text-muted-foreground" title={`${m.dispensadoPor ?? ""}: ${m.dispensadoMotivo}`}>dispensado · {m.dispensadoMotivo}</span>
+                            : sit ? <SeloReserva s={sit} /> : <span className="text-[11px] text-muted-foreground">—</span>}
+                          {m.origem === "INFORMADO" && !fechada && (sit === "pendente" || m.dispensadoMotivo) && (
+                            <button type="button" className="ml-2 text-[11px] text-info hover:underline"
+                              onClick={() => {
+                                if (m.dispensadoMotivo) { patchMaterial(m.id, { dispensar: null }); return; }
+                                const motivo = window.prompt("Por que este item não vai ser requisitado? (ex.: já estava na bancada, sobra de outra OS)");
+                                if (motivo?.trim()) patchMaterial(m.id, { dispensar: motivo.trim() });
+                              }}>{m.dispensadoMotivo ? "desfazer" : "dispensar"}</button>
+                          )}
+                        </td>
                         <td className="py-1.5 text-right text-xs">{m.origem === "LEGADO" ? brl(m.valorTotal) : "—"}</td>
                         <td className="py-1.5 text-right">{removivel && <button className="text-muted-foreground hover:text-danger" title="Remover item" onClick={() => removerMaterial(m.id)}><Trash2 className="w-3.5 h-3.5" /></button>}</td>
                       </tr>

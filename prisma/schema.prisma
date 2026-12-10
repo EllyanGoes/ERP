@@ -6856,6 +6856,10 @@ model ManutOrdemMaterial {
   origem       String             @default("PREVISTO")
   /// Quem informou (origem INFORMADO): "<Nome> (link)".
   informadoPor String?
+  /// Item informado que NÃO vai virar requisição (ex.: já estava na bancada) — libera a conclusão.
+  dispensadoMotivo String?
+  dispensadoPor    String?
+  dispensadoEm     DateTime?
   legadoId     String?            @unique
   ordem        ManutOrdem         @relation(fields: [ordemId], references: [id], onDelete: Cascade)
   item         Item?              @relation(fields: [itemId], references: [id], onDelete: SetNull)
