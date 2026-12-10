@@ -56,7 +56,18 @@ bar, listas em cards, ações curtas e tocáveis).
   POST, DELETE) e `/api/push/teste`. Ativar/testar/desativar em Mais → Notificações;
   convite no Início; sair da conta desinscreve o aparelho. iPhone: só com o app na
   Tela de Início (iOS 16.4+).
-- Próximas: M2 (dashboards financeiro/faturamento), M3 (consultas).
+- **M2 (painéis) — feito.** Cartões "Financeiro" e "Faturamento" no Início (por
+  permissão). `/m/financeiro` (módulo financeiro): saldo das contas (sem a
+  transitória de compensação), a receber / a pagar em aberto — vencido, hoje, 7 e 30
+  dias —, previsão de entradas × saídas dos próximos 14 dias e a lista de atrasados /
+  vencendo hoje. Fonte nova e leve: `GET /api/financeiro/resumo` (só títulos em
+  aberto, "hoje" em São Paulo). `/m/faturamento` (módulo comercial): mês com
+  navegação, total, variação vs. o mesmo intervalo do mês anterior, pedidos, ticket
+  médio, barras por dia e maiores clientes — mesma fonte/critério do relatório do
+  desktop (`/api/comercial/relatorios/faturamento`). Gráficos em
+  `components/mobile/Graficos.tsx` (recharts; série 1 azul, 2 laranja, legenda com
+  totais, tooltip no toque).
+- Próximas: M3 (consultas: produto, cliente, pedido, estoque).
 
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação

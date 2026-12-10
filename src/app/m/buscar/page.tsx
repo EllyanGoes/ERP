@@ -30,6 +30,7 @@ const TIPO: Record<Registro["tipo"], { label: string; icon: LucideIcon }> = {
 const NO_APP: Record<string, string> = {
   "/aprovacoes": "/m/aprovacoes", "/inicio": "/m", "/": "/m",
   "/pcm": "/m/pcm", "/pcm/os": "/m/pcm/os", "/pcm/solicitacoes": "/m/pcm/ss",
+  "/fluxo-caixa": "/m/financeiro", "/comercial/relatorios/faturamento": "/m/faturamento",
 };
 
 // href → módulo dono (p/ filtrar pela permissão)
