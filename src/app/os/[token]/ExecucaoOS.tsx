@@ -1,18 +1,23 @@
 "use client";
 // Preenchimento da OS pelo link do WhatsApp (sem login): o mecânico diz quem é
-// (responsável/equipe da OS ou nome livre — guardado no aparelho), aponta horas
-// (cronômetro ou lançamento), responde o checklist, registra a falha (OS
-// corretiva) e ENCERRA. O PCM confere e conclui no ERP. Regras e validações na
-// rota POST /api/publico/os/[token]; aqui só a tela, celular primeiro.
+// (responsável/executantes/equipe da OS ou nome livre — guardado no aparelho),
+// muda o ESTADO (Em progresso liga o cronômetro dele, Em espera para, Feito
+// encerra — pedindo as horas se a OS não tiver nenhuma) e preenche em abas que
+// trocam deslizando: Detalhes, Atividades (checklist + defeito), Itens (informar o
+// que usou), Horas, Relato e Arquivos (fotos/documentos). O PCM confere e conclui
+// no ERP. Regras e validações nas rotas /api/publico/os/[token]; aqui só a tela.
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, CheckCircle2, ClipboardCheck, Clock, ExternalLink, FileText, Loader2, Play, Plus, Square, Timer, UserRound, X,
+  AlertTriangle, Camera, Check, CheckCircle2, Clock, ExternalLink, FileText, Loader2, LockOpen, Package, Pause, Play, Plus, RotateCw, Square,
+  Timer, Trash2, UserRound, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import DatePicker from "@/components/shared/DatePicker";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import type { DadosOSPublica } from "@/lib/manutencao/os-publica";
+import AbasOS from "./AbasOS";
+import ListaAnexos from "./ListaAnexos";
 
 type Execucao = NonNullable<DadosOSPublica["execucao"]>;
 type Eu = { id: string | null; nome: string };
@@ -35,7 +40,7 @@ function duracao(ms: number): string {
   return h ? `${h}h${String(min % 60).padStart(2, "0")}` : `${min} min`;
 }
 
-export default function ExecucaoOS({ token, dados: d, exec }: { token: string; dados: DadosOSPublica; exec: Execucao }) {
+export default function ExecucaoOS({ token, dados: d, exec, detalhes }: { token: string; dados: DadosOSPublica; exec: Execucao; detalhes: React.ReactNode }) {
   const router = useRouter();
   const [eu, setEu] = useState<Eu | null>(null);
   const [trocando, setTrocando] = useState(false);
@@ -45,6 +50,7 @@ export default function ExecucaoOS({ token, dados: d, exec }: { token: string; d
   const [agora, setAgora] = useState(() => Date.now());
   const [manualAberto, setManualAberto] = useState(false);
   const [encerrarAberto, setEncerrarAberto] = useState(false);
+  const [esperaAberta, setEsperaAberta] = useState(false);
 
   // Quem sou eu: lembrado no aparelho; some se a pessoa saiu da equipe da OS.
   useEffect(() => {
@@ -78,13 +84,15 @@ export default function ExecucaoOS({ token, dados: d, exec }: { token: string; d
     setErro("Primeiro diga quem você é."); setTrocando(true); window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  const quem = () => (eu?.id ? { executanteId: eu.id } : { nome: eu?.nome ?? "" });
+
   async function enviar(chave: string, corpo: Record<string, unknown>): Promise<boolean> {
     if (!eu) { pedirIdentificacao(); return false; }
     setOcupado(chave); setErro("");
     try {
       const res = await fetch(`/api/publico/os/${token}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...corpo, ...(eu.id ? { executanteId: eu.id } : { nome: eu.nome }) }),
+        body: JSON.stringify({ ...corpo, ...quem() }),
       });
       const j = await res.json().catch(() => null);
       if (!res.ok) { setErro(j?.error || "Não foi possível salvar. Tente de novo."); return false; }
@@ -98,9 +106,45 @@ export default function ExecucaoOS({ token, dados: d, exec }: { token: string; d
     }
   }
 
+  async function anexar(arquivos: FileList) {
+    if (!eu) { pedirIdentificacao(); return; }
+    setOcupado("anexo"); setErro("");
+    try {
+      for (const f of Array.from(arquivos)) {
+        const pronto = await prepararArquivo(f);
+        if (pronto.size > 4 * 1024 * 1024) { setErro(`"${f.name}" passa de 4 MB — envie um arquivo menor.`); continue; }
+        const fd = new FormData();
+        fd.append("file", pronto);
+        if (eu.id) fd.append("executanteId", eu.id); else fd.append("nome", eu.nome);
+        const res = await fetch(`/api/publico/os/${token}/anexos`, { method: "POST", body: fd });
+        if (!res.ok) { const j = await res.json().catch(() => null); setErro(j?.error || `Não foi possível enviar "${f.name}".`); }
+      }
+      startTransition(() => router.refresh());
+    } catch {
+      setErro("Sem conexão. Confira a internet e tente de novo.");
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function tirarAnexo(id: string) {
+    if (!eu) { pedirIdentificacao(); return; }
+    setOcupado(`anexo:${id}`); setErro("");
+    try {
+      const res = await fetch(`/api/publico/os/${token}/anexos/${id}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(quem()) });
+      if (!res.ok) { const j = await res.json().catch(() => null); setErro(j?.error || "Não foi possível tirar o arquivo."); return; }
+      startTransition(() => router.refresh());
+    } finally {
+      setOcupado(null);
+    }
+  }
+
   const meu = (a: Execucao["apontamentos"][number]) => !!eu && (eu.id ? a.executanteId === eu.id : !a.executanteId && a.nome === eu.nome);
   const meuRodando = exec.apontamentos.find((a) => !a.fim && meu(a));
   const totalMs = exec.apontamentos.reduce((s, a) => s + ((a.fim ? new Date(a.fim).getTime() : agora) - new Date(a.inicio).getTime()), 0);
+  const nItens = d.itensGerais.length + d.atividades.reduce((s, a) => s + a.itens.length, 0);
+  const meuNomeCurto = eu ? (eu.id ? eu.nome : nomeCurtoCliente(eu.nome)) : null;
+  const relatoMeu = d.relatos.some((r) => !!eu && (eu.id ? r.executanteId === eu.id : !r.executanteId && r.nome === meuNomeCurto));
 
   return (
     <>
@@ -120,6 +164,12 @@ export default function ExecucaoOS({ token, dados: d, exec }: { token: string; d
         )}
       </section>
 
+      {/* Estado */}
+      <EstadoOS status={d.status} statusLabel={d.statusLabel} ocupado={ocupado}
+        onProgresso={() => enviar("estado", { acao: "estado", para: "PROGRESSO" })}
+        onEspera={() => (eu ? setEsperaAberta(true) : pedirIdentificacao())}
+        onFeito={() => (eu ? setEncerrarAberto(true) : pedirIdentificacao())} />
+
       {erro && (
         <div className="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 flex items-start gap-2 text-sm text-danger" role="alert">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> <span className="flex-1">{erro}</span>
@@ -127,82 +177,108 @@ export default function ExecucaoOS({ token, dados: d, exec }: { token: string; d
         </div>
       )}
 
-      {/* Horas */}
-      <section className="space-y-2.5">
-        <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
-          <Timer className="w-4 h-4" /> Horas trabalhadas
-          {totalMs > 0 && <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[11px] text-foreground normal-case tracking-normal">{duracao(totalMs)}</span>}
-        </h2>
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+      <AbasOS chave={token} abas={[
+        { id: "detalhes", label: "Detalhes", conteudo: detalhes },
+        { id: "atividades", label: "Atividades",
+          badge: d.atividades.length ? `${d.atividades.filter((a) => a.feita).length}/${d.atividades.length}` : exec.exigeFalha && !exec.falhaRegistrada ? "!" : null,
+          alerta: exec.exigeFalha && !exec.falhaRegistrada,
+          conteudo: (
+            <>
+              {d.atividades.length > 0 ? (
+                <ol className="rounded-2xl border border-border bg-card divide-y divide-border">
+                  {d.atividades.map((a) => (
+                    <Atividade key={a.id} a={a} ocupado={ocupado === a.id} onSalvar={(corpo) => enviar(a.id, { acao: "responder", linhaId: a.id, ...corpo })} />
+                  ))}
+                </ol>
+              ) : !exec.exigeFalha && <Vazio t="Sem atividades cadastradas. Descreva o que fez na aba Relato." />}
+              {/* Falha (OS corretiva) */}
+              {exec.exigeFalha && (
+                <RegistrarFalha exec={exec} ocupado={ocupado === "falha"} onRegistrar={(corpo) => enviar("falha", { acao: "falha", ...corpo })} />
+              )}
+            </>
+          ) },
+        { id: "itens", label: "Itens", badge: nItens || null, conteudo: (
+          <ItensOS d={d} meuNome={meuNomeCurto} ocupado={ocupado}
+            onAdicionar={(corpo) => enviar("material", { acao: "material", ...corpo })}
+            onTirar={(id) => enviar(`material:${id}`, { acao: "material-remover", materialId: id })} />
+        ) },
+        { id: "horas", label: "Horas", badge: totalMs > 0 ? duracao(totalMs) : null, conteudo: (
+          <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              {meuRodando ? (
+                <button type="button" disabled={!!ocupado} onClick={() => enviar("parar", { acao: "parar", apontamentoId: meuRodando.id })}
+                  className="h-12 rounded-xl bg-danger text-danger-foreground text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                  {ocupado === "parar" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Square className="w-5 h-5" />} Parar
+                </button>
+              ) : (
+                <button type="button" disabled={!!ocupado} onClick={() => enviar("iniciar", { acao: "iniciar" })}
+                  className="h-12 rounded-xl bg-success text-success-foreground text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                  {ocupado === "iniciar" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5" />} Iniciar
+                </button>
+              )}
+              <button type="button" disabled={!!ocupado} onClick={() => (eu ? setManualAberto(true) : pedirIdentificacao())}
+                className="h-12 rounded-xl border border-border bg-card text-base font-medium text-foreground inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                <Clock className="w-5 h-5" /> Lançar horas
+              </button>
+            </div>
+            {exec.apontamentos.length > 0 ? (
+              <ul className="divide-y divide-border -mx-1">
+                {exec.apontamentos.map((a) => (
+                  <li key={a.id} className="flex items-center gap-2 px-1 py-2 text-sm">
+                    <span className={cn("w-2 h-2 rounded-full shrink-0", a.fim ? "bg-muted-foreground/40" : "bg-success animate-pulse")} />
+                    <span className={cn("min-w-0 flex-1 truncate text-foreground", meu(a) && "font-semibold")}>{a.nome}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {fmtDia(a.inicio)} {fmtHora(a.inicio)}–{a.fim ? fmtHora(a.fim) : "agora"}
+                    </span>
+                    <span className="w-14 text-right text-xs font-semibold tabular-nums text-foreground">
+                      {duracao((a.fim ? new Date(a.fim).getTime() : agora) - new Date(a.inicio).getTime())}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted-foreground">Nenhuma hora lançada ainda. Tocar em <b>Em progresso</b> liga o seu cronômetro; <b>Em espera</b> ou <b>Feito</b> param.</p>
+            )}
+          </section>
+        ) },
+        { id: "relato", label: "Relato", badge: relatoMeu ? "✓" : null, conteudo: (
+          <RelatoServico relatos={d.relatos} eu={eu} ocupado={ocupado === "relato"}
+            onSalvar={(texto) => enviar("relato", { acao: "relato", texto })} onPedirIdentificacao={pedirIdentificacao} />
+        ) },
+        { id: "arquivos", label: "Arquivos", badge: d.anexos.length || null, conteudo: (
+          <section className="space-y-3">
+            <label className={cn("w-full h-14 rounded-2xl border-2 border-dashed border-info/50 bg-info/5 text-base font-semibold text-info inline-flex items-center justify-center gap-2 cursor-pointer active:bg-info/10",
+              ocupado === "anexo" && "opacity-60 pointer-events-none")}
+              onClick={(e) => { if (!eu) { e.preventDefault(); pedirIdentificacao(); } }}>
+              {ocupado === "anexo" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Camera className="w-5 h-5" />}
+              {ocupado === "anexo" ? "Enviando…" : "Foto ou documento"}
+              <input type="file" multiple className="sr-only" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
+                onChange={(e) => { if (e.target.files?.length) anexar(e.target.files); e.target.value = ""; }} />
+            </label>
+            <p className="text-[11px] text-muted-foreground text-center -mt-1">Foto da máquina, peça trocada, laudo, nota… (até 4 MB cada; fotos são reduzidas automaticamente)</p>
+            {d.anexos.length > 0
+              ? <ListaAnexos token={token} anexos={d.anexos} tirando={ocupado?.startsWith("anexo:") ? ocupado.slice(6) : null} onTirar={tirarAnexo}
+                  podeTirar={(a) => !!eu && (eu.id ? a.colaboradorId === eu.id : !a.colaboradorId && a.autor === meuNomeCurto)} />
+              : <Vazio t="Nenhum arquivo ainda." />}
+          </section>
+        ) },
+      ]} />
+
+      {/* Rodapé: cronômetro (o "Temporizador") */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur">
+        <div className="max-w-lg mx-auto px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {meuRodando ? (
             <button type="button" disabled={!!ocupado} onClick={() => enviar("parar", { acao: "parar", apontamentoId: meuRodando.id })}
-              className="w-full h-14 rounded-2xl bg-danger text-danger-foreground text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
+              className="w-full h-14 rounded-2xl bg-danger text-danger-foreground text-base font-semibold inline-flex items-center justify-center gap-2 shadow-lg disabled:opacity-60">
               {ocupado === "parar" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Square className="w-5 h-5" />}
               Parar cronômetro · {duracao(agora - new Date(meuRodando.inicio).getTime())}
             </button>
           ) : (
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" disabled={!!ocupado} onClick={() => enviar("iniciar", { acao: "iniciar" })}
-                className="h-14 rounded-2xl bg-success text-success-foreground text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
-                {ocupado === "iniciar" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5" />} Iniciar
-              </button>
-              <button type="button" disabled={!!ocupado} onClick={() => (eu ? setManualAberto(true) : pedirIdentificacao())}
-                className="h-14 rounded-2xl border border-border bg-card text-base font-medium text-foreground inline-flex items-center justify-center gap-2 disabled:opacity-60">
-                <Clock className="w-5 h-5" /> Lançar horas
-              </button>
-            </div>
+            <button type="button" disabled={!!ocupado} onClick={() => enviar("estado", { acao: "estado", para: "PROGRESSO" })}
+              className="w-full h-14 rounded-2xl border border-border bg-card text-base font-semibold text-foreground inline-flex items-center justify-center gap-2 shadow-lg disabled:opacity-60">
+              {ocupado === "estado" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Timer className="w-5 h-5" />} Iniciar cronômetro
+            </button>
           )}
-          {exec.apontamentos.length > 0 ? (
-            <ul className="divide-y divide-border -mx-1">
-              {exec.apontamentos.map((a) => (
-                <li key={a.id} className="flex items-center gap-2 px-1 py-2 text-sm">
-                  <span className={cn("w-2 h-2 rounded-full shrink-0", a.fim ? "bg-muted-foreground/40" : "bg-success animate-pulse")} />
-                  <span className={cn("min-w-0 flex-1 truncate text-foreground", meu(a) && "font-semibold")}>{a.nome}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {fmtDia(a.inicio)} {fmtHora(a.inicio)}–{a.fim ? fmtHora(a.fim) : "agora"}
-                  </span>
-                  <span className="w-14 text-right text-xs font-semibold tabular-nums text-foreground">
-                    {duracao((a.fim ? new Date(a.fim).getTime() : agora) - new Date(a.inicio).getTime())}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs text-muted-foreground">Nenhuma hora lançada ainda. Ao chegar na máquina, toque em <b>Iniciar</b>; ao terminar, em <b>Parar</b>.</p>
-          )}
-        </div>
-      </section>
-
-      {/* Atividades / checklist */}
-      {d.atividades.length > 0 && (
-        <section className="space-y-2.5">
-          <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground px-1">
-            <ClipboardCheck className="w-4 h-4" /> Atividades · {d.atividades.filter((a) => a.feita).length}/{d.atividades.length} feitas
-          </h2>
-          <ol className="rounded-2xl border border-border bg-card divide-y divide-border">
-            {d.atividades.map((a) => (
-              <Atividade key={a.id} a={a} ocupado={ocupado === a.id} onSalvar={(corpo) => enviar(a.id, { acao: "responder", linhaId: a.id, ...corpo })} />
-            ))}
-          </ol>
-        </section>
-      )}
-
-      {/* Serviço executado — cada executante descreve o que fez */}
-      <RelatoServico relatos={d.relatos} eu={eu} ocupado={ocupado === "relato"}
-        onSalvar={(texto) => enviar("relato", { acao: "relato", texto })} onPedirIdentificacao={pedirIdentificacao} />
-
-      {/* Falha (OS corretiva) */}
-      {exec.exigeFalha && (
-        <RegistrarFalha exec={exec} ocupado={ocupado === "falha"} onRegistrar={(corpo) => enviar("falha", { acao: "falha", ...corpo })} />
-      )}
-
-      {/* Rodapé: encerrar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur">
-        <div className="max-w-lg mx-auto px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <button type="button" onClick={() => (eu ? setEncerrarAberto(true) : pedirIdentificacao())}
-            className="w-full h-14 rounded-2xl bg-info text-info-foreground text-base font-semibold inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-transform">
-            <CheckCircle2 className="w-5 h-5" /> Terminei — encerrar OS
-          </button>
           <a href={`/pcm/os?os=${d.id}`} className="mt-1.5 flex items-center justify-center gap-1 text-[11px] text-muted-foreground">
             <ExternalLink className="w-3 h-3" /> Tem login? Abrir no ERP
           </a>
@@ -213,11 +289,170 @@ export default function ExecucaoOS({ token, dados: d, exec }: { token: string; d
         <LancarHoras ocupado={ocupado === "manual"} onFechar={() => setManualAberto(false)}
           onSalvar={async (corpo) => { if (await enviar("manual", { acao: "manual", ...corpo })) setManualAberto(false); }} />
       )}
+      {esperaAberta && eu && (
+        <ColocarEmEspera status={d.status} ocupado={ocupado === "espera"} erro={erro} onFechar={() => { setEsperaAberta(false); setErro(""); }}
+          onSalvar={async (corpo) => { if (await enviar("espera", { acao: "estado", para: "ESPERA", ...corpo })) setEsperaAberta(false); }} />
+      )}
       {encerrarAberto && eu && (
         <Encerrar d={d} exec={exec} eu={eu} meuRodando={!!meuRodando} ocupado={ocupado === "encerrar"} erro={erro}
           onFechar={() => { setEncerrarAberto(false); setErro(""); }}
           onEncerrar={async (corpo) => { if (await enviar("encerrar", { acao: "encerrar", ...corpo })) setEncerrarAberto(false); }} />
       )}
+    </>
+  );
+}
+
+function Vazio({ t }: { t: string }) {
+  return <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">{t}</p>;
+}
+
+/** Foto grande do celular → JPEG de até 1600 px (cabe no limite de envio). Outros arquivos vão como estão. */
+async function prepararArquivo(f: File): Promise<File> {
+  if (!f.type.startsWith("image/") || f.type === "image/gif" || f.size < 900 * 1024) return f;
+  try {
+    const bmp = await createImageBitmap(f);
+    const escala = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * escala); c.height = Math.round(bmp.height * escala);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.82));
+    if (!blob) return f;
+    return new File([blob], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return f;
+  }
+}
+
+// ── Estado (botões como no app de manutenção) ──────────────────────────────
+
+const ESPERA = ["PAUSADA", "AGUARDANDO_MATERIAL", "AGUARDANDO_TERCEIRO"];
+
+function EstadoOS({ status, statusLabel, ocupado, onProgresso, onEspera, onFeito }: {
+  status: string; statusLabel: string; ocupado: string | null;
+  onProgresso: () => void; onEspera: () => void; onFeito: () => void;
+}) {
+  const atual = ["ABERTA", "PLANEJADA"].includes(status) ? "aberta" : ESPERA.includes(status) ? "espera" : status === "EM_EXECUCAO" ? "progresso" : "feito";
+  const botoes = [
+    { id: "aberta", label: ["ABERTA", "PLANEJADA"].includes(status) ? statusLabel : "Aberta", Icone: LockOpen, onClick: undefined as (() => void) | undefined },
+    { id: "espera", label: ESPERA.includes(status) ? statusLabel : "Em espera", Icone: Pause, onClick: onEspera },
+    { id: "progresso", label: "Em progresso", Icone: RotateCw, onClick: onProgresso },
+    { id: "feito", label: "Feito", Icone: Check, onClick: onFeito },
+  ];
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-semibold text-foreground px-1">Estado</h2>
+      <div className="grid grid-cols-4 gap-2">
+        {botoes.map((b) => {
+          const ativo = atual === b.id;
+          const carregando = (b.id === "progresso" && ocupado === "estado");
+          return (
+            <button key={b.id} type="button" disabled={!b.onClick || !!ocupado || (ativo && b.id !== "espera")} onClick={b.onClick}
+              className={cn("h-[72px] rounded-xl border flex flex-col items-center justify-center gap-1 px-1 text-[12px] font-medium leading-tight text-center transition-colors",
+                ativo ? "border-info bg-info text-info-foreground shadow-sm" : "border-border bg-card text-info active:bg-muted",
+                !ativo && !b.onClick && "text-muted-foreground opacity-60")}>
+              {carregando ? <Loader2 className="w-6 h-6 animate-spin" /> : <b.Icone className="w-6 h-6" />}
+              <span className="line-clamp-2">{b.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function ColocarEmEspera({ status, ocupado, erro, onFechar, onSalvar }: {
+  status: string; ocupado: boolean; erro: string; onFechar: () => void; onSalvar: (corpo: Record<string, unknown>) => void;
+}) {
+  const [tipo, setTipo] = useState(status === "AGUARDANDO_TERCEIRO" ? "TERCEIRO" : status === "AGUARDANDO_MATERIAL" ? "MATERIAL" : "PAUSA");
+  const [motivo, setMotivo] = useState("");
+  const opcoes = [
+    { id: "PAUSA", label: "Pausa", dica: "intervalo, outra prioridade" },
+    { id: "MATERIAL", label: "Aguardando material", dica: "peça, insumo" },
+    { id: "TERCEIRO", label: "Aguardando terceiro", dica: "serviço externo" },
+  ];
+  return (
+    <TelaCheia titulo="Colocar em espera" subtitulo="Os cronômetros desta OS param" onFechar={onFechar}>
+      <div className="space-y-2">
+        {opcoes.map((o) => (
+          <button key={o.id} type="button" onClick={() => setTipo(o.id)}
+            className={cn("w-full rounded-xl border px-4 py-3 text-left flex items-center gap-3", tipo === o.id ? "border-info bg-info/10" : "border-border bg-card")}>
+            <span className={cn("w-5 h-5 rounded-full border-2 shrink-0", tipo === o.id ? "border-info bg-info" : "border-border")} />
+            <span><span className="block text-base font-medium text-foreground">{o.label}</span><span className="block text-xs text-muted-foreground">{o.dica}</span></span>
+          </button>
+        ))}
+      </div>
+      <div>
+        <label className="text-sm font-medium text-foreground">Motivo</label>
+        <textarea rows={3} maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: falta o rolamento 6205 — pedido ao almoxarifado" className={cn(campo, "mt-1.5")} />
+      </div>
+      {erro && <p className="text-sm text-danger">{erro}</p>}
+      <button type="button" disabled={ocupado || !motivo.trim()} onClick={() => onSalvar({ tipoEspera: tipo, motivo: motivo.trim() })}
+        className="w-full h-14 rounded-2xl bg-info text-info-foreground text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
+        {ocupado ? <Loader2 className="w-5 h-5 animate-spin" /> : <Pause className="w-5 h-5" />} Colocar em espera
+      </button>
+    </TelaCheia>
+  );
+}
+
+// ── Itens (previstos + informados pelo mecânico) ───────────────────────────
+
+const UNIDADES = ["un", "pç", "m", "kg", "l", "cx", "rl"];
+
+function ItensOS({ d, meuNome, ocupado, onAdicionar, onTirar }: {
+  d: DadosOSPublica; meuNome: string | null; ocupado: string | null;
+  onAdicionar: (corpo: Record<string, unknown>) => Promise<boolean>; onTirar: (id: string) => void;
+}) {
+  const [f, setF] = useState({ descricao: "", quantidade: "1", unidade: "un", servicoId: "" });
+  const grupos = [
+    { titulo: d.atividades.some((a) => a.itens.length) ? "Da OS" : null, itens: d.itensGerais },
+    ...d.atividades.filter((a) => a.itens.length).map((a) => ({ titulo: `${numAtv(a.seq)} · ${a.descricao}`, itens: a.itens })),
+  ].filter((g) => g.itens.length);
+  const atividades = useMemo(() => d.atividades.map((a) => ({ value: a.id, label: `${numAtv(a.seq)} ${a.descricao}` })), [d.atividades]);
+  return (
+    <>
+      {grupos.length > 0 ? grupos.map((g, i) => (
+        <div key={i} className="rounded-2xl border border-border bg-card divide-y divide-border">
+          {g.titulo && <p className="px-4 py-2 text-xs font-semibold text-muted-foreground">{g.titulo}</p>}
+          {g.itens.map((m) => (
+            <div key={m.id} className="flex items-center gap-3 px-4 py-2.5">
+              <Package className="w-4 h-4 text-muted-foreground shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-foreground leading-snug">{m.codigo && <span className="font-mono text-xs text-muted-foreground">{m.codigo} · </span>}{m.descricao}</p>
+                <p className="text-[11px] text-muted-foreground">{m.origem === "INFORMADO" ? `usado · informado por ${m.informadoPor}` : m.origem === "PREVISTO" ? "previsto" : "histórico"}</p>
+              </div>
+              <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{fmtNum(m.quantidade)}{m.unidade ? ` ${m.unidade}` : ""}</span>
+              {m.origem === "INFORMADO" && meuNome && m.informadoPor === meuNome && (
+                <button type="button" disabled={ocupado === `material:${m.id}`} onClick={() => onTirar(m.id)} aria-label="Tirar item"
+                  className="shrink-0 p-2 -m-1 rounded-lg text-muted-foreground active:bg-muted disabled:opacity-40"><Trash2 className="w-4 h-4" /></button>
+              )}
+            </div>
+          ))}
+        </div>
+      )) : <Vazio t="Nenhum item previsto para esta OS." />}
+
+      <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        <p className="text-sm font-semibold text-foreground inline-flex items-center gap-2"><Plus className="w-4 h-4" /> Informar item usado</p>
+        <input maxLength={200} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="Ex.: rolamento 6205 2RS, graxa, correia A-42" className={campo} />
+        <div className="flex items-start gap-2">
+          <input inputMode="decimal" value={f.quantidade} onChange={(e) => setF({ ...f, quantidade: e.target.value })} aria-label="Quantidade" className={cn(campo, "w-20 h-11 py-0 text-center shrink-0")} />
+          <div className="flex flex-wrap gap-1.5 flex-1">
+            {UNIDADES.map((u) => (
+              <button key={u} type="button" onClick={() => setF({ ...f, unidade: u })}
+                className={cn("h-11 min-w-11 px-2.5 rounded-xl border text-sm font-medium", f.unidade === u ? "border-info bg-info text-info-foreground" : "border-border bg-card text-foreground")}>{u}</button>
+            ))}
+          </div>
+        </div>
+        {atividades.length > 0 && (
+          <ComboboxWithCreate options={atividades} value={f.servicoId} onChange={(v) => setF({ ...f, servicoId: v })} allowNone noneLabel="Da OS (sem atividade)"
+            placeholder="Em qual atividade? (opcional)" triggerClassName="h-12 text-base" />
+        )}
+        <button type="button" disabled={ocupado === "material" || !f.descricao.trim() || !(Number(f.quantidade.replace(",", ".")) > 0)}
+          onClick={async () => { if (await onAdicionar({ ...f, servicoId: f.servicoId || null })) setF({ descricao: "", quantidade: "1", unidade: f.unidade, servicoId: "" }); }}
+          className="w-full h-12 rounded-xl bg-foreground text-background text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40">
+          {ocupado === "material" && <Loader2 className="w-4 h-4 animate-spin" />} Adicionar
+        </button>
+        <p className="text-[11px] text-muted-foreground">Só registra o que foi usado — o PCM confere e faz a baixa do estoque.</p>
+      </section>
     </>
   );
 }
@@ -504,12 +739,22 @@ function Encerrar({ d, exec, eu, meuRodando, ocupado, erro, onFechar, onEncerrar
 }) {
   const [obs, setObs] = useState("");
   const [voltou, setVoltou] = useState({ dia: hojeISO(), hora: agoraHHMM() });
+  // OS sem nenhuma hora (ninguém usou o Estado/cronômetro): pede o período aqui mesmo.
+  const semHoras = !meuRodando && exec.apontamentos.length === 0 && exec.pendencias.some((p) => p.startsWith("Aponte as horas"));
+  const [horas, setHoras] = useState({ dia: hojeISO(), inicio: "", fim: "" });
+  const horasOk = /^\d{2}:\d{2}$/.test(horas.inicio) && /^\d{2}:\d{2}$/.test(horas.fim) && !!horas.dia;
+  function periodo() {
+    const inicio = isoBrasilia(horas.dia, horas.inicio);
+    let fim = isoBrasilia(horas.dia, horas.fim);
+    if (new Date(fim) <= new Date(inicio)) fim = new Date(new Date(fim).getTime() + 86_400_000).toISOString(); // passou da meia-noite
+    return { inicio, fim };
+  }
   // Pendências que o próprio encerramento resolve não aparecem: o cronômetro de quem encerra fecha sozinho.
   const outrosRodando = exec.apontamentos.some((a) => !a.fim && !(eu.id ? a.executanteId === eu.id : !a.executanteId && a.nome === eu.nome));
   const pend = exec.pendencias.filter((p) => {
     if (p.startsWith("Há apontamento de mão de obra em andamento")) return outrosRodando;
     if (p.startsWith("Informe quando o ativo voltou")) return false; // pedido logo abaixo
-    if (p.startsWith("Aponte as horas") && meuRodando) return false;
+    if (p.startsWith("Aponte as horas") && (meuRodando || semHoras)) return false; // cronômetro fecha / pedido abaixo
     return true;
   });
   return (
@@ -528,6 +773,28 @@ function Encerrar({ d, exec, eu, meuRodando, ocupado, erro, onFechar, onEncerrar
           {meuRodando && " Seu cronômetro será parado agora."}
         </p>
       )}
+      {semHoras && (
+        <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4 space-y-3">
+          <div>
+            <p className="font-semibold text-foreground">Lance as horas trabalhadas</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Esta OS não tem horas — o cronômetro não foi usado. Diga quando você trabalhou nela.</p>
+          </div>
+          <div>
+            <label className="text-sm font-medium text-foreground">Dia</label>
+            <DatePicker value={horas.dia} onChange={(v) => setHoras({ ...horas, dia: v })} max={hojeISO()} allowClear={false} className="w-full mt-1.5" triggerClassName="h-12 text-base" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-sm font-medium text-foreground">Começou</label>
+              <input type="time" value={horas.inicio} onChange={(e) => setHoras({ ...horas, inicio: e.target.value })} className={cn(campo, "mt-1.5")} />
+            </div>
+            <div>
+              <label className="text-sm font-medium text-foreground">Terminou</label>
+              <input type="time" value={horas.fim} onChange={(e) => setHoras({ ...horas, fim: e.target.value })} className={cn(campo, "mt-1.5")} />
+            </div>
+          </div>
+        </div>
+      )}
       {d.paradaDesde && (
         <div className="rounded-2xl border border-danger/40 bg-danger/5 p-4 space-y-2">
           <p className="font-semibold text-foreground">A máquina voltou a funcionar quando?</p>
@@ -542,9 +809,10 @@ function Encerrar({ d, exec, eu, meuRodando, ocupado, erro, onFechar, onEncerrar
         <textarea rows={3} maxLength={1000} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="O que foi feito, o que ficou pendente, peça que precisa comprar…" className={cn(campo, "mt-1.5")} />
       </div>
       {erro && <p className="text-sm text-danger">{erro}</p>}
-      <button type="button" disabled={ocupado || pend.length > 0}
+      <button type="button" disabled={ocupado || pend.length > 0 || (semHoras && !horasOk)}
         onClick={() => onEncerrar({
           observacao: obs,
+          ...(semHoras ? { horas: periodo() } : {}),
           ...(d.paradaDesde && voltou.dia && /^\d{2}:\d{2}$/.test(voltou.hora) ? { fimParada: isoBrasilia(voltou.dia, voltou.hora) } : {}),
         })}
         className="w-full h-14 rounded-2xl bg-info text-info-foreground text-base font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">

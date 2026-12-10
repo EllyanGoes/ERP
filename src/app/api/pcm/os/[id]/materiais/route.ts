@@ -98,7 +98,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   if (!materialId) return NextResponse.json({ error: "materialId obrigatório." }, { status: 400 });
   const m = await prismaSemEscopo.manutOrdemMaterial.findFirst({ where: { id: materialId, ordemId: id }, select: { id: true, origem: true } });
   if (!m) return NextResponse.json({ error: "Material não encontrado." }, { status: 404 });
-  if (m.origem !== "PREVISTO") return NextResponse.json({ error: "Só o material previsto pode ser removido." }, { status: 422 });
+  if (m.origem !== "PREVISTO" && m.origem !== "INFORMADO") return NextResponse.json({ error: "Só o material previsto ou informado pelo link pode ser removido." }, { status: 422 });
   await prismaSemEscopo.manutOrdemMaterial.delete({ where: { id: m.id } });
   return NextResponse.json({ ok: true });
 }

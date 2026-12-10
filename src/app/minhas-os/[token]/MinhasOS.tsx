@@ -25,7 +25,7 @@ function corStatus(status: string): string {
   return "bg-muted text-foreground";
 }
 
-export default function MinhasOS({ colaboradorId, dados: d }: { colaboradorId: string; dados: Dados }) {
+export default function MinhasOS({ token, colaboradorId, dados: d }: { token: string; colaboradorId: string; dados: Dados }) {
   const router = useRouter();
   const [aba, setAba] = useState<"fazer" | "feitas">("fazer");
   const [q, setQ] = useState("");
@@ -86,7 +86,7 @@ export default function MinhasOS({ colaboradorId, dados: d }: { colaboradorId: s
             {!fechados[g.id] && (
               g.itens.length ? (
                 <ul className="divide-y divide-border">
-                  {g.itens.map((o) => <Cartao key={o.id} o={o} colaboradorId={colaboradorId} />)}
+                  {g.itens.map((o) => <Cartao key={o.id} o={o} colaboradorId={colaboradorId} token={token} />)}
                 </ul>
               ) : (
                 <p className="px-4 py-6 text-sm text-muted-foreground text-center">{q ? "Nada encontrado." : "Nenhuma OS atribuída a você agora."}</p>
@@ -102,12 +102,12 @@ export default function MinhasOS({ colaboradorId, dados: d }: { colaboradorId: s
   );
 }
 
-function Cartao({ o, colaboradorId }: { o: CartaoOS; colaboradorId: string }) {
+function Cartao({ o, colaboradorId, token }: { o: CartaoOS; colaboradorId: string; token: string }) {
   const pr = PRIORIDADE[o.prioridade] ?? { label: o.prioridade, dot: "bg-muted-foreground" };
   const quando = o.prazo ?? o.programadaPara;
   return (
     <li>
-      <a href={`/os/${o.linkToken}?eu=${encodeURIComponent(colaboradorId)}`} className="flex items-start gap-3 px-4 py-3.5 active:bg-muted/60">
+      <a href={`/os/${o.linkToken}?eu=${encodeURIComponent(colaboradorId)}&de=${encodeURIComponent(token)}`} className="flex items-start gap-3 px-4 py-3.5 active:bg-muted/60">
         <div className={cn("mt-0.5 w-11 h-11 rounded-full flex items-center justify-center shrink-0", o.emAndamento ? "bg-success/15 text-success" : "bg-info/10 text-info")}>
           {o.emAndamento ? <Timer className="w-5 h-5" /> : o.fechadaEm ? <CheckCircle2 className="w-5 h-5" /> : <Wrench className="w-5 h-5" />}
         </div>

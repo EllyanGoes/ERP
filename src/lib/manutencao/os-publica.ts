@@ -50,7 +50,13 @@ export function nomeCurto(n: string | null | undefined): string {
 export const STATUS_PREENCHIVEL = ["ABERTA", "PLANEJADA", "EM_EXECUCAO", "PAUSADA", "AGUARDANDO_MATERIAL", "AGUARDANDO_TERCEIRO"];
 const num = (v: unknown) => (v == null ? null : Number(v));
 
-export type ItemOSPublico = { descricao: string; codigo: string | null; quantidade: number; unidade: string | null };
+export type ItemOSPublico = {
+  id: string; descricao: string; codigo: string | null; quantidade: number; unidade: string | null;
+  /** PREVISTO (kit/planejado no ERP) | INFORMADO (mecânico informou pelo link) | LEGADO. */
+  origem: string;
+  /** Quem informou (nome curto) — só origem INFORMADO. */
+  informadoPor: string | null;
+};
 
 export type DadosOSPublica = {
   id: string;
@@ -86,6 +92,8 @@ export type DadosOSPublica = {
   responsavel: string | null;
   /** Executantes além do responsável (nome curto). */
   executantes: string[];
+  /** Documentos/registros anexados (fotos, PDFs). */
+  anexos: { id: string; nome: string; tipo: string; tamanho: number; autor: string; colaboradorId: string | null; criadoEm: string }[];
   /** "Serviço executado" de cada executante. */
   relatos: { executanteId: string | null; nome: string; texto: string; atualizadoEm: string }[];
   /** Preenchimento pelo link (null = OS encerrada/concluída/cancelada → só leitura). */
@@ -135,6 +143,7 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
         ativosExtras: { orderBy: { createdAt: "asc" }, select: { ativo: { select: { tag: true, nome: true, localizacao: true, qrToken: true, ativo: true } } } },
         executantes: { orderBy: { createdAt: "asc" }, select: { colaborador: { select: { nome: true, ativo: true } } } },
         relatos: { orderBy: { updatedAt: "asc" }, select: { colaboradorId: true, nome: true, texto: true, updatedAt: true, colaborador: { select: { nome: true } } } },
+        anexos: { orderBy: { createdAt: "asc" }, select: { id: true, nome: true, tipo: true, tamanho: true, criadoPor: true, colaboradorId: true, createdAt: true, colaborador: { select: { nome: true } } } },
         servicos: {
           orderBy: { seq: "asc" },
           select: {
@@ -149,7 +158,7 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
         },
         materiais: {
           orderBy: { descricao: "asc" },
-          select: { servicoId: true, descricao: true, quantidade: true, unidade: true, item: { select: { codigo: true, descricao: true } } },
+          select: { id: true, servicoId: true, descricao: true, quantidade: true, unidade: true, origem: true, informadoPor: true, item: { select: { codigo: true, descricao: true } } },
         },
       },
     }),
@@ -172,7 +181,8 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
   }
 
   const item = (m: (typeof o.materiais)[number]): ItemOSPublico => ({
-    descricao: m.item?.descricao || m.descricao, codigo: m.item?.codigo ?? null, quantidade: Number(m.quantidade), unidade: m.unidade,
+    id: m.id, descricao: m.item?.descricao || m.descricao, codigo: m.item?.codigo ?? null, quantidade: Number(m.quantidade), unidade: m.unidade,
+    origem: m.origem, informadoPor: m.informadoPor ? nomeCurto(m.informadoPor.replace(/ \(link\)$/, "")) : null,
   });
   const fechadaOuEncerrada = ["ENCERRADA", "CONCLUIDA", "CANCELADA"].includes(o.status);
   const execucao = STATUS_PREENCHIVEL.includes(o.status) ? await montarExecucao(o) : null;
@@ -224,6 +234,10 @@ export async function dadosOSPublica(token: string): Promise<DadosOSPublica | nu
     responsavel: primeiroNome(o.responsavel?.nome),
     ativosExtras: o.ativosExtras.map(({ ativo: a }) => ({ tag: a.tag, nome: a.nome, localizacao: a.localizacao, qrToken: a.ativo ? a.qrToken : null })),
     executantes: o.executantes.filter((e) => e.colaborador.ativo).map((e) => nomeCurto(e.colaborador.nome)),
+    anexos: o.anexos.map((a) => ({
+      id: a.id, nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, colaboradorId: a.colaboradorId, criadoEm: a.createdAt.toISOString(),
+      autor: nomeCurto(a.colaborador?.nome ?? (a.criadoPor ?? "").replace(/ \(link\)$/, "")),
+    })),
     relatos: o.relatos.map((r) => ({ executanteId: r.colaboradorId, nome: nomeCurto(r.colaborador?.nome ?? r.nome), texto: r.texto, atualizadoEm: r.updatedAt.toISOString() })),
     execucao,
   };

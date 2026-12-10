@@ -410,6 +410,7 @@ model Colaborador {
   manutApontamentos          ManutApontamento[]
   manutOrdensExecutante      ManutOrdemExecutante[]
   manutRelatos               ManutOrdemRelato[]
+  manutAnexosOS              ManutOrdemAnexo[]
 }
 
 // ── Escala de trabalho ───────────────────────────────────────────────────────
@@ -6798,6 +6799,7 @@ model ManutOrdem {
   executantes        ManutOrdemExecutante[]
   // "Serviço executado" descrito por cada executante (pelo link ou no ERP).
   relatos            ManutOrdemRelato[]
+  anexos             ManutOrdemAnexo[]
   solicitacoes       ManutSolicitacao[]
   requisicoes        RequisicaoMaterial[]
   // OS aberta a partir de uma tarefa do módulo Projetos (reforma, melhoria…)
@@ -6850,8 +6852,10 @@ model ManutOrdemMaterial {
   quantidade   Decimal            @db.Decimal(15, 3)
   unidade      String?
   valorTotal   Decimal            @default(0) @db.Decimal(15, 2)
-  // PREVISTO (kit) | LEGADO (Engeman)
+  // PREVISTO (kit) | LEGADO (Engeman) | INFORMADO (mecânico informou pelo link — não mexe no estoque; PCM confere/requisita)
   origem       String             @default("PREVISTO")
+  /// Quem informou (origem INFORMADO): "<Nome> (link)".
+  informadoPor String?
   legadoId     String?            @unique
   ordem        ManutOrdem         @relation(fields: [ordemId], references: [id], onDelete: Cascade)
   item         Item?              @relation(fields: [itemId], references: [id], onDelete: SetNull)
@@ -6923,6 +6927,25 @@ model ManutOrdemExecutante {
 
 // Relato do serviço executado — um por executante por OS (colaboradorId, ou nome
 // livre de quem preencheu pelo link sem estar escalado).
+/// Documentos/registros da OS (fotos, laudos, PDFs) — pelo ERP ou pelo link do mecânico.
+model ManutOrdemAnexo {
+  id            String       @id @default(cuid())
+  ordemId       String
+  nome          String
+  url           String
+  tamanho       Int
+  tipo          String
+  /// Quem enviou: usuário do ERP ou "<Nome> (link)".
+  criadoPor     String?
+  /// Executante que enviou pelo link (p/ ele poder apagar o próprio).
+  colaboradorId String?
+  createdAt     DateTime     @default(now())
+  ordem         ManutOrdem   @relation(fields: [ordemId], references: [id], onDelete: Cascade)
+  colaborador   Colaborador? @relation(fields: [colaboradorId], references: [id], onDelete: SetNull)
+
+  @@index([ordemId])
+}
+
 model ManutOrdemRelato {
   id            String       @id @default(cuid())
   ordemId       String

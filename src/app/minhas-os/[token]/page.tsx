@@ -35,5 +35,5 @@ export default async function MinhasOSPage({ params }: { params: { token: string
       </main>
     );
   }
-  return <MinhasOS colaboradorId={params.token.split(".")[0]} dados={d} />;
+  return <MinhasOS token={params.token} colaboradorId={params.token.split(".")[0]} dados={d} />;
 }

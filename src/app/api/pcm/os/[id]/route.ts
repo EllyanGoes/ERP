@@ -29,6 +29,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       ativosExtras: { orderBy: { createdAt: "asc" }, select: { ativo: { select: { id: true, codApl: true, tag: true, nome: true, status: true, localizacao: true } } } },
       executantes: { orderBy: { createdAt: "asc" }, select: { colaborador: { select: { id: true, nome: true } } } },
       relatos: { orderBy: { updatedAt: "asc" }, select: { id: true, colaboradorId: true, nome: true, texto: true, createdAt: true, updatedAt: true } },
+      anexos: { orderBy: { createdAt: "asc" }, select: { id: true, nome: true, url: true, tipo: true, tamanho: true, criadoPor: true, createdAt: true } },
       servicos: {
         orderBy: { seq: "asc" },
         include: {

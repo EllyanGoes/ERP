@@ -68,8 +68,9 @@ type OSDet = {
   ativosExtras: { ativo: { id: string; codApl: number; tag: string; nome: string; status: string; localizacao: string | null } }[];
   executantes: { colaborador: { id: string; nome: string } }[];
   relatos: { id: string; colaboradorId: string | null; nome: string; texto: string; createdAt: string; updatedAt: string }[];
+  anexos: { id: string; nome: string; url: string; tipo: string; tamanho: number; criadoPor: string | null; createdAt: string }[];
   servicos: Servico[];
-  materiais: { id: string; itemId: string | null; servicoId: string | null; descricao: string; quantidade: string; unidade: string | null; valorTotal: string; origem: string; item: { codigo: string } | null }[];
+  materiais: { id: string; itemId: string | null; servicoId: string | null; descricao: string; quantidade: string; unidade: string | null; valorTotal: string; origem: string; informadoPor?: string | null; item: { codigo: string } | null }[];
   apontamentos: Apont[];
   terceiros: { id: string; descricao: string; valor: string; pedidoCompraId: string | null; fornecedor: { razaoSocial: string; nomeFantasia: string | null } | null }[];
   eventos: { id: string; tipo: string; detalhe: string | null; usuario: string | null; createdAt: string }[];
@@ -719,6 +720,9 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                 </div>
               </CampoG>
               <CampoG l="Descrição"><p className="whitespace-pre-wrap text-foreground">{o.descricao}</p></CampoG>
+              <CampoG l="Arquivos">
+                <ArquivosOS ordemId={o.id} anexos={o.anexos} podeEditar onMudou={load} onErro={setMsg} />
+              </CampoG>
               {o.relatos.length > 0 && (
                 <CampoG l="Serviço executado">
                   <div className="space-y-2">
@@ -920,11 +924,13 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                   </tr></thead>
                   <tbody>{o.materiais.map((m) => {
                     const editavel = !fechada && m.origem === "PREVISTO";
+                    const removivel = !fechada && (m.origem === "PREVISTO" || m.origem === "INFORMADO");
                     const atv = m.servicoId ? o.servicos.find((s) => s.id === m.servicoId) : null;
                     const sit = m.origem === "PREVISTO" ? situacaoReserva(m.itemId, o.requisicoes) : null;
                     return (
                       <tr key={m.id} className="border-t border-border/60 align-middle">
-                        <td className="py-1.5">{m.item?.codigo && <span className="text-xs text-muted-foreground mr-1">{m.item.codigo}</span>}{m.descricao}</td>
+                        <td className="py-1.5">{m.item?.codigo && <span className="text-xs text-muted-foreground mr-1">{m.item.codigo}</span>}{m.descricao}
+                          {m.origem === "INFORMADO" && <span className="ml-1.5 rounded bg-warning/15 text-warning px-1.5 py-0.5 text-[10px]" title="Informado pelo mecânico no link — confira e requisite para baixar do estoque">usado · {m.informadoPor?.replace(/ \(link\)$/, "")}</span>}</td>
                         <td className="py-1.5 text-xs">
                           {editavel ? (
                             <SelectMenu value={m.servicoId ?? ""} onChange={(v) => patchMaterial(m.id, { servicoId: v || null })} className="w-48" triggerClassName="h-7 text-xs"
@@ -940,7 +946,7 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                         </td>
                         <td className="py-1.5 pl-3">{sit ? <SeloReserva s={sit} /> : <span className="text-[11px] text-muted-foreground">—</span>}</td>
                         <td className="py-1.5 text-right text-xs">{m.origem === "LEGADO" ? brl(m.valorTotal) : "—"}</td>
-                        <td className="py-1.5 text-right">{editavel && <button className="text-muted-foreground hover:text-danger" title="Remover item" onClick={() => removerMaterial(m.id)}><Trash2 className="w-3.5 h-3.5" /></button>}</td>
+                        <td className="py-1.5 text-right">{removivel && <button className="text-muted-foreground hover:text-danger" title="Remover item" onClick={() => removerMaterial(m.id)}><Trash2 className="w-3.5 h-3.5" /></button>}</td>
                       </tr>
                     );
                   })}</tbody>
@@ -1302,4 +1308,50 @@ function Secao({ titulo, acao, children }: { titulo: string; acao?: React.ReactN
 }
 function Vazio({ t }: { t: string }) {
   return <p className="text-xs text-muted-foreground">{t}</p>;
+}
+
+// ── Arquivos da OS (documentos/registros — também enviados pelo link) ─────
+
+function ArquivosOS({ ordemId, anexos, podeEditar, onMudou, onErro }: {
+  ordemId: string; anexos: OSDet["anexos"]; podeEditar: boolean; onMudou: () => void; onErro: (m: string) => void;
+}) {
+  const [enviando, setEnviando] = useState(false);
+  async function enviar(files: FileList) {
+    setEnviando(true);
+    try {
+      for (const f of Array.from(files)) {
+        const fd = new FormData(); fd.append("file", f);
+        const r = await fetch(`/api/pcm/os/${ordemId}/anexos`, { method: "POST", body: fd });
+        if (!r.ok) { const j = await r.json().catch(() => null); onErro(j?.error ?? `Erro ao enviar ${f.name}`); }
+      }
+      onMudou();
+    } finally { setEnviando(false); }
+  }
+  async function tirar(a: OSDet["anexos"][number]) {
+    if (!window.confirm(`Tirar "${a.nome}" da OS?`)) return;
+    const r = await api(`/api/pcm/os/${ordemId}/anexos?anexoId=${a.id}`, "DELETE");
+    if (!r.ok) onErro(r.error!); else onMudou();
+  }
+  return (
+    <div className="space-y-1.5">
+      {anexos.map((a) => (
+        <div key={a.id} className="flex items-center gap-2 text-sm">
+          {a.tipo.startsWith("image/")
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <a href={a.url} target="_blank" rel="noopener noreferrer" data-sem-popup><img src={a.url} alt="" className="w-10 h-10 rounded object-cover border border-border" /></a>
+            : <Package className="w-4 h-4 text-muted-foreground" />}
+          <a href={a.url} target="_blank" rel="noopener noreferrer" data-sem-popup className="text-info hover:underline truncate">{a.nome}</a>
+          <span className="text-[11px] text-muted-foreground shrink-0">{a.criadoPor ?? ""} · {fmtDataHora(a.createdAt)}</span>
+          {podeEditar && <button type="button" onClick={() => tirar(a)} className="text-muted-foreground hover:text-danger" title="Tirar arquivo"><Trash2 className="w-3.5 h-3.5" /></button>}
+        </div>
+      ))}
+      {podeEditar && (
+        <label className={cn("inline-flex items-center gap-1.5 text-xs text-info cursor-pointer hover:underline", enviando && "opacity-60 pointer-events-none")}>
+          {enviando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />} Anexar documento/foto
+          <input type="file" multiple className="sr-only" onChange={(e) => { if (e.target.files?.length) enviar(e.target.files); e.target.value = ""; }} />
+        </label>
+      )}
+      {!podeEditar && anexos.length === 0 && <span className="text-muted-foreground">—</span>}
+    </div>
+  );
 }

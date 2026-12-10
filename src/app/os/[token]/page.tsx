@@ -5,6 +5,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import { dadosOSPublica } from "@/lib/manutencao/os-publica";
+import { colaboradorDoTokenMinhasOS } from "@/lib/manutencao/backlog-executante";
 import OSPublica, { LinkInvalido } from "./OSPublica";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +22,10 @@ export async function generateMetadata({ params }: { params: { token: string } }
   };
 }
 
-export default async function OSPublicaPage({ params }: { params: { token: string } }) {
+export default async function OSPublicaPage({ params, searchParams }: { params: { token: string }; searchParams: { de?: string } }) {
   const d = await carregar(params.token);
   if (!d) return <LinkInvalido />;
-  return <OSPublica token={params.token} dados={d} />;
+  // Veio do link pessoal "Minhas OS" (?de=<token assinado>): botão de voltar para a lista.
+  const de = typeof searchParams.de === "string" && colaboradorDoTokenMinhasOS(searchParams.de) ? searchParams.de : null;
+  return <OSPublica token={params.token} dados={d} voltar={de ? `/minhas-os/${de}` : null} />;
 }

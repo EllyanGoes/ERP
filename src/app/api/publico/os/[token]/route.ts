@@ -22,9 +22,12 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
 //   { acao: "parar", apontamentoId }                  → fecha o cronômetro (agora)
 //   { acao: "manual", inicio, fim, observacao? }      → lança horas (≤ 24h, não no futuro)
 //   { acao: "responder", linhaId, resposta?, executado? } → checklist / serviço feito
+//   { acao: "estado", para: "PROGRESSO" | "ESPERA", tipoEspera?, motivo? } → botões de Estado (mexem no cronômetro)
+//   { acao: "material", descricao, quantidade, unidade?, servicoId? } → item informado (não baixa estoque)
+//   { acao: "material-remover", materialId }          → tira item que ele mesmo informou
 //   { acao: "relato", texto }                         → "serviço executado" dele (vazio apaga)
 //   { acao: "falha", descricao?, sintomaId, causaId } → registro de falha (OS corretiva)
-//   { acao: "encerrar", fimParada?, observacao? }     → ENCERRA (PCM valida e conclui no ERP)
+//   { acao: "encerrar", fimParada?, observacao?, horas?: { inicio, fim } } → horas = quando a OS não tem nenhuma     → ENCERRA (PCM valida e conclui no ERP)
 // Só enquanto a OS está aberta (nada depois de encerrada). Mesmas regras da tela
 // interna (pendenciasEncerramento, faixa do checklist, cronômetro único).
 // O autor fica registrado como "<Nome> (link)" em apontamentos e eventos.
@@ -58,6 +61,19 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   const autor = `${nomeExec} (link)`;
   const observacao = typeof b.observacao === "string" ? b.observacao.trim().slice(0, 1000) || null : null;
   const custoHora = os.equipe?.custoHora != null ? Number(os.equipe.custoHora) : null;
+  const doExecutante = colab ? { colaboradorId: colab.id } : { colaboradorId: null, nome: nomeExec };
+
+  /** Horas lançadas à mão: fim depois do início, ≤ 24h, não no futuro, sem sobrepor as dele. */
+  async function validarHoras(i: unknown, f: unknown): Promise<{ inicio: Date; fim: Date } | { erro: string; status: number }> {
+    const inicio = i ? new Date(String(i)) : null;
+    const fim = f ? new Date(String(f)) : null;
+    if (!inicio || !fim || isNaN(+inicio) || isNaN(+fim) || fim <= inicio) return { erro: "Informe início e fim (fim depois do início).", status: 400 };
+    if (+fim - +inicio > 24 * 3_600_000) return { erro: "Período maior que 24h — lance um dia de cada vez.", status: 400 };
+    if (+fim > Date.now() + 5 * 60_000) return { erro: "O fim não pode ser no futuro.", status: 400 };
+    const existentes = await db.manutApontamento.findMany({ where: { ordemId: os!.id, ...doExecutante }, select: { inicio: true, fim: true } });
+    if (existentes.some((e) => inicio < (e.fim ?? new Date()) && e.inicio < fim)) return { erro: "Você já tem horas lançadas nesse horário nesta OS.", status: 422 };
+    return { inicio, fim };
+  }
 
   try {
     switch (b.acao) {
@@ -82,18 +98,9 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
         break;
       }
       case "manual": {
-        const inicio = b.inicio ? new Date(b.inicio) : null;
-        const fim = b.fim ? new Date(b.fim) : null;
-        if (!inicio || !fim || isNaN(+inicio) || isNaN(+fim) || fim <= inicio) return NextResponse.json({ error: "Informe início e fim (fim depois do início)." }, { status: 400 });
-        if (+fim - +inicio > 24 * 3_600_000) return NextResponse.json({ error: "Período maior que 24h — lance um dia de cada vez." }, { status: 400 });
-        if (+fim > Date.now() + 5 * 60_000) return NextResponse.json({ error: "O fim não pode ser no futuro." }, { status: 400 });
-        const existentes = await db.manutApontamento.findMany({
-          where: { ordemId: os.id, ...(colab ? { colaboradorId: colab.id } : { colaboradorId: null, nome: nomeExec }) },
-          select: { inicio: true, fim: true },
-        });
-        if (existentes.some((e) => inicio < (e.fim ?? new Date()) && e.inicio < fim)) {
-          return NextResponse.json({ error: "Você já tem horas lançadas nesse horário nesta OS." }, { status: 422 });
-        }
+        const v = await validarHoras(b.inicio, b.fim);
+        if ("erro" in v) return NextResponse.json({ error: v.erro }, { status: v.status });
+        const { inicio, fim } = v;
         await db.manutApontamento.create({ data: { ordemId: os.id, colaboradorId: colab?.id ?? null, nome: nomeExec, inicio, fim, custoHora, observacao, criadoPor: autor } });
         await recalcularCustoOrdem(os.id);
         break;
@@ -121,6 +128,54 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
           conforme = v >= min && v <= max;
         }
         await db.manutOrdemServico.update({ where: { id: linha.id }, data: { resposta, conforme, executado: !!resposta } });
+        break;
+      }
+      case "estado": {
+        // Botões de Estado do link. Em progresso = inicia/retoma a OS E o cronômetro de quem
+        // tocou; Em espera = para os cronômetros (ninguém trabalhando) e põe a OS em espera
+        // com o motivo. "Feito" é a ação "encerrar"; voltar a "Aberta" é só no ERP (PCM).
+        const para = String(b.para ?? "");
+        if (para === "PROGRESSO") {
+          if (["ABERTA", "PLANEJADA"].includes(os.status)) await transicionarOrdem(os.id, "iniciar", { usuario: autor }, db);
+          else if (["PAUSADA", "AGUARDANDO_MATERIAL", "AGUARDANDO_TERCEIRO"].includes(os.status)) await transicionarOrdem(os.id, "retomar", { usuario: autor }, db);
+          const rodando = await db.manutApontamento.findFirst({ where: { ordemId: os.id, fim: null, ...doExecutante }, select: { id: true } });
+          if (!rodando) await db.manutApontamento.create({ data: { ordemId: os.id, colaboradorId: colab?.id ?? null, nome: nomeExec, inicio: new Date(), custoHora, criadoPor: autor } });
+          await recalcularCustoOrdem(os.id);
+          break;
+        }
+        if (para === "ESPERA") {
+          const motivo = String(b.motivo ?? "").trim().slice(0, 500);
+          if (!motivo) return NextResponse.json({ error: "Diga o motivo da espera." }, { status: 400 });
+          const tipo = String(b.tipoEspera ?? "PAUSA");
+          const acao = tipo === "MATERIAL" ? "aguardar_material" : tipo === "TERCEIRO" ? "aguardar_terceiro" : os.status === "EM_EXECUCAO" ? "pausar" : "aguardar_material";
+          const destino = acao === "pausar" ? "PAUSADA" : acao === "aguardar_terceiro" ? "AGUARDANDO_TERCEIRO" : "AGUARDANDO_MATERIAL";
+          await db.manutApontamento.updateMany({ where: { ordemId: os.id, fim: null }, data: { fim: new Date() } });
+          if (os.status !== destino) await transicionarOrdem(os.id, acao, { usuario: autor, motivo: `${motivo} (${nomeExec})` }, db);
+          await recalcularCustoOrdem(os.id);
+          break;
+        }
+        return NextResponse.json({ error: "Estado inválido." }, { status: 400 });
+      }
+      case "material": {
+        // Item que o mecânico usou/vai usar — só registro (origem INFORMADO): não baixa estoque;
+        // o PCM confere e requisita no ERP.
+        const descricao = String(b.descricao ?? "").trim().replace(/\s+/g, " ").slice(0, 200);
+        const quantidade = Number(String(b.quantidade ?? "").replace(",", "."));
+        if (!descricao) return NextResponse.json({ error: "Diga qual item." }, { status: 400 });
+        if (!Number.isFinite(quantidade) || quantidade <= 0 || quantidade > 1e6) return NextResponse.json({ error: "Informe a quantidade." }, { status: 400 });
+        const unidade = String(b.unidade ?? "").trim().slice(0, 10) || null;
+        const servicoId = b.servicoId ? String(b.servicoId) : null;
+        if (servicoId && !(await db.manutOrdemServico.findFirst({ where: { id: servicoId, ordemId: os.id }, select: { id: true } }))) {
+          return NextResponse.json({ error: "Atividade não encontrada." }, { status: 404 });
+        }
+        await db.manutOrdemMaterial.create({ data: { ordemId: os.id, descricao, quantidade, unidade, servicoId, origem: "INFORMADO", informadoPor: autor } });
+        await db.manutOrdemEvento.create({ data: { ordemId: os.id, tipo: "MATERIAL", detalhe: `informou ${quantidade} ${unidade ?? ""} ${descricao}`.replace(/\s+/g, " "), usuario: autor } });
+        break;
+      }
+      case "material-remover": {
+        const m = await db.manutOrdemMaterial.findFirst({ where: { id: String(b.materialId ?? ""), ordemId: os.id, origem: "INFORMADO", informadoPor: autor }, select: { id: true } });
+        if (!m) return NextResponse.json({ error: "Só dá para tirar item que você mesmo informou." }, { status: 404 });
+        await db.manutOrdemMaterial.delete({ where: { id: m.id } });
         break;
       }
       case "relato": {
@@ -160,12 +215,23 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
           db.manutApontamento.count({ where: { ordemId: os.id, fim: null } }),
           db.manutApontamento.count({ where: meus }),
         ]);
+        // Sem horas na OS: a tela pede início/fim e elas entram junto do encerramento.
+        let horas: { inicio: Date; fim: Date } | null = null;
+        if (b.horas?.inicio || b.horas?.fim) {
+          const v = await validarHoras(b.horas.inicio, b.horas.fim);
+          if ("erro" in v) return NextResponse.json({ error: v.erro }, { status: v.status });
+          horas = v;
+        }
         const pend = (await pendenciasEncerramento(os.id, db)).filter((p) => {
           if (p.startsWith("Há apontamento de mão de obra em andamento")) return abertos > meusAbertos;
           if (p.startsWith("Informe quando o ativo voltou")) return !fimParada;
+          if (p.startsWith("Aponte as horas")) return !horas;
           return true;
         });
         if (pend.length) return NextResponse.json({ error: pend.join(" ") }, { status: 422 });
+        if (horas) {
+          await db.manutApontamento.create({ data: { ordemId: os.id, colaboradorId: colab?.id ?? null, nome: nomeExec, inicio: horas.inicio, fim: horas.fim, custoHora, criadoPor: autor } });
+        }
         await db.manutApontamento.updateMany({ where: meus, data: { fim: new Date() } });
         await recalcularCustoOrdem(os.id);
         await transicionarOrdem(os.id, "encerrar", { usuario: autor, fimParada }, db);
