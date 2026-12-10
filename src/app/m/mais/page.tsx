@@ -9,6 +9,8 @@ import { mainModules, configModule, type Module } from "@/lib/nav-menu";
 import { corDoModulo } from "@/lib/modulo-cores";
 import { podeAcessarInvestimentos } from "@/lib/investimentos-acesso";
 import { abrirVersaoCompleta } from "@/lib/mobile";
+import { NotificacoesSecao } from "@/components/mobile/NotificacoesPush";
+import { desinscreverEsteAparelho } from "@/components/mobile/usePush";
 import { cn } from "@/lib/utils";
 
 const TEMAS = [
@@ -37,6 +39,8 @@ export default function MaisMobile() {
 
   async function sair() {
     setSaindo(true);
+    // Quem sai deixa de receber os avisos neste aparelho.
+    await desinscreverEsteAparelho();
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     window.location.href = "/login";
   }
@@ -104,6 +108,8 @@ export default function MaisMobile() {
             })}
           </ul>
         </section>
+
+        <NotificacoesSecao />
 
         <section>
           <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Aparência</h2>

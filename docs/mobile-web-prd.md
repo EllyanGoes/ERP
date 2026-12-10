@@ -37,8 +37,16 @@ bar, listas em cards, ações curtas e tocáveis).
   colaborador do usuário); `/m/pcm/ss` fila de triagem (PCM) ou minhas SS;
   `/m/pcm/ss/nova` abrir SS (qualquer usuário). Triagem e criação de OS seguem no
   desktop. Falta: foto na SS e leitura do QR pela câmera.
-- Próximas: M2 (dashboards financeiro/faturamento), M3 (consultas), push de
-  notificações (Web Push: VAPID + inscrição por aparelho + envio no `notificarUsuario`).
+- **Push — feito.** Web Push com chaves VAPID (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+  `VAPID_SUBJECT`; sem elas fica desligado). Tabela `PushInscricao` (uma por
+  aparelho); `notificarUsuario` (todo aviso do sino) também envia push
+  (`src/lib/push.ts`, com teto de 6 s), apaga inscrição expirada (404/410) e leva o
+  toque para a tela do app (`linkNoApp`). APIs `/api/push/inscricao` (GET chave,
+  POST, DELETE) e `/api/push/teste`. Ativar/testar/desativar em Mais → Notificações;
+  convite no Início; sair da conta desinscreve o aparelho. iPhone: só com o app na
+  Tela de Início (iOS 16.4+).
+- Próximas: M2 (dashboards financeiro/faturamento), M3 (consultas), foto na SS e QR
+  pela câmera.
 
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação

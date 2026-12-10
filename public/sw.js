@@ -25,3 +25,39 @@ self.addEventListener("fetch", (event) => {
     ),
   );
 });
+
+// ── Notificações push (Web Push) ────────────────────────────────────────────
+// O servidor (src/lib/push.ts) manda { title, body, url, tag }. A mesma
+// pendência (tag) substitui a anterior em vez de empilhar.
+self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch { d = { body: event.data ? event.data.text() : "" }; }
+  event.waitUntil(
+    self.registration.showNotification(d.title || "ERP", {
+      body: d.body || "",
+      tag: d.tag || undefined,
+      renotify: !!d.tag,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: { url: d.url || "/m" },
+    }),
+  );
+});
+
+// Toque na notificação: foca uma janela do app já aberta (navegando até a
+// tela) ou abre uma nova.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || "/m", self.location.origin).href;
+  event.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const c of janelas) {
+      if (new URL(c.url).origin === self.location.origin && "focus" in c) {
+        await c.focus();
+        if ("navigate" in c) return c.navigate(url);
+        return;
+      }
+    }
+    return self.clients.openWindow(url);
+  })());
+});

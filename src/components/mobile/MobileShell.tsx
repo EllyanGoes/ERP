@@ -10,10 +10,10 @@ import { PendentesProvider } from "./PendentesContext";
  * Cada tela desenha o próprio topo com <MobileHeader>.
  */
 export default function MobileShell({ children }: { children: ReactNode }) {
-  // PWA: registra o service worker (offline das telas do app). Falha é
-  // silenciosa — o app funciona igual sem ele.
+  // PWA: registra o service worker (aviso de offline + notificações push).
+  // Falha é silenciosa — o app funciona igual sem ele.
   useEffect(() => {
-    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+    if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js", { scope: "/m" }).catch(() => {});
     }
   }, []);

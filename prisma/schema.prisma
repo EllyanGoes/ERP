@@ -179,6 +179,23 @@ model SolicitacaoExclusao {
 
 // Notificação in-app por usuário (toast estilo macOS + sino). Criada por eventos
 // como aprovação de cotação (solicitada/aprovada/reprovada).
+// Web Push (app mobile / PWA — docs/mobile-web-prd.md): um registro por
+// aparelho/navegador inscrito. Cada notificação in-app (notificarUsuario) também
+// vai por push às inscrições do usuário; endpoint expirado (404/410) é apagado.
+model PushInscricao {
+  id          String    @id @default(cuid())
+  usuarioId   String
+  endpoint    String    @unique
+  p256dh      String
+  auth        String
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+  ultimoEnvio DateTime?
+  usuario     Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+}
+
 model Notificacao {
   id        String   @id @default(cuid())
   usuarioId String
@@ -3119,6 +3136,7 @@ model Usuario {
   vendedor                 Vendedor?
   sessoes                  UsuarioSessao[]
   notificacoes             Notificacao[]
+  pushInscricoes           PushInscricao[]
   // Gestão de Projetos
   projetosDono             Projeto[]              @relation("ProjetoDono")
   projetosMembro           ProjetoMembro[]

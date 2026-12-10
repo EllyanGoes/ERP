@@ -6,6 +6,7 @@ import MobileHeader from "@/components/mobile/MobileHeader";
 import { usePendentesApp } from "@/components/mobile/PendentesContext";
 import { useSession } from "@/lib/session-context";
 import { abrirVersaoCompleta } from "@/lib/mobile";
+import { ConvitePush } from "@/components/mobile/NotificacoesPush";
 
 function saudacao(): string {
   const h = new Date().getHours();
@@ -31,6 +32,8 @@ export default function InicioMobile() {
           <p className="text-2xl font-semibold">{saudacao()}{primeiroNome ? `, ${primeiroNome}` : ""}</p>
           <p className="text-sm text-muted-foreground">O que precisa da sua atenção hoje.</p>
         </div>
+
+        <ConvitePush />
 
         <Link href="/m/aprovacoes" className="block rounded-2xl border border-border bg-card p-4 shadow-sm active:bg-muted">
           <div className="flex items-center gap-3">
