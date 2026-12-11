@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ThumbsUp, ShoppingCart, Trash2, UserMinus, Briefcase, Search, ChevronRight, CheckCircle2, Monitor, Wrench, Wallet, BarChart3 } from "lucide-react";
+import { ThumbsUp, ShoppingCart, Trash2, UserMinus, Briefcase, Search, ChevronRight, CheckCircle2, Monitor, Wrench, Wallet, BarChart3, Package } from "lucide-react";
 import MobileHeader from "@/components/mobile/MobileHeader";
 import { usePendentesApp } from "@/components/mobile/PendentesContext";
 import { useSession } from "@/lib/session-context";
@@ -18,6 +18,8 @@ export default function InicioMobile() {
   const paineis = [
     canAccess("financeiro") && { href: "/m/financeiro", titulo: "Financeiro", sub: "Saldos, vencidos e previsão", icon: Wallet, cls: "bg-success/10 text-success" },
     canAccess("comercial") && { href: "/m/faturamento", titulo: "Faturamento", sub: "Mês atual e comparação", icon: BarChart3, cls: "bg-info/10 text-info" },
+    canAccess("comercial") && { href: "/m/pedidos", titulo: "Pedidos", sub: "Situação, itens e entregas", icon: ShoppingCart, cls: "bg-primary/10 text-primary" },
+    ["almoxarifado", "comercial", "compras", "pcp"].some(canAccess) && { href: "/m/estoque", titulo: "Estoque", sub: "Saldo e abaixo do mínimo", icon: Package, cls: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
   ].filter(Boolean) as { href: string; titulo: string; sub: string; icon: typeof Wallet; cls: string }[];
   const p = usePendentesApp();
   const primeiroNome = user?.nome.split(" ")[0] ?? "";

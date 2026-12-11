@@ -95,7 +95,21 @@ bar, listas em cards, ações curtas e tocáveis).
   cache se cair) e os arquivos estáticos; aparece a faixa "Sem internet — mostrando o
   que carregou por último"; registrar algo ainda precisa de sinal. Manifest ganhou
   atalhos (Pedir serviço, Ler QR, Minhas solicitações).
-- Próximas: M3 (consultas: produto, cliente, pedido, estoque).
+- **M3 — Consultas — feito.** Telas de leitura, server components que leem o banco
+  com o mesmo `prisma` com escopo de empresa (regras em `lib/mobile-consulta.ts`,
+  peças em `components/mobile/Consulta.tsx`):
+  `/m/produtos/<id>` (saldo próprio por local, mínimo/ponto de reposição com alerta,
+  preço; custo só para compras/estoque; últimas movimentações),
+  `/m/clientes/<id>` (só clientes do escopo; ligar/WhatsApp/e-mail/mapa, em aberto e
+  vencido, títulos, últimos pedidos), `/m/pedidos` (lista com busca e filtro, via
+  `/api/pedidos-venda`) e `/m/pedidos/<id>` (situação nas 3 dimensões, itens, entregas,
+  recebimento), `/m/estoque` (busca por código/descrição/código de barras, "abaixo do
+  mínimo", filtro de local — `GET /api/m/estoque`). Acesso: produto = estoque,
+  comercial, compras, PCP ou cadastros; estoque = estoque, comercial, compras ou PCP;
+  cliente = comercial, financeiro ou cadastros; pedido = comercial. O Buscar abre
+  produto, cliente e pedido de venda no app (os demais registros, na versão completa);
+  cartões Pedidos e Estoque no Início.
+- Próximas: M4 (operação de campo).
 
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação

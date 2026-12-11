@@ -31,7 +31,16 @@ const NO_APP: Record<string, string> = {
   "/aprovacoes": "/m/aprovacoes", "/inicio": "/m", "/": "/m",
   "/pcm": "/m/pcm", "/pcm/os": "/m/pcm/os", "/pcm/solicitacoes": "/m/pcm/ss",
   "/fluxo-caixa": "/m/financeiro", "/comercial/relatorios/faturamento": "/m/faturamento",
+  "/suprimentos/estoque": "/m/estoque", "/pedidos-venda": "/m/pedidos",
 };
+
+/** Registros que têm tela de consulta no app (os demais abrem a versão completa). */
+function hrefNoApp(r: Registro): string | null {
+  if (r.tipo === "produto") return `/m/produtos/${r.id}`;
+  if (r.tipo === "cliente") return `/m/clientes/${r.id}`;
+  if (r.tipo === "pedido-venda") return `/m/pedidos/${r.id}`;
+  return null;
+}
 
 // href → módulo dono (p/ filtrar pela permissão)
 const MODULO_DA_ROTA = new Map<string, string>();
@@ -127,6 +136,16 @@ export default function BuscarMobile() {
             <Link href="/m/aprovacoes" className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-border bg-card px-4 active:bg-muted">
               <ThumbsUp className="h-5 w-5 text-amber-600" /> Minhas aprovações
             </Link>
+            {["almoxarifado", "comercial", "compras", "pcp"].some(canAccess) && (
+              <Link href="/m/estoque" className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-border bg-card px-4 active:bg-muted">
+                <Package className="h-5 w-5 text-info" /> Posição de estoque
+              </Link>
+            )}
+            {canAccess("comercial") && (
+              <Link href="/m/pedidos" className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-border bg-card px-4 active:bg-muted">
+                <ShoppingCart className="h-5 w-5 text-success" /> Pedidos de venda
+              </Link>
+            )}
           </div>
         )}
 
@@ -135,14 +154,20 @@ export default function BuscarMobile() {
             {registros.map((r) => {
               const meta = TIPO[r.tipo];
               const Icon = meta?.icon ?? Search;
-              return (
-                <a key={`${r.tipo}-${r.id}`} href={r.href} className="flex min-h-[56px] items-center gap-3 px-4 py-2 active:bg-muted">
+              const noApp = hrefNoApp(r);
+              const conteudo = (
+                <>
                   <Icon className="h-5 w-5 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{r.codigo ? `${r.codigo} · ` : ""}{r.titulo}</p>
-                    <p className="truncate text-xs text-muted-foreground">{meta?.label}{r.subtitulo ? ` · ${r.subtitulo}` : ""}</p>
+                    <p className="truncate text-xs text-muted-foreground">{meta?.label}{r.subtitulo ? ` · ${r.subtitulo}` : ""}{noApp ? "" : " · versão completa"}</p>
                   </div>
-                </a>
+                </>
+              );
+              return noApp ? (
+                <Link key={`${r.tipo}-${r.id}`} href={noApp} className="flex min-h-[56px] items-center gap-3 px-4 py-2 active:bg-muted">{conteudo}</Link>
+              ) : (
+                <a key={`${r.tipo}-${r.id}`} href={r.href} className="flex min-h-[56px] items-center gap-3 px-4 py-2 active:bg-muted">{conteudo}</a>
               );
             })}
           </Grupo>
