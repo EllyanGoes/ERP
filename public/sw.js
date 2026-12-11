@@ -1,7 +1,14 @@
-// Service worker do app mobile (/m) — docs/mobile-web-prd.md.
-// Só cuida de NAVEGAÇÕES do app: rede primeiro; sem conexão, mostra um aviso
-// de offline em vez da página de erro do navegador. Não guarda dados do ERP
-// em cache (tudo continua vindo da API com a sessão do usuário).
+// Service worker dos apps do celular — docs/mobile-web-prd.md.
+//  • App do ERP (/m): rede primeiro; sem conexão, aviso de offline. Não guarda
+//    páginas do ERP em cache (tudo vem da API com a sessão do usuário).
+//  • App do mecânico (/minhas-os/, escopo próprio): rede primeiro e, sem sinal,
+//    a última versão carregada da tela (lista de OS, a OS, minhas SS) — a
+//    oficina costuma ter sinal fraco. Arquivos estáticos do Next (com hash no
+//    nome, imutáveis) ficam em cache para essas telas abrirem offline.
+const CACHE_TELAS = "mecanico-telas-v1";
+const CACHE_ESTATICOS = "estaticos-v1";
+const MAX_TELAS = 40;
+
 const OFFLINE_HTML = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>ERP — sem conexão</title>
@@ -14,16 +21,57 @@ button{margin-top:16px;height:48px;padding:0 24px;border-radius:12px;border:0;ba
 <button onclick="location.reload()">Tentar de novo</button></div></body></html>`;
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  const validos = [CACHE_TELAS, CACHE_ESTATICOS];
+  for (const k of await caches.keys()) if (!validos.includes(k)) await caches.delete(k);
+  await self.clients.claim();
+})()));
+
+const offline = () => new Response(OFFLINE_HTML, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+async function guardarTela(req, res) {
+  const cache = await caches.open(CACHE_TELAS);
+  await cache.put(req, res);
+  const chaves = await cache.keys();
+  for (let i = 0; i < chaves.length - MAX_TELAS; i++) await cache.delete(chaves[i]);
+}
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  const doMecanico = self.registration.scope.endsWith("/minhas-os/");
+
+  // Estáticos com hash (só no app do mecânico, que abre offline): cache primeiro.
+  if (doMecanico && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/"))) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_ESTATICOS);
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    })());
+    return;
+  }
+
   if (req.mode !== "navigate") return;
-  event.respondWith(
-    fetch(req).catch(
-      () => new Response(OFFLINE_HTML, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }),
-    ),
-  );
+  if (doMecanico && url.pathname.startsWith("/minhas-os/")) {
+    event.respondWith((async () => {
+      try {
+        const res = await fetch(req);
+        if (res.ok && res.type === "basic") event.waitUntil(guardarTela(req, res.clone()));
+        return res;
+      } catch {
+        return (await caches.match(req, { cacheName: CACHE_TELAS }))
+          || (await caches.match(req, { cacheName: CACHE_TELAS, ignoreSearch: true }))
+          || offline();
+      }
+    })());
+    return;
+  }
+  event.respondWith(fetch(req).catch(offline));
 });
 
 // ── Notificações push (Web Push) ────────────────────────────────────────────
@@ -37,8 +85,8 @@ self.addEventListener("push", (event) => {
       body: d.body || "",
       tag: d.tag || undefined,
       renotify: !!d.tag,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      icon: d.icon || "/icons/icon-192.png",
+      badge: d.icon || "/icons/icon-192.png",
       data: { url: d.url || "/m" },
     }),
   );

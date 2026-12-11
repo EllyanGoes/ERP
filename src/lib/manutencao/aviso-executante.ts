@@ -32,8 +32,9 @@ async function avisar(ordemId: string, colaboradorIds: string[]) {
     await enviarPushColaborador(id, {
       titulo: `${urgente ? "⚠ Emergência — " : "Nova OS para você — "}${os.numero}`,
       mensagem: `${os.ativo ? `${os.ativo.tag} ${os.ativo.nome}: ` : ""}${os.descricao.slice(0, 160)}`,
-      url: `/os/${link}?eu=${encodeURIComponent(id)}&de=${encodeURIComponent(tokenMinhasOS(id))}`,
+      url: `/minhas-os/${tokenMinhasOS(id)}/os/${link}?eu=${encodeURIComponent(id)}`,
       tag: `os|${ordemId}`,
+      icone: "/icons/os-192.png",
     });
   }
 }

@@ -3,6 +3,7 @@
 // middleware). Renderiza no servidor, direto da lib; o preenchimento (cliente)
 // grava pela rota POST /api/publico/os/[token] e dá router.refresh().
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { cache } from "react";
 import { dadosOSPublica } from "@/lib/manutencao/os-publica";
 import { colaboradorDoTokenMinhasOS } from "@/lib/manutencao/backlog-executante";
@@ -23,14 +24,12 @@ export async function generateMetadata({ params }: { params: { token: string } }
 }
 
 export default async function OSPublicaPage({ params, searchParams }: { params: { token: string }; searchParams: { de?: string; eu?: string } }) {
+  // Veio do "Minhas OS" (?de=<token assinado>): abre a OS dentro do app do
+  // mecânico (avisos antigos e links salvos com ?de= caem no lugar novo).
+  const deValido = typeof searchParams.de === "string" && colaboradorDoTokenMinhasOS(searchParams.de) ? searchParams.de : null;
+  if (deValido) redirect(`/minhas-os/${deValido}/os/${params.token}`);
   const d = await carregar(params.token);
   if (!d) return <LinkInvalido />;
-  // Veio do link pessoal "Minhas OS" (?de=<token assinado>): botão de voltar para a lista.
-  const de = typeof searchParams.de === "string" && colaboradorDoTokenMinhasOS(searchParams.de) ? searchParams.de : null;
-  const q = new URLSearchParams();
-  if (typeof searchParams.eu === "string") q.set("eu", searchParams.eu);
-  if (de) q.set("de", de);
-  const qs = q.toString();
-  const aqui = `/os/${params.token}${qs ? `?${qs}` : ""}`;
-  return <OSPublica token={params.token} dados={d} voltar={de ? `/minhas-os/${de}` : null} aqui={aqui} />;
+  const aqui = typeof searchParams.eu === "string" ? `/os/${params.token}?eu=${encodeURIComponent(searchParams.eu)}` : `/os/${params.token}`;
+  return <OSPublica token={params.token} dados={d} aqui={aqui} />;
 }

@@ -71,13 +71,13 @@ export async function enviarPush(usuarioId: string, m: PushMensagem): Promise<{ 
  * Push para o "Minhas OS" do mecânico (link pessoal, sem login): aparelhos
  * inscritos pelo colaborador. `url` já é o destino final (ex.: /os/<link>?eu=…).
  */
-export async function enviarPushColaborador(colaboradorId: string, m: { titulo: string; mensagem: string; url: string; tag: string }) {
-  return enviar({ colaboradorId }, { title: m.titulo, body: m.mensagem, url: m.url, tag: m.tag });
+export async function enviarPushColaborador(colaboradorId: string, m: { titulo: string; mensagem: string; url: string; tag: string; icone?: string }) {
+  return enviar({ colaboradorId }, { title: m.titulo, body: m.mensagem, url: m.url, tag: m.tag, icon: m.icone ?? "/icons/os-192.png" });
 }
 
 async function enviar(
   where: { usuarioId: string } | { colaboradorId: string },
-  conteudo: { title: string; body: string; url: string; tag: string },
+  conteudo: { title: string; body: string; url: string; tag: string; icon?: string },
 ): Promise<{ enviados: number; falhas: number }> {
   const out = { enviados: 0, falhas: 0 };
   if (!configurar()) return out;

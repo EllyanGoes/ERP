@@ -83,6 +83,18 @@ bar, listas em cards, ações curtas e tocáveis).
   do app (`components/manutencao/FormNovaSS.tsx`), APIs públicas do link (ativos das
   empresas do colaborador, `?qr=`, SS com origem `MECANICO` — 20/dia —, fotos nas 2 h
   seguintes).
+- **App do mecânico completo — feito.** `minhas-os/[token]/layout.tsx` valida o link
+  uma vez e põe a barra de abas fixa (`BarraMecanico`): **OS** (com contador de OS a
+  fazer, vermelho se houver emergência), **Pedir**, **Minhas SS** (o que ele pediu nos
+  últimos 90 dias e o que virou: aguardando PCM / virou OS / juntada / recusada com
+  motivo) e **Eu** (avisos liga/desliga/teste, instalar, link pessoal, recarregar).
+  A OS abre dentro do app em `/minhas-os/<token>/os/<link>` (mesma tela pública
+  `OSPublica`, com voltar); o push aponta para essa rota; o link antigo `/os/<link>`
+  continua valendo. Lista atualiza a cada 60 s e ao voltar para o app. Sem internet:
+  o service worker (escopo `/minhas-os/`) guarda as telas abertas (rede primeiro,
+  cache se cair) e os arquivos estáticos; aparece a faixa "Sem internet — mostrando o
+  que carregou por último"; registrar algo ainda precisa de sinal. Manifest ganhou
+  atalhos (Pedir serviço, Ler QR, Minhas solicitações).
 - Próximas: M3 (consultas: produto, cliente, pedido, estoque).
 
 ## Objetivo
