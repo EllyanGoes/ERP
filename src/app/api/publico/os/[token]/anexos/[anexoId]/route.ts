@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { prismaSemEscopo } from "@/lib/prisma";
-import { deleteBlob, streamBlob } from "@/lib/blob";
+import { streamBlob } from "@/lib/blob";
+import { deleteBlobSeSolto } from "@/lib/manutencao/ss-anexos";
 import { STATUS_PREENCHIVEL, dadosOSPublica, ordemPorLinkToken } from "@/lib/manutencao/os-publica";
 
 type Ctx = { params: { token: string; anexoId: string } };
@@ -40,6 +41,6 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   else if (b.nome) meu = !a.colaboradorId && a.criadoPor === `${String(b.nome).trim().replace(/\s+/g, " ")} (link)`;
   if (!meu) return NextResponse.json({ error: "Só dá para tirar arquivo que você mesmo enviou." }, { status: 403 });
   await prismaSemEscopo.manutOrdemAnexo.delete({ where: { id: a.id } });
-  await deleteBlob(a.url);
+  await deleteBlobSeSolto(a.url);
   return NextResponse.json({ ok: true });
 }

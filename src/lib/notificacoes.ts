@@ -1,4 +1,5 @@
 import { prismaSemEscopo } from "@/lib/prisma";
+import { enviarPush } from "@/lib/push";
 
 // Notificações in-app por usuário (toast estilo macOS no canto superior direito +
 // sino). Best-effort: nunca derruba o fluxo de origem.
@@ -43,5 +44,12 @@ export async function notificarUsuario(n: NovaNotificacao): Promise<void> {
     });
   } catch (e) {
     console.warn("[notificarUsuario] falhou (não bloqueia):", e);
+    return;
   }
+  // Também no celular (Web Push), nos aparelhos em que o usuário ativou. Com
+  // teto de tempo: um serviço de push lento não segura o fluxo de origem.
+  await Promise.race([
+    enviarPush(n.usuarioId, { titulo: n.titulo, mensagem: n.mensagem, link: n.link, tipo: n.tipo }),
+    new Promise((r) => setTimeout(r, 6000)),
+  ]).catch(() => {});
 }

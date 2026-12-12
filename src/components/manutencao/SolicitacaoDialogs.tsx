@@ -18,11 +18,12 @@ export type SS = {
   localTexto: string | null; solicitanteNome: string | null; createdAt: string; motivoRecusa: string | null; triadoPor: string | null;
   triadoEm?: string | null; origem?: string;
   ativo: { id: string; tag: string; nome: string } | null; ordem: { id: string; numero: string; status: string } | null;
+  anexos?: { id: string; nome: string; url: string; tipo: string }[];
 };
 export type AcaoTriagem = "converter" | "anexar" | "recusar";
 
 export const STATUS_SS: Record<string, string> = { ABERTA: "Aguardando triagem", CONVERTIDA: "Virou OS", ANEXADA: "Anexada a OS", RECUSADA: "Recusada" };
-export const ORIGEM_SS: Record<string, string> = { USUARIO: "Usuário", SST_INSPECAO: "Inspeção SST", SST_INCIDENTE: "Incidente SST", CHECKLIST: "Checklist / QR" };
+export const ORIGEM_SS: Record<string, string> = { USUARIO: "Usuário", SST_INSPECAO: "Inspeção SST", SST_INCIDENTE: "Incidente SST", CHECKLIST: "Checklist", QR: "QR do ativo", MECANICO: "Link do mecânico" };
 export const ssUrgente = (s: Pick<SS, "status" | "ativoParado" | "prioridade">) => s.status === "ABERTA" && (s.ativoParado || s.prioridade === "EMERGENCIA");
 
 type NovaSS = { ativoId: string; localTexto: string; descricao: string; ativoParado: boolean; paradoDesde: string; prioridade: string };
@@ -117,6 +118,16 @@ export function TriagemSolicitacaoDialog({ alvo, onFechar, onTriada }: {
         {ss && t && <div className="space-y-3">
           <div className="text-xs text-muted-foreground bg-muted/40 rounded-lg px-3 py-2">
             <p className="whitespace-pre-wrap text-foreground/90">{ss.descricao}</p>
+            {!!ss.anexos?.length && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {ss.anexos.map((f) => (
+                  <a key={f.id} href={f.url} target="_blank" rel="noreferrer" title={f.nome} className="h-20 w-20 overflow-hidden rounded-md border bg-muted">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.url} alt={f.nome} loading="lazy" className="h-full w-full object-cover" />
+                  </a>
+                ))}
+              </div>
+            )}
             <p className="mt-1">{ss.solicitanteNome ?? "—"} · {fmtDataHora(ss.createdAt)}{ss.ativo ? ` · ${ss.ativo.tag} ${ss.ativo.nome}` : ss.localTexto ? ` · ${ss.localTexto}` : ""}</p>
           </div>
           {acao === "converter" && <>

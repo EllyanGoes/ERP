@@ -2,9 +2,10 @@
 // Lista pessoal de OS do mecânico — celular primeiro: busca, abas A fazer / Feitas,
 // grupos "Atribuídas a mim" e "Da minha equipe", cartão com prioridade, status e
 // "Vencida". Tocar abre a OS (/os/<linkToken>?eu=<id>) já identificado.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ChevronDown, ChevronRight, Clock, Cog, RefreshCw, Search, Timer, Wrench } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Cog, Plus, QrCode, RefreshCw, Search, Timer, Wrench } from "lucide-react";
+import AppMecanico from "./AppMecanico";
 import { cn } from "@/lib/utils";
 import type { CartaoOS, MinhasOS as Dados } from "@/lib/manutencao/backlog-executante";
 
@@ -31,6 +32,15 @@ export default function MinhasOS({ token, colaboradorId, dados: d }: { token: st
   const [q, setQ] = useState("");
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
   const [atualizando, setAtualizando] = useState(false);
+  const [atualizadoEm, setAtualizadoEm] = useState(() => new Date());
+
+  // Lista viva: recarrega ao voltar para o app e a cada 60 s com a tela aberta.
+  useEffect(() => {
+    const recarregar = () => { if (document.visibilityState === "visible" && navigator.onLine) { router.refresh(); setAtualizadoEm(new Date()); } };
+    const id = setInterval(recarregar, 60_000);
+    document.addEventListener("visibilitychange", recarregar);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", recarregar); };
+  }, [router]);
 
   const lista = aba === "fazer" ? d.aFazer : d.feitas;
   const filtrada = useMemo(() => {
@@ -53,9 +63,9 @@ export default function MinhasOS({ token, colaboradorId, dados: d }: { token: st
             <div className="w-8 h-8 rounded-lg bg-foreground text-background flex items-center justify-center shrink-0"><Cog className="w-4 h-4" /></div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-foreground truncate">Minhas OS · {d.nome}</p>
-              <p className="text-[11px] text-muted-foreground leading-none">Manutenção</p>
+              <p className="text-[11px] text-muted-foreground leading-none">Manutenção · atualizado às {atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
             </div>
-            <button type="button" aria-label="Atualizar" onClick={() => { setAtualizando(true); router.refresh(); setTimeout(() => setAtualizando(false), 1200); }}
+            <button type="button" aria-label="Atualizar" onClick={() => { setAtualizando(true); router.refresh(); setAtualizadoEm(new Date()); setTimeout(() => setAtualizando(false), 1200); }}
               className="p-2 -mr-2 rounded-lg text-muted-foreground active:bg-muted">
               <RefreshCw className={cn("w-5 h-5", atualizando && "animate-spin")} />
             </button>
@@ -75,7 +85,17 @@ export default function MinhasOS({ token, colaboradorId, dados: d }: { token: st
         </div>
       </header>
 
-      <div className="max-w-lg mx-auto pb-10">
+      <AppMecanico token={token} />
+      <div className="max-w-lg mx-auto grid grid-cols-2 gap-2 px-4 pt-3">
+        <a href={`/minhas-os/${token}/nova-ss`} className="flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card text-sm font-semibold text-foreground active:bg-muted">
+          <Plus className="h-5 w-5 text-orange-600" /> Pedir serviço
+        </a>
+        <a href={`/minhas-os/${token}/nova-ss?qr=1`} className="flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card text-sm font-semibold text-foreground active:bg-muted">
+          <QrCode className="h-5 w-5 text-orange-600" /> Ler QR da máquina
+        </a>
+      </div>
+
+      <div className="max-w-lg mx-auto pb-4 pt-3">
         {grupos.map((g) => (g.itens.length > 0 || (aba === "fazer" && g.id === "mim")) && (
           <section key={g.id}>
             <button type="button" onClick={() => setFechados({ ...fechados, [g.id]: !fechados[g.id] })}
@@ -107,7 +127,7 @@ function Cartao({ o, colaboradorId, token }: { o: CartaoOS; colaboradorId: strin
   const quando = o.prazo ?? o.programadaPara;
   return (
     <li>
-      <a href={`/os/${o.linkToken}?eu=${encodeURIComponent(colaboradorId)}&de=${encodeURIComponent(token)}`} className="flex items-start gap-3 px-4 py-3.5 active:bg-muted/60">
+      <a href={`/minhas-os/${token}/os/${o.linkToken}?eu=${encodeURIComponent(colaboradorId)}`} className="flex items-start gap-3 px-4 py-3.5 active:bg-muted/60">
         <div className={cn("mt-0.5 w-11 h-11 rounded-full flex items-center justify-center shrink-0", o.emAndamento ? "bg-success/15 text-success" : "bg-info/10 text-info")}>
           {o.emAndamento ? <Timer className="w-5 h-5" /> : o.fechadaEm ? <CheckCircle2 className="w-5 h-5" /> : <Wrench className="w-5 h-5" />}
         </div>

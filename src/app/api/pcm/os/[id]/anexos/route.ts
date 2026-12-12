@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
-import { deleteBlob } from "@/lib/blob";
+import { deleteBlobSeSolto } from "@/lib/manutencao/ss-anexos";
 import { salvarAnexoOS } from "@/lib/manutencao/os-anexos";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -34,6 +34,6 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   const a = await prismaSemEscopo.manutOrdemAnexo.findFirst({ where: { id: req.nextUrl.searchParams.get("anexoId") ?? "", ordemId: id } });
   if (!a) return NextResponse.json({ error: "Anexo não encontrado." }, { status: 404 });
   await prismaSemEscopo.manutOrdemAnexo.delete({ where: { id: a.id } });
-  await deleteBlob(a.url);
+  await deleteBlobSeSolto(a.url);
   return NextResponse.json({ ok: true });
 }

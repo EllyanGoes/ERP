@@ -14,10 +14,7 @@ const carregar = cache((token: string) => minhasOS(token));
 
 export async function generateMetadata({ params }: { params: { token: string } }): Promise<Metadata> {
   const d = await carregar(params.token);
-  return {
-    title: d ? `Minhas OS — ${d.nome}` : "Link inválido",
-    robots: { index: false, follow: false },
-  };
+  return { title: d ? `Minhas OS — ${d.nome}` : "Link inválido", robots: { index: false, follow: false } };
 }
 
 export default async function MinhasOSPage({ params }: { params: { token: string } }) {

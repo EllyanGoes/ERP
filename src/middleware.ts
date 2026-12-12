@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
+import { COOKIE_UI, UI_DESKTOP, ENTRADAS_MOBILE, PREFIXO_MOBILE, isUserAgentMobile } from "@/lib/mobile";
 
 // Fail-closed: sem JWT_SECRET configurado, nenhum token pode ser confiável.
 if (!process.env.JWT_SECRET) {
@@ -57,6 +58,25 @@ export async function middleware(request: NextRequest) {
   if (token) {
     try {
       await jwtVerify(token, SECRET);
+      // App mobile (docs/mobile-web-prd.md): no celular, as entradas com
+      // equivalente no app (/, /inicio, /aprovacoes) vão para /m — a menos que
+      // o usuário tenha pedido a versão completa (cookie erp_ui=desktop).
+      const destinoMobile = ENTRADAS_MOBILE[pathname];
+      if (
+        destinoMobile &&
+        request.cookies.get(COOKIE_UI)?.value !== UI_DESKTOP &&
+        isUserAgentMobile(request.headers.get("user-agent"))
+      ) {
+        const url = new URL(destinoMobile, request.url);
+        request.nextUrl.searchParams.forEach((v, k) => url.searchParams.set(k, v));
+        return NextResponse.redirect(url);
+      }
+      // Abrir o app apaga a preferência "versão completa".
+      if ((pathname === PREFIXO_MOBILE || pathname.startsWith(PREFIXO_MOBILE + "/")) && request.cookies.has(COOKIE_UI)) {
+        const res = NextResponse.next();
+        res.cookies.delete(COOKIE_UI);
+        return res;
+      }
       // Tela aberta no popup de registro (lib/registro-popup): o layout lê o
       // cabeçalho e renderiza sem menu/abas.
       if (request.nextUrl.searchParams.get("popup") === "1") {
@@ -82,6 +102,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|fonts|logos|globals.css).*)",
+    // manifest/ícones/service worker do PWA precisam abrir sem sessão
+    "/((?!_next/static|_next/image|favicon.ico|fonts|logos|globals.css|manifest.webmanifest|sw.js|icons/).*)",
   ],
 };

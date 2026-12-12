@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
     include: {
       ativo: { select: { id: true, tag: true, nome: true } },
       ordem: { select: { id: true, numero: true, status: true } },
+      anexos: { select: { id: true, nome: true, url: true, tipo: true }, orderBy: { createdAt: "asc" } },
     },
   });
   return NextResponse.json({ data, podeTriar: pcm });

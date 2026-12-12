@@ -5,7 +5,7 @@ import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { proximoNumeroSS, PRIORIDADES } from "@/lib/manutencao/ordem";
 import { notificarUsuario } from "@/lib/notificacoes";
 
-export const ORIGENS_SS = ["USUARIO", "SST_INSPECAO", "SST_INCIDENTE", "CHECKLIST", "QR"] as const;
+export const ORIGENS_SS = ["USUARIO", "SST_INSPECAO", "SST_INCIDENTE", "CHECKLIST", "QR", "MECANICO"] as const;
 export type OrigemSS = (typeof ORIGENS_SS)[number];
 
 export const ORIGEM_SS_LABEL: Record<string, string> = {
@@ -14,6 +14,7 @@ export const ORIGEM_SS_LABEL: Record<string, string> = {
   SST_INCIDENTE: "SST · incidente",
   CHECKLIST: "Checklist da OS",
   QR: "QR do ativo",
+  MECANICO: "Link do mecânico",
 };
 
 export type NovaSolicitacao = {

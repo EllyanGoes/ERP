@@ -179,6 +179,28 @@ model SolicitacaoExclusao {
 
 // Notificação in-app por usuário (toast estilo macOS + sino). Criada por eventos
 // como aprovação de cotação (solicitada/aprovada/reprovada).
+// Web Push (app mobile / PWA — docs/mobile-web-prd.md): um registro por
+// aparelho/navegador inscrito. Cada notificação in-app (notificarUsuario) também
+// vai por push às inscrições do usuário; endpoint expirado (404/410) é apagado.
+model PushInscricao {
+  id            String       @id @default(cuid())
+  /// App do ERP (/m): usuário logado. Nulo nas inscrições do "Minhas OS".
+  usuarioId     String?
+  /// "Minhas OS" (link pessoal do mecânico, sem login): o colaborador do link.
+  colaboradorId String?
+  endpoint      String       @unique
+  p256dh        String
+  auth          String
+  userAgent     String?
+  createdAt     DateTime     @default(now())
+  ultimoEnvio   DateTime?
+  usuario       Usuario?     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  colaborador   Colaborador? @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@index([colaboradorId])
+}
+
 model Notificacao {
   id        String   @id @default(cuid())
   usuarioId String
@@ -411,6 +433,7 @@ model Colaborador {
   manutOrdensExecutante      ManutOrdemExecutante[]
   manutRelatos               ManutOrdemRelato[]
   manutAnexosOS              ManutOrdemAnexo[]
+  pushInscricoes             PushInscricao[]
 }
 
 // ── Escala de trabalho ───────────────────────────────────────────────────────
@@ -3119,6 +3142,7 @@ model Usuario {
   vendedor                 Vendedor?
   sessoes                  UsuarioSessao[]
   notificacoes             Notificacao[]
+  pushInscricoes           PushInscricao[]
   // Gestão de Projetos
   projetosDono             Projeto[]              @relation("ProjetoDono")
   projetosMembro           ProjetoMembro[]
@@ -6727,9 +6751,26 @@ model ManutSolicitacao {
   empresa         Empresa     @relation(fields: [empresaId], references: [id])
   ativo           ManutAtivo? @relation(fields: [ativoId], references: [id], onDelete: SetNull)
   ordem           ManutOrdem? @relation(fields: [ordemId], references: [id], onDelete: SetNull)
+  anexos          ManutSolicitacaoAnexo[]
 
   @@unique([empresaId, numero])
   @@index([empresaId, status])
+}
+
+// Fotos da SS (tiradas pelo celular de quem pediu). Blob privado em
+// manutencao/ss/<solicitacaoId>/…; na triagem viram anexos da OS (mesma URL).
+model ManutSolicitacaoAnexo {
+  id            String           @id @default(cuid())
+  solicitacaoId String
+  nome          String
+  url           String
+  tamanho       Int
+  tipo          String
+  criadoPor     String?
+  createdAt     DateTime         @default(now())
+  solicitacao   ManutSolicitacao @relation(fields: [solicitacaoId], references: [id], onDelete: Cascade)
+
+  @@index([solicitacaoId])
 }
 
 // Ordem de Serviço. Conclusão em DUAS etapas: técnico ENCERRA, PCM CONCLUI.

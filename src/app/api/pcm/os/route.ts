@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { requireModulo, temPermissao } from "@/lib/permissions";
 import { prisma, prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { criarOrdem, ErroOS, STATUS_OS_ABERTOS } from "@/lib/manutencao/ordem";
+import { avisarExecutantesOS } from "@/lib/manutencao/aviso-executante";
 
 const parseData = (v: unknown) => (typeof v === "string" && v ? new Date(v) : null);
 
@@ -103,6 +104,7 @@ export async function POST(req: NextRequest) {
       paradaInicio: b.ativoParado ? parseData(b.paradaInicio) ?? new Date() : null,
       usuario: auth.session.nome, origem: "OS direta",
     }, prismaSemEscopo);
+    await avisarExecutantesOS(ordem.id, [ordem.responsavelId]);
     return NextResponse.json({ data: ordem }, { status: 201 });
   } catch (e) {
     if (e instanceof ErroOS) return NextResponse.json({ error: e.message }, { status: e.status });
