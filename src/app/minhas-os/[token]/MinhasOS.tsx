@@ -65,6 +65,12 @@ export default function MinhasOS({ token, colaboradorId, dados: d }: { token: st
               <p className="text-sm font-semibold text-foreground truncate">Minhas OS · {d.nome}</p>
               <p className="text-[11px] text-muted-foreground leading-none">Manutenção · atualizado às {atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
             </div>
+            <a href={`/minhas-os/${token}/nova-ss?qr=1`} aria-label="Ler QR da máquina" className="p-2 rounded-lg text-muted-foreground active:bg-muted">
+              <QrCode className="w-5 h-5" />
+            </a>
+            <a href={`/minhas-os/${token}/nova-ss`} aria-label="Pedir serviço" className="p-2 rounded-lg text-orange-600 active:bg-muted">
+              <Plus className="w-5 h-5" />
+            </a>
             <button type="button" aria-label="Atualizar" onClick={() => { setAtualizando(true); router.refresh(); setAtualizadoEm(new Date()); setTimeout(() => setAtualizando(false), 1200); }}
               className="p-2 -mr-2 rounded-lg text-muted-foreground active:bg-muted">
               <RefreshCw className={cn("w-5 h-5", atualizando && "animate-spin")} />
@@ -86,14 +92,6 @@ export default function MinhasOS({ token, colaboradorId, dados: d }: { token: st
       </header>
 
       <AppMecanico token={token} />
-      <div className="max-w-lg mx-auto grid grid-cols-2 gap-2 px-4 pt-3">
-        <a href={`/minhas-os/${token}/nova-ss`} className="flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card text-sm font-semibold text-foreground active:bg-muted">
-          <Plus className="h-5 w-5 text-orange-600" /> Pedir serviço
-        </a>
-        <a href={`/minhas-os/${token}/nova-ss?qr=1`} className="flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card text-sm font-semibold text-foreground active:bg-muted">
-          <QrCode className="h-5 w-5 text-orange-600" /> Ler QR da máquina
-        </a>
-      </div>
 
       <div className="max-w-lg mx-auto pb-4 pt-3">
         {grupos.map((g) => (g.itens.length > 0 || (aba === "fazer" && g.id === "mim")) && (
