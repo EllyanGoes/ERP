@@ -6,11 +6,13 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ClipboardList, PlusCircle, UserRound, Wrench, WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTecladoAberto } from "@/components/mobile/useTecladoAberto";
 
 export default function BarraMecanico({ token, aFazer, emergencia }: { token: string; aFazer: number; emergencia: boolean }) {
   const path = usePathname();
   const base = `/minhas-os/${token}`;
   const [offline, setOffline] = useState(false);
+  const teclado = useTecladoAberto();
 
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/minhas-os/" }).catch(() => {});
@@ -35,7 +37,7 @@ export default function BarraMecanico({ token, aFazer, emergencia }: { token: st
           <WifiOff className="h-4 w-4 shrink-0" /> Sem internet — mostrando o que carregou por último. Para registrar, precisa de sinal.
         </div>
       )}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur" aria-label="Menu do app">
+      <nav className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur", teclado && "hidden")} aria-label="Menu do app">
         <ul className="mx-auto grid h-16 max-w-lg grid-cols-4">
           {abas.map((a) => (
             <li key={a.href}>

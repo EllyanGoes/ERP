@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { BarChart3, Home, LayoutGrid, Package, Search, ShoppingCart, ThumbsUp, Truck, Wallet, Wrench, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePendentesApp } from "./PendentesContext";
+import { useTecladoAberto } from "./useTecladoAberto";
 
 type Aba = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: boolean };
 
@@ -39,6 +40,7 @@ export default function BottomNav() {
   const pathname = usePathname();
   const { total } = usePendentesApp();
   const [meio, setMeio] = useState<Aba>(MODULOS[0]);
+  const teclado = useTecladoAberto();
 
   // Lembra o último módulo aberto (lido só no cliente, para não divergir do servidor).
   useEffect(() => {
@@ -57,7 +59,7 @@ export default function BottomNav() {
   return (
     <nav
       aria-label="Navegação principal"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 pb-[env(safe-area-inset-bottom)]"
+      className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 pb-[env(safe-area-inset-bottom)]", teclado && "hidden")}
     >
       <ul className="mx-auto flex max-w-xl">
         {abas(meio).map((a) => {
