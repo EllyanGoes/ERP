@@ -183,21 +183,41 @@ model SolicitacaoExclusao {
 // aparelho/navegador inscrito. Cada notificação in-app (notificarUsuario) também
 // vai por push às inscrições do usuário; endpoint expirado (404/410) é apagado.
 model PushInscricao {
-  id            String       @id @default(cuid())
+  id            String            @id @default(cuid())
   /// App do ERP (/m): usuário logado. Nulo nas inscrições do "Minhas OS".
   usuarioId     String?
   /// "Minhas OS" (link pessoal do mecânico, sem login): o colaborador do link.
   colaboradorId String?
-  endpoint      String       @unique
+  endpoint      String            @unique
   p256dh        String
   auth          String
   userAgent     String?
-  createdAt     DateTime     @default(now())
+  createdAt     DateTime          @default(now())
   ultimoEnvio   DateTime?
-  usuario       Usuario?     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
-  colaborador   Colaborador? @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  usuario       Usuario?          @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  colaborador   Colaborador?      @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  /// "Minhas OS": celular conectado que fez a inscrição (desconectar = parar avisos).
+  aparelhoId    String?
+  aparelho      MinhasOsAparelho? @relation(fields: [aparelhoId], references: [id], onDelete: Cascade)
 
   @@index([usuarioId])
+  @@index([colaboradorId])
+  @@index([aparelhoId])
+}
+
+/// Celular conectado ao app do mecânico depois do PIN. O cookie guarda um
+/// segredo aleatório; aqui fica só o hash. Apagar a linha desconecta o celular.
+model MinhasOsAparelho {
+  id             String          @id @default(cuid())
+  colaboradorId  String
+  tokenHash      String          @unique
+  nome           String?
+  criadoEm       DateTime        @default(now())
+  ultimoUso      DateTime        @default(now())
+  expiraEm       DateTime
+  colaborador    Colaborador     @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  pushInscricoes PushInscricao[]
+
   @@index([colaboradorId])
 }
 
@@ -434,6 +454,13 @@ model Colaborador {
   manutRelatos               ManutOrdemRelato[]
   manutAnexosOS              ManutOrdemAnexo[]
   pushInscricoes             PushInscricao[]
+  // App do mecânico ("Minhas OS"): o link é o convite; o PIN libera o celular.
+  // minhasOsLinkVersao > 0 = link regerado pelo PCM (os anteriores deixam de valer).
+  minhasOsPinHash            String?
+  minhasOsLinkVersao         Int                          @default(0)
+  minhasOsPinFalhas          Int                          @default(0)
+  minhasOsBloqueadoAte       DateTime?
+  minhasOsAparelhos          MinhasOsAparelho[]
 }
 
 // ── Escala de trabalho ───────────────────────────────────────────────────────
@@ -6724,33 +6751,33 @@ model ManutEquipeMembro {
 
 // Solicitação de Serviço — qualquer usuário abre; o PCM faz a triagem.
 model ManutSolicitacao {
-  id              String      @id @default(cuid())
+  id              String                  @id @default(cuid())
   empresaId       String
   numero          String
   ativoId         String?
   localTexto      String?
   descricao       String
-  ativoParado     Boolean     @default(false)
+  ativoParado     Boolean                 @default(false)
   paradoDesde     DateTime?
   prioridade      String? // EMERGENCIA | ALTA | MEDIA | BAIXA (sugerida)
   // ABERTA | CONVERTIDA | ANEXADA | RECUSADA
-  status          String      @default("ABERTA")
+  status          String                  @default("ABERTA")
   ordemId         String?
   motivoRecusa    String?
   solicitanteId   String? // Usuario
   solicitanteNome String?
   // USUARIO | SST_INSPECAO | SST_INCIDENTE | CHECKLIST
-  origem          String      @default("USUARIO")
+  origem          String                  @default("USUARIO")
   origemId        String?
   triadoPor       String?
   triadoEm        DateTime?
   criadoPor       String?
   atualizadoPor   String?
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-  empresa         Empresa     @relation(fields: [empresaId], references: [id])
-  ativo           ManutAtivo? @relation(fields: [ativoId], references: [id], onDelete: SetNull)
-  ordem           ManutOrdem? @relation(fields: [ordemId], references: [id], onDelete: SetNull)
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  empresa         Empresa                 @relation(fields: [empresaId], references: [id])
+  ativo           ManutAtivo?             @relation(fields: [ativoId], references: [id], onDelete: SetNull)
+  ordem           ManutOrdem?             @relation(fields: [ordemId], references: [id], onDelete: SetNull)
   anexos          ManutSolicitacaoAnexo[]
 
   @@unique([empresaId, numero])
@@ -6886,27 +6913,27 @@ model ManutOrdemServico {
 // histórico de materiais do Engeman (descrição + valor). Consumo real novo vem
 // das requisições vinculadas (RequisicaoMaterial.ordemServicoId).
 model ManutOrdemMaterial {
-  id           String             @id @default(cuid())
-  ordemId      String
-  itemId       String?
-  descricao    String
-  quantidade   Decimal            @db.Decimal(15, 3)
-  unidade      String?
-  valorTotal   Decimal            @default(0) @db.Decimal(15, 2)
+  id               String             @id @default(cuid())
+  ordemId          String
+  itemId           String?
+  descricao        String
+  quantidade       Decimal            @db.Decimal(15, 3)
+  unidade          String?
+  valorTotal       Decimal            @default(0) @db.Decimal(15, 2)
   // PREVISTO (kit) | LEGADO (Engeman) | INFORMADO (mecânico informou pelo link — não mexe no estoque; PCM confere/requisita)
-  origem       String             @default("PREVISTO")
+  origem           String             @default("PREVISTO")
   /// Quem informou (origem INFORMADO): "<Nome> (link)".
-  informadoPor String?
+  informadoPor     String?
   /// Item informado que NÃO vai virar requisição (ex.: já estava na bancada) — libera a conclusão.
   dispensadoMotivo String?
   dispensadoPor    String?
   dispensadoEm     DateTime?
-  legadoId     String?            @unique
-  ordem        ManutOrdem         @relation(fields: [ordemId], references: [id], onDelete: Cascade)
-  item         Item?              @relation(fields: [itemId], references: [id], onDelete: SetNull)
-  codMatLegado Int?
-  servicoId    String?
-  servico      ManutOrdemServico? @relation(fields: [servicoId], references: [id], onDelete: SetNull)
+  legadoId         String?            @unique
+  ordem            ManutOrdem         @relation(fields: [ordemId], references: [id], onDelete: Cascade)
+  item             Item?              @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  codMatLegado     Int?
+  servicoId        String?
+  servico          ManutOrdemServico? @relation(fields: [servicoId], references: [id], onDelete: SetNull)
 
   @@index([ordemId])
 }

@@ -31,7 +31,7 @@ const NO_APP: Record<string, string> = {
   "/aprovacoes": "/m/aprovacoes", "/inicio": "/m", "/": "/m",
   "/pcm": "/m/pcm", "/pcm/os": "/m/pcm/os", "/pcm/solicitacoes": "/m/pcm/ss",
   "/fluxo-caixa": "/m/financeiro", "/comercial/relatorios/faturamento": "/m/faturamento",
-  "/suprimentos/estoque": "/m/estoque", "/pedidos-venda": "/m/pedidos",
+  "/suprimentos/estoque": "/m/estoque", "/pedidos-venda": "/m/pedidos", "/comercial/agenda-entregas": "/m/entregas",
 };
 
 /** Registros que têm tela de consulta no app (os demais abrem a versão completa). */
@@ -139,6 +139,11 @@ export default function BuscarMobile() {
             {["almoxarifado", "comercial", "compras", "pcp"].some(canAccess) && (
               <Link href="/m/estoque" className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-border bg-card px-4 active:bg-muted">
                 <Package className="h-5 w-5 text-info" /> Posição de estoque
+              </Link>
+            )}
+            {canAccess("comercial") && (
+              <Link href="/m/entregas" className="flex min-h-[52px] items-center gap-3 rounded-2xl border border-border bg-card px-4 active:bg-muted">
+                <Truck className="h-5 w-5 text-orange-600" /> Entregas do dia
               </Link>
             )}
             {canAccess("comercial") && (

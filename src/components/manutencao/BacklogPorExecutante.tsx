@@ -6,6 +6,7 @@ import { Check, Copy, Loader2, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { linkWhatsapp, telefoneValido } from "@/lib/manutencao/whatsapp";
 import type { BacklogExecutante } from "@/lib/manutencao/backlog-executante";
+import AcessoAppMecanico from "@/components/manutencao/AcessoAppMecanico";
 
 // Backlog por executante: OS abertas agora por pessoa (responsável, equipe ou quem
 // apontou) + envio do link pessoal "Minhas OS" por WhatsApp.
@@ -24,7 +25,7 @@ export default function BacklogPorExecutante() {
   const mensagem = (e: BacklogExecutante) => {
     const nome = e.nome.split(/\s+/)[0];
     const primeiro = nome.charAt(0) + nome.slice(1).toLowerCase();
-    return `Olá, ${primeiro}! Suas ordens de serviço da Manutenção ficam neste link — salve nos favoritos. Por ele você aponta as horas, responde o checklist e encerra a OS:\n${urlDe(e)}`;
+    return `Olá, ${primeiro}! Suas ordens de serviço da Manutenção ficam neste app. No primeiro acesso, crie um PIN de 4 a 6 números (é a sua senha, não conte para ninguém). Por ele você aponta as horas, responde o checklist e encerra a OS:\n${urlDe(e)}`;
   };
   async function copiar(e: BacklogExecutante) {
     await navigator.clipboard.writeText(urlDe(e)).catch(() => null);
@@ -63,6 +64,8 @@ export default function BacklogPorExecutante() {
               <button type="button" onClick={() => copiar(e)} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted">
                 {copiado === e.colaboradorId ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />} Copiar
               </button>
+              <AcessoAppMecanico colaboradorId={e.colaboradorId} nome={e.nome}
+                onLinkNovo={(link) => setDados((d) => d && { ...d, executantes: d.executantes.map((x) => (x.colaboradorId === e.colaboradorId ? { ...x, link } : x)) })} />
             </div>
           </td>
         </tr>

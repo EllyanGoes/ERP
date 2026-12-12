@@ -21,24 +21,40 @@ import { STATUS_OS_PUBLICO_TODOS, STATUS_PREENCHIVEL, VALIDADE_LINK_FECHADA_DIAS
 const DIA = 86_400_000;
 const ORDEM_PRIORIDADE: Record<string, number> = { EMERGENCIA: 0, ALTA: 1, MEDIA: 2, BAIXA: 3 };
 
-function assinatura(colaboradorId: string): string {
+function assinatura(colaboradorId: string, versao = 0): string {
   const secret = process.env.JWT_SECRET;
   if (!secret) throw new Error("JWT_SECRET não configurado — defina a variável de ambiente.");
-  return createHmac("sha256", secret).update(`minhas-os:${colaboradorId}`).digest("hex").slice(0, 32);
+  const base = versao > 0 ? `minhas-os:${colaboradorId}:v${versao}` : `minhas-os:${colaboradorId}`;
+  return createHmac("sha256", secret).update(base).digest("hex").slice(0, 32);
 }
 
-/** Token do link pessoal "Minhas OS" do colaborador. */
-export function tokenMinhasOS(colaboradorId: string): string {
-  return `${colaboradorId}.${assinatura(colaboradorId)}`;
+/**
+ * Token do link pessoal "Minhas OS" do colaborador. `versao` = Colaborador.minhasOsLinkVersao:
+ * 0 mantém o formato original (<id>.<assinatura>); o PCM "gera link novo" sobe a
+ * versão (<id>.<versao>.<assinatura>) e os links anteriores deixam de valer.
+ */
+export function tokenMinhasOS(colaboradorId: string, versao = 0): string {
+  return versao > 0 ? `${colaboradorId}.${versao}.${assinatura(colaboradorId, versao)}` : `${colaboradorId}.${assinatura(colaboradorId)}`;
 }
 
-/** Colaborador do token (null se a assinatura não bate). */
-export function colaboradorDoTokenMinhasOS(token: string): string | null {
-  const m = /^([a-z0-9]{10,40})\.([0-9a-f]{32})$/i.exec(token ?? "");
+/** Colaborador e versão do token se a assinatura bate (a versão vigente é conferida no banco). */
+export function lerTokenMinhasOS(token: string): { id: string; versao: number } | null {
+  const m = /^([a-z0-9]{10,40})(?:\.(\d{1,6}))?\.([0-9a-f]{32})$/i.exec(token ?? "");
   if (!m) return null;
-  const esperado = Buffer.from(assinatura(m[1]));
-  const recebido = Buffer.from(m[2].toLowerCase());
-  return esperado.length === recebido.length && timingSafeEqual(esperado, recebido) ? m[1] : null;
+  const versao = m[2] ? Number(m[2]) : 0;
+  if (m[2] && versao === 0) return null;
+  const esperado = Buffer.from(assinatura(m[1], versao));
+  const recebido = Buffer.from(m[3].toLowerCase());
+  return esperado.length === recebido.length && timingSafeEqual(esperado, recebido) ? { id: m[1], versao } : null;
+}
+
+/**
+ * Colaborador do token (null se a assinatura não bate). Só a assinatura: quem
+ * precisa saber se o link ainda vale (versão) e se o celular entrou com PIN usa
+ * `colaboradorDoLink` (lib/manutencao/minhas-os-acesso.ts).
+ */
+export function colaboradorDoTokenMinhasOS(token: string): string | null {
+  return lerTokenMinhasOS(token)?.id ?? null;
 }
 
 /** Filtro "OS da pessoa": responsável, equipe ou apontamento. */
@@ -235,7 +251,7 @@ export async function backlogPorExecutante(empresaId: string): Promise<{ executa
       por.set(id, g);
     }
   }
-  const colabs = await db.colaborador.findMany({ where: { id: { in: Array.from(por.keys()) }, ativo: true }, select: { id: true, nome: true, telefone: true } });
+  const colabs = await db.colaborador.findMany({ where: { id: { in: Array.from(por.keys()) }, ativo: true }, select: { id: true, nome: true, telefone: true, minhasOsLinkVersao: true } });
   const executantes = colabs.map((c) => {
     const g = por.get(c.id)!;
     const { maisAntiga, ...resto } = g;
@@ -244,7 +260,7 @@ export async function backlogPorExecutante(empresaId: string): Promise<{ executa
       ...resto,
       nome: c.nome,
       telefone: c.telefone,
-      link: `/minhas-os/${tokenMinhasOS(c.id)}`,
+      link: `/minhas-os/${tokenMinhasOS(c.id, c.minhasOsLinkVersao)}`,
       maisAntigaDias: Math.floor((Date.now() - maisAntiga) / DIA),
     };
   }).sort((a, b) => b.vencidas - a.vencidas || (b.atribuidas + b.daEquipe) - (a.atribuidas + a.daEquipe) || a.nome.localeCompare(b.nome, "pt-BR"));
@@ -306,7 +322,7 @@ export async function backlogPCM(empresaId: string): Promise<{ os: OSBacklog[]; 
     for (const m of o.equipe?.membros ?? []) ids.add(m.colaboradorId);
     for (const a of o.apontamentos) if (a.colaboradorId) ids.add(a.colaboradorId);
   }
-  const colabs = await db.colaborador.findMany({ where: { id: { in: Array.from(ids) }, ativo: true }, select: { id: true, nome: true, telefone: true } });
+  const colabs = await db.colaborador.findMany({ where: { id: { in: Array.from(ids) }, ativo: true }, select: { id: true, nome: true, telefone: true, minhasOsLinkVersao: true } });
   const agora = Date.now();
   return {
     os: ordens.map((o) => ({
@@ -332,7 +348,7 @@ export async function backlogPCM(empresaId: string): Promise<{ os: OSBacklog[]; 
       emAndamento: o.apontamentos.some((a) => !a.fim),
     })),
     executantes: colabs
-      .map((c) => ({ id: c.id, nome: c.nome, telefone: c.telefone, link: `/minhas-os/${tokenMinhasOS(c.id)}` }))
+      .map((c) => ({ id: c.id, nome: c.nome, telefone: c.telefone, link: `/minhas-os/${tokenMinhasOS(c.id, c.minhasOsLinkVersao)}` }))
       .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
   };
 }

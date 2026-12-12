@@ -84,17 +84,18 @@ bar, listas em cards, ações curtas e tocáveis).
   empresas do colaborador, `?qr=`, SS com origem `MECANICO` — 20/dia —, fotos nas 2 h
   seguintes).
 - **App do mecânico completo — feito.** `minhas-os/[token]/layout.tsx` valida o link
-  uma vez e põe a barra de abas fixa (`BarraMecanico`): **OS** (com contador de OS a
-  fazer, vermelho se houver emergência), **Pedir**, **Minhas SS** (o que ele pediu nos
-  últimos 90 dias e o que virou: aguardando PCM / virou OS / juntada / recusada com
-  motivo) e **Eu** (avisos liga/desliga/teste, instalar, link pessoal, recarregar).
+  uma vez. Sem barra de abas (decisão do usuário): a lista de OS é a tela principal e
+  o cabeçalho dela traz os ícones **Ler QR** e **Pedir serviço** (canto superior
+  direito) e a inicial do mecânico, que abre **Eu** (avisos liga/desliga/teste,
+  instalar, sair deste celular). "Minhas SS" saiu: acompanhar SS só faz sentido para
+  quem não é executante da manutenção (esses usam `/m/pcm/ss`).
   A OS abre dentro do app em `/minhas-os/<token>/os/<link>` (mesma tela pública
   `OSPublica`, com voltar); o push aponta para essa rota; o link antigo `/os/<link>`
   continua valendo. Lista atualiza a cada 60 s e ao voltar para o app. Sem internet:
   o service worker (escopo `/minhas-os/`) guarda as telas abertas (rede primeiro,
   cache se cair) e os arquivos estáticos; aparece a faixa "Sem internet — mostrando o
-  que carregou por último"; registrar algo ainda precisa de sinal. Manifest ganhou
-  atalhos (Pedir serviço, Ler QR, Minhas solicitações).
+  que carregou por último"; registrar algo ainda precisa de sinal. Manifest tem
+  atalhos (Pedir serviço, Ler QR).
 - **M3 — Consultas — feito.** Telas de leitura, server components que leem o banco
   com o mesmo `prisma` com escopo de empresa (regras em `lib/mobile-consulta.ts`,
   peças em `components/mobile/Consulta.tsx`):
@@ -109,7 +110,31 @@ bar, listas em cards, ações curtas e tocáveis).
   cliente = comercial, financeiro ou cadastros; pedido = comercial. O Buscar abre
   produto, cliente e pedido de venda no app (os demais registros, na versão completa);
   cartões Pedidos e Estoque no Início.
-- Próximas: M4 (operação de campo).
+- **M4 — Entregas — feito.** `/m/entregas` (comercial): roteiro do dia por motorista
+  na ordem das paradas, retiradas no balcão à parte, atrasadas no topo (abertas com
+  data anterior a hoje), progresso do dia, filtro por motorista, ligar/WhatsApp/rota
+  no mapa, itens e observação da minuta. Ações "Saiu p/ entrega" e "Entregue" (com
+  confirmação) via `PATCH /api/comercial/minutas/<id>` — mesma regra do desktop
+  (baixa de estoque na saída, conclusão do pedido na entrega); erro do servidor (ex.:
+  saldo insuficiente) aparece na folha e orienta abrir a minuta na versão completa.
+  Montar/arrastar o roteiro e agendar minutas sem data continuam na Agenda do desktop.
+- **M4 — avaliado e fora do celular (por ora):** documento de entrada/conferência é
+  fiscal-financeiro (NF, duplicatas, natureza, rateio) — fica no desktop; PDV/balcão
+  idem (caixa). Candidato futuro: "Compras a receber" só leitura para o almoxarife.
+- **PIN no app do mecânico — feito.** O link vira convite; no 1º acesso o mecânico cria
+  um PIN de 4 a 6 números (sem sequência/todos iguais; bcrypt em
+  `Colaborador.minhasOsPinHash`) e o celular fica conectado: cookie httpOnly
+  `mos_<colaborador>` com segredo aleatório, banco guarda só o hash
+  (`MinhasOsAparelho`; validade de 90 dias renovada no uso). O layout de
+  `/minhas-os/<token>` mostra só a tela do PIN sem celular conectado; cada tela e as
+  APIs públicas do mecânico (`colaboradorDoLink`) também exigem o celular. 5 PINs
+  errados travam 15 min e avisam o PCM (sino + push). Link versionado
+  (`minhasOsLinkVersao`: v0 mantém o formato antigo, então os links já enviados
+  continuam valendo). PCM, em Backlog por executante › **Acesso**: celulares conectados
+  (desconectar), liberar bloqueio, zerar PIN, gerar link novo (antigo para de valer,
+  desconecta todos e apaga os avisos). Mecânico: "Sair deste celular" na aba Eu (limpa
+  também a cópia offline). Avisos (push) ficam ligados ao celular (`PushInscricao.aparelhoId`).
+  Fora do escopo: o link avulso da OS (`/os/<link>`, enviado por WhatsApp) segue sem PIN.
 
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação
