@@ -1,14 +1,11 @@
 // Casca do app do mecânico ("Minhas OS", sem login do ERP): valida o link uma
 // vez para todas as telas e exige o celular conectado com o PIN (sem isso, só a
 // tela do PIN — as telas filhas não são enviadas). Deixa o app instalável
-// (manifest do link) e põe a barra de abas embaixo — OS · Pedir · Minhas SS · Eu.
+// (manifest do link). Sem barra de abas: a lista de OS é a tela principal.
 // As telas ficam no escopo /minhas-os/ do service worker (avisos e sem internet).
 import type { Metadata, Viewport } from "next";
 import { ClipboardList } from "lucide-react";
-import { prismaSemEscopo } from "@/lib/prisma";
 import { aparelhoConectado, linkDoMecanico } from "@/lib/manutencao/minhas-os-acesso";
-import { whereOSDoExecutante } from "@/lib/manutencao/backlog-executante";
-import { STATUS_PREENCHIVEL } from "@/lib/manutencao/os-publica";
 import BarraMecanico from "./BarraMecanico";
 import EntrarPin from "./EntrarPin";
 
@@ -46,14 +43,10 @@ export default async function LayoutMecanico({ params, children }: { params: { t
   if (!(await aparelhoConectado(c.id))) {
     return <EntrarPin token={params.token} nome={c.nome} criar={!c.temPin} bloqueadoAte={c.bloqueadoAte?.toISOString() ?? null} />;
   }
-  const [aFazer, emergencias] = await Promise.all([
-    prismaSemEscopo.manutOrdem.count({ where: { AND: [whereOSDoExecutante(c.id), { status: { in: STATUS_PREENCHIVEL } }] } }),
-    prismaSemEscopo.manutOrdem.count({ where: { AND: [whereOSDoExecutante(c.id), { status: { in: STATUS_PREENCHIVEL }, prioridade: "EMERGENCIA" }] } }),
-  ]);
   return (
-    <div className="min-h-[100dvh] bg-background pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-[100dvh] bg-background pb-[env(safe-area-inset-bottom)]">
       {children}
-      <BarraMecanico token={params.token} aFazer={aFazer} emergencia={emergencias > 0} />
+      <BarraMecanico />
     </div>
   );
 }

@@ -84,17 +84,18 @@ bar, listas em cards, ações curtas e tocáveis).
   empresas do colaborador, `?qr=`, SS com origem `MECANICO` — 20/dia —, fotos nas 2 h
   seguintes).
 - **App do mecânico completo — feito.** `minhas-os/[token]/layout.tsx` valida o link
-  uma vez e põe a barra de abas fixa (`BarraMecanico`): **OS** (com contador de OS a
-  fazer, vermelho se houver emergência), **Pedir**, **Minhas SS** (o que ele pediu nos
-  últimos 90 dias e o que virou: aguardando PCM / virou OS / juntada / recusada com
-  motivo) e **Eu** (avisos liga/desliga/teste, instalar, link pessoal, recarregar).
+  uma vez. Sem barra de abas (decisão do usuário): a lista de OS é a tela principal e
+  o cabeçalho dela traz os ícones **Ler QR** e **Pedir serviço** (canto superior
+  direito) e a inicial do mecânico, que abre **Eu** (avisos liga/desliga/teste,
+  instalar, sair deste celular). "Minhas SS" saiu: acompanhar SS só faz sentido para
+  quem não é executante da manutenção (esses usam `/m/pcm/ss`).
   A OS abre dentro do app em `/minhas-os/<token>/os/<link>` (mesma tela pública
   `OSPublica`, com voltar); o push aponta para essa rota; o link antigo `/os/<link>`
   continua valendo. Lista atualiza a cada 60 s e ao voltar para o app. Sem internet:
   o service worker (escopo `/minhas-os/`) guarda as telas abertas (rede primeiro,
   cache se cair) e os arquivos estáticos; aparece a faixa "Sem internet — mostrando o
-  que carregou por último"; registrar algo ainda precisa de sinal. Manifest ganhou
-  atalhos (Pedir serviço, Ler QR, Minhas solicitações).
+  que carregou por último"; registrar algo ainda precisa de sinal. Manifest tem
+  atalhos (Pedir serviço, Ler QR).
 - **M3 — Consultas — feito.** Telas de leitura, server components que leem o banco
   com o mesmo `prisma` com escopo de empresa (regras em `lib/mobile-consulta.ts`,
   peças em `components/mobile/Consulta.tsx`):

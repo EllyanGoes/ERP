@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, BellRing, Download, Loader2, LogOut, PlusSquare, RefreshCw, Share, ShieldAlert, Smartphone } from "lucide-react";
+import { Bell, ChevronLeft, BellOff, BellRing, Download, Loader2, LogOut, PlusSquare, RefreshCw, Share, ShieldAlert, Smartphone } from "lucide-react";
 import { usePush, type ConfigPush } from "@/components/mobile/usePush";
 
 const ehIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -43,6 +43,9 @@ export default function PainelEu({ token, nome, empresas }: { token: string; nom
   const cartao = "rounded-2xl border border-border bg-card p-4";
   return (
     <main className="mx-auto max-w-lg space-y-4 px-4 pb-6 pt-[calc(env(safe-area-inset-top)+1rem)]">
+      <a href={`/minhas-os/${token}`} className="-ml-2 inline-flex h-11 items-center gap-1 pr-3 text-sm font-medium text-orange-600 active:opacity-70">
+        <ChevronLeft className="h-5 w-5" /> Minhas OS
+      </a>
       <div className="flex items-center gap-3">
         <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-600 text-xl font-bold text-white">
           {nome.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase()}

@@ -25,7 +25,6 @@ export async function GET(_req: Request, { params }: { params: { token: string }
       shortcuts: [
         { name: "Pedir serviço", short_name: "Pedir", url: `${inicio}/nova-ss`, icons: [{ src: "/icons/os-192.png", sizes: "192x192" }] },
         { name: "Ler QR da máquina", short_name: "Ler QR", url: `${inicio}/nova-ss?qr=1`, icons: [{ src: "/icons/os-192.png", sizes: "192x192" }] },
-        { name: "Minhas solicitações", short_name: "Minhas SS", url: `${inicio}/ss`, icons: [{ src: "/icons/os-192.png", sizes: "192x192" }] },
       ],
       icons: [
         { src: "/icons/os-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

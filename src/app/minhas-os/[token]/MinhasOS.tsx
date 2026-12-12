@@ -4,7 +4,7 @@
 // "Vencida". Tocar abre a OS (/os/<linkToken>?eu=<id>) já identificado.
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ChevronDown, ChevronRight, Clock, Cog, Plus, QrCode, RefreshCw, Search, Timer, Wrench } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Plus, QrCode, RefreshCw, Search, Timer, Wrench } from "lucide-react";
 import AppMecanico from "./AppMecanico";
 import { cn } from "@/lib/utils";
 import type { CartaoOS, MinhasOS as Dados } from "@/lib/manutencao/backlog-executante";
@@ -60,7 +60,7 @@ export default function MinhasOS({ token, colaboradorId, dados: d }: { token: st
       <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
         <div className="max-w-lg mx-auto px-4 pt-3 space-y-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-foreground text-background flex items-center justify-center shrink-0"><Cog className="w-4 h-4" /></div>
+            <a href={`/minhas-os/${token}/eu`} aria-label="Meu acesso" className="w-9 h-9 rounded-full bg-orange-600 text-white flex items-center justify-center shrink-0 text-sm font-bold active:opacity-80">{d.nome.trim().charAt(0).toUpperCase() || "?"}</a>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-foreground truncate">Minhas OS · {d.nome}</p>
               <p className="text-[11px] text-muted-foreground leading-none">Manutenção · atualizado às {atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
