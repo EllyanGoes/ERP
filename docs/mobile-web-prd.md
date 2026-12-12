@@ -109,7 +109,18 @@ bar, listas em cards, ações curtas e tocáveis).
   cliente = comercial, financeiro ou cadastros; pedido = comercial. O Buscar abre
   produto, cliente e pedido de venda no app (os demais registros, na versão completa);
   cartões Pedidos e Estoque no Início.
-- Próximas: M4 (operação de campo).
+- **M4 — Entregas — feito.** `/m/entregas` (comercial): roteiro do dia por motorista
+  na ordem das paradas, retiradas no balcão à parte, atrasadas no topo (abertas com
+  data anterior a hoje), progresso do dia, filtro por motorista, ligar/WhatsApp/rota
+  no mapa, itens e observação da minuta. Ações "Saiu p/ entrega" e "Entregue" (com
+  confirmação) via `PATCH /api/comercial/minutas/<id>` — mesma regra do desktop
+  (baixa de estoque na saída, conclusão do pedido na entrega); erro do servidor (ex.:
+  saldo insuficiente) aparece na folha e orienta abrir a minuta na versão completa.
+  Montar/arrastar o roteiro e agendar minutas sem data continuam na Agenda do desktop.
+- **M4 — avaliado e fora do celular (por ora):** documento de entrada/conferência é
+  fiscal-financeiro (NF, duplicatas, natureza, rateio) — fica no desktop; PDV/balcão
+  idem (caixa). Candidato futuro: "Compras a receber" só leitura para o almoxarife.
+- Pendente (decisão do dono): login com PIN + celular lembrado no app do mecânico.
 
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação

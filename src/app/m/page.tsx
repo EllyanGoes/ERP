@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { ThumbsUp, ShoppingCart, Trash2, UserMinus, Briefcase, Search, ChevronRight, CheckCircle2, Monitor, Wrench, Wallet, BarChart3, Package } from "lucide-react";
+import { ThumbsUp, ShoppingCart, Trash2, UserMinus, Briefcase, Search, ChevronRight, CheckCircle2, Monitor, Wrench, Wallet, BarChart3, Package, Truck } from "lucide-react";
 import MobileHeader from "@/components/mobile/MobileHeader";
 import { usePendentesApp } from "@/components/mobile/PendentesContext";
 import { useSession } from "@/lib/session-context";
 import { abrirVersaoCompleta } from "@/lib/mobile";
 import { ConvitePush } from "@/components/mobile/NotificacoesPush";
 
+// Hora de São Paulo nos dois lados (servidor em UTC, celular no fuso local):
+// senão a saudação diverge na hidratação e o React re-renderiza a página toda.
 function saudacao(): string {
-  const h = new Date().getHours();
+  const h = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Sao_Paulo" }).format(new Date()));
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
 }
 
@@ -18,6 +20,7 @@ export default function InicioMobile() {
   const paineis = [
     canAccess("financeiro") && { href: "/m/financeiro", titulo: "Financeiro", sub: "Saldos, vencidos e previsão", icon: Wallet, cls: "bg-success/10 text-success" },
     canAccess("comercial") && { href: "/m/faturamento", titulo: "Faturamento", sub: "Mês atual e comparação", icon: BarChart3, cls: "bg-info/10 text-info" },
+    canAccess("comercial") && { href: "/m/entregas", titulo: "Entregas", sub: "Roteiro do dia e baixa", icon: Truck, cls: "bg-orange-500/10 text-orange-600 dark:text-orange-400" },
     canAccess("comercial") && { href: "/m/pedidos", titulo: "Pedidos", sub: "Situação, itens e entregas", icon: ShoppingCart, cls: "bg-primary/10 text-primary" },
     ["almoxarifado", "comercial", "compras", "pcp"].some(canAccess) && { href: "/m/estoque", titulo: "Estoque", sub: "Saldo e abaixo do mínimo", icon: Package, cls: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
   ].filter(Boolean) as { href: string; titulo: string; sub: string; icon: typeof Wallet; cls: string }[];
