@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { AlertOctagon, ChevronRight, ClipboardList, ImageIcon } from "lucide-react";
 import { prismaSemEscopo } from "@/lib/prisma";
 import { colaboradorDoLink } from "@/lib/manutencao/minhas-os-acesso";
+import { RecarregarAcesso } from "../EntrarPin";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 
 export default async function MinhasSS({ params }: { params: { token: string } }) {
   const c = await colaboradorDoLink(params.token);
-  if (!c) return null; // o layout já mostra "link inválido"
+  if (!c) return <RecarregarAcesso />;
   const lista = await prismaSemEscopo.manutSolicitacao.findMany({
     where: { origem: "MECANICO", origemId: c.id, createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) } },
     orderBy: { createdAt: "desc" },

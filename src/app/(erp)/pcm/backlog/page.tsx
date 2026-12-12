@@ -22,6 +22,7 @@ import DatePicker from "@/components/shared/DatePicker";
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
+import AcessoAppMecanico from "@/components/manutencao/AcessoAppMecanico";
 import { linkWhatsapp, telefoneValido } from "@/lib/manutencao/whatsapp";
 import type { ExecutanteBacklog, OSBacklog } from "@/lib/manutencao/backlog-executante";
 
@@ -362,7 +363,7 @@ function EnviarLink({ colaboradorId, exec, nome }: { colaboradorId: string; exec
   if (!dados) return null;
   const url = `${window.location.origin}${dados.link}`;
   const primeiro = nome.split(/\s+/)[0];
-  const msg = `Olá, ${primeiro.charAt(0)}${primeiro.slice(1).toLowerCase()}! Suas ordens de serviço da Manutenção ficam neste link — salve nos favoritos. Por ele você aponta as horas, responde o checklist e encerra a OS:\n${url}`;
+  const msg = `Olá, ${primeiro.charAt(0)}${primeiro.slice(1).toLowerCase()}! Suas ordens de serviço da Manutenção ficam neste app. No primeiro acesso, crie um PIN de 4 a 6 números (é a sua senha, não conte para ninguém). Por ele você aponta as horas, responde o checklist e encerra a OS:\n${url}`;
   return (
     <span className="inline-flex items-center gap-1">
       {telefoneValido(dados.telefone) ? (
@@ -375,6 +376,7 @@ function EnviarLink({ colaboradorId, exec, nome }: { colaboradorId: string; exec
         className="inline-flex items-center rounded p-1 hover:bg-background">
         {copiado ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
       </button>
+      <AcessoAppMecanico compacto colaboradorId={colaboradorId} nome={nome} onLinkNovo={(link) => setDados((d) => d && { ...d, link })} />
     </span>
   );
 }

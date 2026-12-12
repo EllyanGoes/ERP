@@ -28,11 +28,12 @@ async function avisar(ordemId: string, colaboradorIds: string[]) {
   const link = await garantirLink(ordemId);
   if (!link) return;
   const urgente = os.prioridade === "EMERGENCIA";
+  const versoes = new Map((await prismaSemEscopo.colaborador.findMany({ where: { id: { in: alvo } }, select: { id: true, minhasOsLinkVersao: true } })).map((c) => [c.id, c.minhasOsLinkVersao]));
   for (const id of alvo) {
     await enviarPushColaborador(id, {
       titulo: `${urgente ? "⚠ Emergência — " : "Nova OS para você — "}${os.numero}`,
       mensagem: `${os.ativo ? `${os.ativo.tag} ${os.ativo.nome}: ` : ""}${os.descricao.slice(0, 160)}`,
-      url: `/minhas-os/${tokenMinhasOS(id)}/os/${link}?eu=${encodeURIComponent(id)}`,
+      url: `/minhas-os/${tokenMinhasOS(id, versoes.get(id) ?? 0)}/os/${link}?eu=${encodeURIComponent(id)}`,
       tag: `os|${ordemId}`,
       icone: "/icons/os-192.png",
     });

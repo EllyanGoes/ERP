@@ -120,7 +120,20 @@ bar, listas em cards, ações curtas e tocáveis).
 - **M4 — avaliado e fora do celular (por ora):** documento de entrada/conferência é
   fiscal-financeiro (NF, duplicatas, natureza, rateio) — fica no desktop; PDV/balcão
   idem (caixa). Candidato futuro: "Compras a receber" só leitura para o almoxarife.
-- Pendente (decisão do dono): login com PIN + celular lembrado no app do mecânico.
+- **PIN no app do mecânico — feito.** O link vira convite; no 1º acesso o mecânico cria
+  um PIN de 4 a 6 números (sem sequência/todos iguais; bcrypt em
+  `Colaborador.minhasOsPinHash`) e o celular fica conectado: cookie httpOnly
+  `mos_<colaborador>` com segredo aleatório, banco guarda só o hash
+  (`MinhasOsAparelho`; validade de 90 dias renovada no uso). O layout de
+  `/minhas-os/<token>` mostra só a tela do PIN sem celular conectado; cada tela e as
+  APIs públicas do mecânico (`colaboradorDoLink`) também exigem o celular. 5 PINs
+  errados travam 15 min e avisam o PCM (sino + push). Link versionado
+  (`minhasOsLinkVersao`: v0 mantém o formato antigo, então os links já enviados
+  continuam valendo). PCM, em Backlog por executante › **Acesso**: celulares conectados
+  (desconectar), liberar bloqueio, zerar PIN, gerar link novo (antigo para de valer,
+  desconecta todos e apaga os avisos). Mecânico: "Sair deste celular" na aba Eu (limpa
+  também a cópia offline). Avisos (push) ficam ligados ao celular (`PushInscricao.aparelhoId`).
+  Fora do escopo: o link avulso da OS (`/os/<link>`, enviado por WhatsApp) segue sem PIN.
 
 ## Objetivo
 Entregar uma experiência mobile **web** (PWA-ready) com **shell próprio** — navegação
