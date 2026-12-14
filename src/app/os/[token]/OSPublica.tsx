@@ -8,7 +8,7 @@
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft, CalendarClock, CheckCircle2, ChevronRight, ClipboardList, Clock, Cog, ExternalLink, FileText,
-  OctagonX, Package, Printer, Users, Wrench,
+  MapPin, OctagonX, Package, Printer, Users, Wrench,
 } from "lucide-react";
 import type { DadosOSPublica, ItemOSPublico } from "@/lib/manutencao/os-publica";
 import ExecucaoOS from "./ExecucaoOS";
@@ -124,7 +124,7 @@ export default function OSPublica({ token, dados: d, voltar, aqui }: { token: st
             <p className="font-mono text-2xl font-extrabold tracking-tight text-foreground leading-none mt-1 break-all">{d.ativo.tag}</p>
             <p className="text-base font-semibold text-foreground leading-snug mt-1">{d.ativo.nome}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-muted-foreground">
-              {local && <span>{local}</span>}
+              {local && <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{local}</span>}
               {d.ativo.parado && !d.paradaDesde && <span className="rounded-full bg-danger/15 text-danger px-2 py-0.5 font-medium">ativo parado</span>}
             </div>
             {d.ativo.qrToken && (
@@ -136,8 +136,8 @@ export default function OSPublica({ token, dados: d, voltar, aqui }: { token: st
             )}
           </div>
         ) : (
-          <div className="rounded-2xl border border-border bg-card p-4 text-sm text-foreground w-full">
-            {d.localTexto || "Sem equipamento informado"}
+          <div className="rounded-2xl border border-border bg-card p-4 text-sm text-foreground inline-flex items-center gap-2 w-full">
+            <MapPin className="w-4 h-4 text-muted-foreground" /> {d.localTexto || "Sem equipamento informado"}
           </div>
         )}
         {d.ativosExtras.length > 0 && (

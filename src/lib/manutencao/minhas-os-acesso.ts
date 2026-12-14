@@ -13,7 +13,7 @@ import { prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { lerTokenMinhasOS } from "@/lib/manutencao/backlog-executante";
 import { notificarUsuario } from "@/lib/notificacoes";
 
-export type ColaboradorDoLink = { id: string; nome: string; empresaIds: string[]; aparelhoId: string };
+export type ColaboradorDoLink = { id: string; nome: string; empresaIds: string[]; aparelhoId: string | null };
 export type LinkMecanico = { id: string; nome: string; empresaIds: string[]; temPin: boolean; bloqueadoAte: Date | null };
 
 const VALIDADE_DIAS = 90;
@@ -62,15 +62,16 @@ export async function aparelhoConectado(colaboradorId: string): Promise<{ id: st
 }
 
 /**
- * Colaborador do link COM o celular conectado — o que as telas e APIs do app
- * usam. null = link inválido/antigo, colaborador inativo ou celular sem PIN.
+ * Colaborador do link — o que as telas e APIs do app usam. null = link
+ * inválido/antigo ou colaborador inativo. O PIN foi DESLIGADO (14/12, pedido do
+ * dono): o link pessoal basta; se vazar, o PCM gera link novo. aparelhoId só
+ * existe se o celular tinha entrado com PIN antes.
  */
 export async function colaboradorDoLink(token: string): Promise<ColaboradorDoLink | null> {
   const link = await linkDoMecanico(token);
   if (!link) return null;
   const ap = await aparelhoConectado(link.id);
-  if (!ap) return null;
-  return { id: link.id, nome: link.nome, empresaIds: link.empresaIds, aparelhoId: ap.id };
+  return { id: link.id, nome: link.nome, empresaIds: link.empresaIds, aparelhoId: ap?.id ?? null };
 }
 
 /** PIN aceitável: 4 a 6 números, sem todos iguais nem sequência (1234, 4321…). */

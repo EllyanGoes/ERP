@@ -363,7 +363,7 @@ function EnviarLink({ colaboradorId, exec, nome }: { colaboradorId: string; exec
   if (!dados) return null;
   const url = `${window.location.origin}${dados.link}`;
   const primeiro = nome.split(/\s+/)[0];
-  const msg = `Olá, ${primeiro.charAt(0)}${primeiro.slice(1).toLowerCase()}! Suas ordens de serviço da Manutenção ficam neste app. No primeiro acesso, crie um PIN de 4 a 6 números (é a sua senha, não conte para ninguém). Por ele você aponta as horas, responde o checklist e encerra a OS:\n${url}`;
+  const msg = `Olá, ${primeiro.charAt(0)}${primeiro.slice(1).toLowerCase()}! Suas ordens de serviço da Manutenção ficam neste app. O link é pessoal, não repasse. Por ele você aponta as horas, responde o checklist e encerra a OS:\n${url}`;
   return (
     <span className="inline-flex items-center gap-1">
       {telefoneValido(dados.telefone) ? (

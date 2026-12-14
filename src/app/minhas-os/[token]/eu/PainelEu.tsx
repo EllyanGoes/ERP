@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, ChevronLeft, BellOff, BellRing, Download, Loader2, LogOut, PlusSquare, RefreshCw, Share, ShieldAlert, Smartphone } from "lucide-react";
+import { Bell, ChevronLeft, BellOff, BellRing, Download, Loader2, PlusSquare, RefreshCw, Share, ShieldAlert, Smartphone } from "lucide-react";
 import { usePush, type ConfigPush } from "@/components/mobile/usePush";
 
 const ehIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -22,16 +22,6 @@ export default function PainelEu({ token, nome, empresas }: { token: string; nom
     window.addEventListener("beforeinstallprompt", h);
     return () => window.removeEventListener("beforeinstallprompt", h);
   }, []);
-
-  // Desconecta este celular (o servidor apaga o aparelho e os avisos dele) e
-  // limpa a cópia das telas guardada para uso sem internet.
-  async function sair() {
-    if (!confirm("Sair deste celular? Para entrar de novo vai precisar do seu PIN.")) return;
-    setOcupado(true);
-    await fetch(`/api/publico/minhas-os/${token}/entrar`, { method: "DELETE" }).catch(() => null);
-    if ("caches" in window) await caches.delete("mecanico-telas-v1").catch(() => false);
-    location.replace(`/minhas-os/${token}`);
-  }
 
   async function rodar(fn: () => Promise<unknown>) {
     setOcupado(true); setAviso("");
@@ -102,13 +92,8 @@ export default function PainelEu({ token, nome, empresas }: { token: string; nom
 
       <section className={cartao}>
         <h2 className="mb-1 flex items-center gap-2 font-semibold text-foreground"><ShieldAlert className="h-5 w-5 text-orange-600" /> Seu acesso é pessoal</h2>
-        <p className="text-sm text-muted-foreground">Tudo que você registra aqui sai no seu nome. Não conte seu PIN para ninguém. Se perder o celular, avise o PCM para desconectar. Esqueceu o PIN? O PCM zera e você cria outro.</p>
+        <p className="text-sm text-muted-foreground">Tudo que você registra aqui sai no seu nome. Não repasse este link para ninguém. Se perder o celular, avise o PCM para gerar um link novo.</p>
       </section>
-
-      <button type="button" disabled={ocupado} onClick={sair}
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-border text-sm font-medium text-danger active:bg-muted">
-        <LogOut className="h-4 w-4" /> Sair deste celular
-      </button>
 
       <button type="button" onClick={() => location.reload()} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm text-muted-foreground active:bg-muted">
         <RefreshCw className="h-4 w-4" /> Recarregar o app

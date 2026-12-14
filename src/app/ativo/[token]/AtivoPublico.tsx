@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
   Activity, AlertTriangle, ArrowLeft, CalendarClock, CheckCircle2, ChevronLeft, ClipboardList, Clock, Cog, History,
-  Loader2, OctagonX, Send, ShieldCheck, Wrench, Gauge,
+  Loader2, MapPin, OctagonX, Send, ShieldCheck, Wrench, Gauge,
 } from "lucide-react";
 import type { DadosAtivoPublico, SaudePeriodo } from "@/lib/manutencao/publico";
 
@@ -407,7 +407,7 @@ export default function AtivoPublico({ token, dados: d, agoraIso, medidores, vol
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-muted-foreground">
               <span className="rounded-full bg-muted px-2 py-0.5 text-foreground">{d.ativo.tipo}</span>
               {d.ativo.criticidade && <span className="rounded-full bg-muted px-2 py-0.5 text-foreground">Criticidade {d.ativo.criticidade}</span>}
-              {d.ativo.localizacao && <span>{d.ativo.localizacao}</span>}
+              {d.ativo.localizacao && <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{d.ativo.localizacao}</span>}
             </div>
             {ficha.length > 0 && (
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 mt-3 pt-3 border-t border-border">
