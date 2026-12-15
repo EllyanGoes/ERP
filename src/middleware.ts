@@ -37,10 +37,11 @@ const COOKIE_NAME = "erp_session";
 //                     (ManutOrdem.linkToken) é a chave
 //   /minhas-os/*    → link PESSOAL do mecânico (backlog "A fazer"/"Feitas"): token
 //                     = colaboradorId + HMAC do JWT_SECRET; só leitura, cada OS abre /os/*
+//   /l/*            → página PÚBLICA de links do Marketing (estilo Linktree, rastreio por canal)
 //   /vagas/*        → página PÚBLICA de vagas (RH): só vagas publicadas; a candidatura
 //                     grava por POST /api/publico/vagas/<slug> (honeypot + limite por IP)
 // Qualquer OUTRA rota /api/* agora exige um JWT de sessão válido.
-const PUBLIC_PREFIXES = ["/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico"];
+const PUBLIC_PREFIXES = ["/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico", "/l"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"));

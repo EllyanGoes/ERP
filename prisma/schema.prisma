@@ -1999,6 +1999,7 @@ model Empresa {
   funis                         Funil[]
   campanhas                     Campanha[]
   leadsMarketing                Lead[]
+  linkPaginas                   LinkPagina[]
   lancamentosMetrica            LancamentoManualMetrica[]
   empresaDrive                  EmpresaDrive?
   contratos                     Contrato[]
@@ -4416,6 +4417,7 @@ model Campanha {
   leads         Lead[]
   sessoes       TrackingSessao[]
   metricasAds   MetricaCampanhaDiaria[]
+  linkCanais    LinkCanal[]
 
   @@index([utmCampaign])
   @@index([plataforma])
@@ -4502,6 +4504,82 @@ model LeadEvento {
   lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@index([leadId, createdAt])
+}
+
+// ── Página de links (estilo Linktree) com rastreio por canal ──────────────
+// Uma página pública por empresa (/l/<slug>); cada canal (bio do Instagram,
+// stories, anúncio, QR…) tem a sua variação (?c=<codigo>). Visitas e cliques
+// ficam em LinkEvento; o botão de WhatsApp leva o código do canal na mensagem.
+model LinkPagina {
+  id            String       @id @default(cuid())
+  empresaId     String
+  slug          String       @unique
+  titulo        String
+  descricao     String?
+  whatsapp      String? // só dígitos, com DDI (5596…)
+  mensagem      String? // texto pré-preenchido do WhatsApp
+  cor           String? // hex do botão principal
+  ativo         Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  criadoPor     String?
+  atualizadoPor String?
+  empresa       Empresa      @relation(fields: [empresaId], references: [id])
+  botoes        LinkBotao[]
+  canais        LinkCanal[]
+  eventos       LinkEvento[]
+
+  @@index([empresaId])
+}
+
+// tipo: WHATSAPP | URL | INSTAGRAM | MAPA | TELEFONE
+model LinkBotao {
+  id       String       @id @default(cuid())
+  paginaId String
+  tipo     String
+  rotulo   String
+  url      String? // URL / @instagram / telefone / endereço do mapa
+  mensagem String? // WHATSAPP: sobrepõe a mensagem da página
+  ordem    Int          @default(0)
+  ativo    Boolean      @default(true)
+  pagina   LinkPagina   @relation(fields: [paginaId], references: [id], onDelete: Cascade)
+  eventos  LinkEvento[]
+
+  @@index([paginaId])
+}
+
+model LinkCanal {
+  id         String       @id @default(cuid())
+  paginaId   String
+  codigo     String // curto, na URL e na mensagem do WhatsApp (ig-bio)
+  nome       String // "Instagram — bio"
+  campanhaId String?
+  ativo      Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+  pagina     LinkPagina   @relation(fields: [paginaId], references: [id], onDelete: Cascade)
+  campanha   Campanha?    @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
+  eventos    LinkEvento[]
+
+  @@unique([paginaId, codigo])
+}
+
+// tipo: VISITA | CLIQUE. visitante = hash do dia (IP+navegador+segredo), sem IP cru.
+model LinkEvento {
+  id        String     @id @default(cuid())
+  paginaId  String
+  canalId   String?
+  botaoId   String?
+  tipo      String
+  visitante String
+  origem    String? // host do referrer (instagram.com, l.facebook.com…)
+  aparelho  String? // MOBILE | DESKTOP
+  createdAt DateTime   @default(now())
+  pagina    LinkPagina @relation(fields: [paginaId], references: [id], onDelete: Cascade)
+  canal     LinkCanal? @relation(fields: [canalId], references: [id], onDelete: SetNull)
+  botao     LinkBotao? @relation(fields: [botaoId], references: [id], onDelete: SetNull)
+
+  @@index([paginaId, createdAt])
+  @@index([canalId, createdAt])
 }
 
 // ── Tracking web (Fase 3 — tabelas criadas desde já; volume alto → mínimo de colunas) ──
@@ -7649,21 +7727,21 @@ model AsaasEvento {
 // sem empresaId — o acesso é por usuariosIds (escolhidos na configuração).
 // A senha fica CIFRADA (processos-cofre, PROCESSOS_CRED_KEY) e nunca volta à tela.
 model CaixaEmail {
-  id          String   @id @default(cuid())
-  nome        String
-  email       String   @unique
-  usuario     String // login IMAP/SMTP (normalmente o próprio e-mail)
-  senha       String? // cifrada; null = ainda não informada
-  imapHost    String
-  imapPorta   Int      @default(993)
-  smtpHost    String
-  smtpPorta   Int      @default(465)
-  assinatura  String?
-  usuariosIds String[] @default([])
-  ativo       Boolean  @default(true)
-  criadoPorId String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String             @id @default(cuid())
+  nome         String
+  email        String             @unique
+  usuario      String // login IMAP/SMTP (normalmente o próprio e-mail)
+  senha        String? // cifrada; null = ainda não informada
+  imapHost     String
+  imapPorta    Int                @default(993)
+  smtpHost     String
+  smtpPorta    Int                @default(465)
+  assinatura   String?
+  usuariosIds  String[]           @default([])
+  ativo        Boolean            @default(true)
+  criadoPorId  String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
   descadastros EmailDescadastro[]
 }
 

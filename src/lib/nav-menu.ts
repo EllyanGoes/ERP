@@ -75,6 +75,7 @@ import {
   Filter,
   UserPlus,
   Globe,
+  Link2,
   Globe2,
   FolderKanban,
   Kanban,
@@ -179,6 +180,7 @@ export const mainModules: Module[] = [
           { href: "/marketing/campanhas", label: "Campanhas",        icon: Megaphone },
           { href: "/marketing/leads",     label: "Leads",            icon: UserPlus },
           { href: "/marketing/sites",     label: "Sites Rastreados", icon: Globe },
+          { href: "/marketing/links",     label: "Página de Links",  icon: Link2 },
         ],
       },
       {
