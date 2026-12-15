@@ -75,3 +75,35 @@ export function useRelatorioCache<T>(url: string) {
 
   return { data, loading, refreshing, erro, recarregar };
 }
+
+/** Apaga todo o cache de telas (troca de empresa / modo grupo — o dado é de outra empresa). */
+export function limparCacheTelas() {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k?.startsWith(PREFIXO)) sessionStorage.removeItem(k);
+    }
+  } catch {
+    // sem storage — nada a limpar
+  }
+}
+
+/**
+ * Versão "imperativa" do cache p/ telas que já têm o seu carregar(): aplica NA
+ * HORA a última resposta da URL (se houver), busca a fresca e aplica de novo.
+ * `semCache` roda só quando não há nada salvo (ex.: ligar o spinner).
+ */
+export async function buscarComCache<T>(url: string, aplicar: (d: T) => void, semCache?: () => void): Promise<void> {
+  const emCache = ler<T>(url);
+  if (emCache) aplicar(emCache);
+  else semCache?.();
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const json = (await res.json()) as T;
+    gravar(url, json);
+    aplicar(json);
+  } catch {
+    // rede caiu — fica com o que já estava na tela
+  }
+}

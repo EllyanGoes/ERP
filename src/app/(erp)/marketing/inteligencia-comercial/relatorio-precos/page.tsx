@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useTabTitle } from "@/lib/tabs-context";
 import { formatBRL, cn } from "@/lib/utils";
 import { ArrowLeft, Search, Loader2, BarChart3, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 type Linha = {
   itemId: string | null;
@@ -30,11 +31,10 @@ export default function RelatorioPrecosMercadoPage() {
   const [q, setQ] = useState("");
 
   useEffect(() => {
-    fetch("/api/marketing/relatorios/precos-mercado")
-      .then((r) => r.json())
-      .then((j) => setLinhas(j.data ?? []))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    buscarComCache<{ data?: Linha[] }>("/api/marketing/relatorios/precos-mercado", (j) => {
+      setLinhas(j.data ?? []);
+      setLoading(false);
+    }).finally(() => setLoading(false));
   }, []);
 
   const filtradas = useMemo(() => {

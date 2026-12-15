@@ -12,6 +12,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { Plus, Search, Loader2, ChevronRight, Filter as FilterIcon, FileEdit, PlayCircle, Archive, type LucideIcon } from "lucide-react";
+import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 type FunilLista = {
   id: string;
@@ -114,22 +115,17 @@ export default function FunisPage() {
   const [openDrawer, setOpenDrawer] = useState(false);
 
   const carregar = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (q) params.set("q", q);
-      if (statusFiltro) params.set("status", statusFiltro);
-      params.set("limit", "100");
-      const res = await fetch(`/api/marketing/funis?${params.toString()}`);
-      const json = await res.json();
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (statusFiltro) params.set("status", statusFiltro);
+    params.set("limit", "100");
+    await buscarComCache<{ data?: FunilLista[]; contadores?: typeof contadores; total?: number }>(`/api/marketing/funis?${params.toString()}`, (json) => {
       setLista(json.data ?? []);
       setContadores(json.contadores ?? {});
       setTotal(json.total ?? 0);
-    } catch {
-      setLista([]);
-    } finally {
       setLoading(false);
-    }
+    }, () => setLoading(true));
+    setLoading(false);
   }, [q, statusFiltro]);
 
   useEffect(() => {

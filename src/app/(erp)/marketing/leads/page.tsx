@@ -15,6 +15,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn, formatBRL, formatDate } from "@/lib/utils";
 import { Plus, Search, Loader2, Users, LayoutGrid, Table2, Mail, Phone } from "lucide-react";
+import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 type Lead = {
   id: string;
@@ -72,16 +73,16 @@ export default function LeadsPage() {
   }, []);
 
   const carregar = useCallback(async () => {
-    setLoading(true);
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (status) params.set("status", status);
     if (campanhaId) params.set("campanhaId", campanhaId);
     params.set("limit", "200");
-    const res = await fetch(`/api/marketing/leads?${params.toString()}`);
-    const json = await res.json();
-    setLista(json.data ?? []);
-    setContadores(json.contadores ?? { todos: 0, abertos: 0, ganhos: 0, perdidos: 0 });
+    await buscarComCache<{ data?: Lead[]; contadores?: typeof contadores }>(`/api/marketing/leads?${params.toString()}`, (json) => {
+      setLista(json.data ?? []);
+      setContadores(json.contadores ?? { todos: 0, abertos: 0, ganhos: 0, perdidos: 0 });
+      setLoading(false);
+    }, () => setLoading(true));
     setLoading(false);
   }, [q, status, campanhaId]);
 

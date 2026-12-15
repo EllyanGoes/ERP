@@ -30,6 +30,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts";
+import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 const CARDS = [
   {
@@ -140,17 +141,12 @@ function PainelMarketing() {
 
   useEffect(() => {
     let ativo = true;
-    fetch(`/api/marketing/painel?dias=${DIAS_PAINEL}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (ativo) setPainel(json.data ?? null);
-      })
-      .catch(() => {
-        if (ativo) setPainel(null);
-      })
-      .finally(() => {
-        if (ativo) setLoading(false);
-      });
+    // Última resposta na hora; a fresca chega em 2º plano.
+    buscarComCache<{ data?: Painel }>(`/api/marketing/painel?dias=${DIAS_PAINEL}`, (json) => {
+      if (ativo) { setPainel(json.data ?? null); setLoading(false); }
+    }).finally(() => {
+      if (ativo) setLoading(false);
+    });
     return () => {
       ativo = false;
     };

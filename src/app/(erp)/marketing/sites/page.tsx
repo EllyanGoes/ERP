@@ -16,6 +16,7 @@ import {
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn, formatDate } from "@/lib/utils";
 import { Plus, Loader2, Globe, MoreVertical, Code2, Pencil, Trash2, Copy, Check } from "lucide-react";
+import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 type Site = {
   id: string;
@@ -197,10 +198,10 @@ export default function SitesRastreadosPage() {
   const [instalacaoSite, setInstalacaoSite] = useState<Site | null>(null);
 
   const carregar = useCallback(async () => {
-    setLoading(true);
-    const res = await fetch("/api/marketing/sites");
-    const json = await res.json();
-    setLista(json.data ?? []);
+    await buscarComCache<{ data?: Site[] }>("/api/marketing/sites", (json) => {
+      setLista(json.data ?? []);
+      setLoading(false);
+    }, () => setLoading(true));
     setLoading(false);
   }, []);
 

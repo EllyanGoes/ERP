@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { Building2, Check, ChevronDown, Loader2 } from "lucide-react";
 import { useSession } from "@/lib/session-context";
 import { cn } from "@/lib/utils";
+import { limparCacheTelas } from "@/lib/use-relatorio-cache";
 
 const COOKIE_ESCOPO = "erp_escopo";
 
@@ -71,6 +72,7 @@ export default function EmpresaSelector() {
       if (res.ok) {
         // recarrega a MESMA página na outra empresa (se o registro aberto não
         // existir lá, a própria tela mostra vazio/não encontrado)
+        limparCacheTelas();
         window.location.reload();
         return;
       }
@@ -86,6 +88,7 @@ export default function EmpresaSelector() {
     const novo = !grupo;
     if (novo) document.cookie = `${COOKIE_ESCOPO}=grupo; path=/; max-age=${60 * 60 * 24 * 30}`;
     else document.cookie = `${COOKIE_ESCOPO}=; path=/; max-age=0`;
+    limparCacheTelas();
     window.location.reload();
   }
 

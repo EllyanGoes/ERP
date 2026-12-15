@@ -4,7 +4,7 @@
 // Competidores, mas os nossos). Cada canal tem o seu link rastreado
 // (/l/<slug>/<codigo>) que leva à página de links → WhatsApp com "(ref: CÓDIGO)".
 // O canal WhatsApp é o destino; canais marcados "na página" viram botões.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
@@ -18,6 +18,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { TIPOS_CANAL, labelTipoCanal } from "@/lib/marketing/canais-tipos";
 import { cn } from "@/lib/utils";
 import { Check, Copy, ExternalLink, Loader2, Plus, QrCode, Save, Trash2 } from "lucide-react";
+import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 type Met = { visitas: number; pessoas: number; whatsapp: number; cliquesNaPagina: number };
 type Canal = { id: string; tipo: string; codigo: string; nome: string; valor: string | null; rotulo: string | null; naPagina: boolean; ordem: number; ativo: boolean; metricas: Met };
@@ -134,12 +135,21 @@ export default function CanaisPage() {
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; txt: string } | null>(null);
   const [origin, setOrigin] = useState("");
+  const ultimaPagina = useRef<Pagina | null>(null);
   useEffect(() => setOrigin(window.location.origin), []);
 
   const carregar = useCallback(async (resetPagina = false) => {
-    const r = await fetch(`/api/marketing/canais?dias=${dias}`).then((x) => x.json()).catch(() => ({ error: "Falha de rede" }));
-    if (r.error) { setErro(r.error); return; }
-    setD(r.data); setPag((p) => (p && !resetPagina ? p : r.data.pagina));
+    let veio = false;
+    await buscarComCache<{ data?: Dados; error?: string }>(`/api/marketing/canais?dias=${dias}`, (r) => {
+      if (!r.data) { if (r.error) setErro(r.error); return; }
+      veio = true;
+      const servidor = r.data.pagina;
+      // Form só é preservado se o usuário mexeu nele (≠ do que veio antes).
+      setPag((p) => (p && !resetPagina && JSON.stringify(p) !== JSON.stringify(ultimaPagina.current) ? p : servidor));
+      ultimaPagina.current = servidor;
+      setD(r.data);
+    });
+    if (!veio) setErro((e) => e || "Não foi possível carregar.");
   }, [dias]);
   useEffect(() => { carregar(); }, [carregar]);
 

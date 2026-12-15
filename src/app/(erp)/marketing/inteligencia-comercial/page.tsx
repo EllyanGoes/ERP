@@ -12,6 +12,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
 import { Plus, Search, MapPin, Map as MapIcon, Building2, Store, HardHat, User, Tag, Loader2, ChevronRight, Crosshair, BarChart3, Handshake, MegaphoneOff, type LucideIcon } from "lucide-react";
+import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 type Concorrente = {
   id: string;
@@ -55,14 +56,14 @@ export default function InteligenciaComercialPage() {
   const [geoMsg, setGeoMsg] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
-    setLoading(true);
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (categoria) params.set("categoria", categoria);
-    const res = await fetch(`/api/marketing/concorrentes?${params.toString()}`);
-    const json = await res.json();
-    setLista(json.data ?? []);
-    setContadores(json.contadores ?? {});
+    await buscarComCache<{ data?: Concorrente[]; contadores?: typeof contadores }>(`/api/marketing/concorrentes?${params.toString()}`, (json) => {
+      setLista(json.data ?? []);
+      setContadores(json.contadores ?? {});
+      setLoading(false);
+    }, () => setLoading(true));
     setLoading(false);
   }, [q, categoria]);
 
