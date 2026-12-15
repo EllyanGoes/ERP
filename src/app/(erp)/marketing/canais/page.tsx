@@ -132,6 +132,7 @@ function CanalDialog({ inicial, onClose, onSalvo }: { inicial: FormCanal; onClos
 export default function CanaisPage() {
   useTabTitle("Canais");
   const [dias, setDias] = usePersistedState<string>("mkt-canais:dias", "30");
+  const [aba, setAba] = usePersistedState<"canais" | "pagina" | "resultado">("mkt-canais:aba", "canais");
   const [d, setD] = useState<Dados | null>(null);
   const [erro, setErro] = useState("");
   const [pag, setPag] = useState<Pagina | null>(null);
@@ -224,7 +225,7 @@ export default function CanaisPage() {
     <div>
       <PageHeader title={`Canais${d?.empresa ? ` — ${d.empresa}` : ""}`}
         subtitle="Onde a empresa está e de onde vêm os clientes. Cada canal tem o seu link rastreado que leva ao WhatsApp. Troque a empresa no topo para ver os canais de outra."
-        actions={<Button size="sm" disabled={!d} onClick={() => setCanalForm({ tipo: semWhats ? "WHATSAPP" : "INSTAGRAM", nome: semWhats ? "WhatsApp" : "Instagram — bio", valor: "", rotulo: semWhats ? "Fazer orçamento no WhatsApp" : "", naPagina: !!semWhats, codigo: "", ativo: true })}><Plus className="mr-1 h-4 w-4" />Novo canal</Button>} />
+        actions={aba === "canais" && <Button size="sm" disabled={!d} onClick={() => setCanalForm({ tipo: semWhats ? "WHATSAPP" : "INSTAGRAM", nome: semWhats ? "WhatsApp" : "Instagram — bio", valor: "", rotulo: semWhats ? "Fazer orçamento no WhatsApp" : "", naPagina: !!semWhats, codigo: "", ativo: true })}><Plus className="mr-1 h-4 w-4" />Novo canal</Button>} />
       <div className="space-y-4 px-8 pb-8">
         {!d || !tot || !pag ? (erro ? <p className="text-sm text-danger">{erro}</p> : <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>) : (
           <>
@@ -234,11 +235,17 @@ export default function CanaisPage() {
               </div>
             )}
 
-            <section className="rounded-xl border border-border bg-card p-4">
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <h2 className="font-semibold">Resultado</h2>
-                <SelectMenu value={dias} onChange={setDias} triggerClassName="h-8" options={[{ value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }, { value: "365", label: "Últimos 12 meses" }]} />
-              </div>
+            <div className="flex items-end gap-2 border-b border-border">
+              {([["canais", `Canais (${ativos.length})`], ["pagina", "Página de links"], ["resultado", "Resultado"]] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setAba(k)}
+                  className={cn("-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
+                    aba === k ? "border-blue-600 text-info" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground")}>{l}</button>
+              ))}
+              <span className="flex-1" />
+              {aba !== "pagina" && <div className="pb-1.5"><SelectMenu value={dias} onChange={setDias} triggerClassName="h-8" options={[{ value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }, { value: "365", label: "Últimos 12 meses" }]} /></div>}
+            </div>
+
+            {aba === "resultado" && <section className="rounded-xl border border-border bg-card p-4">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[["Pessoas", tot.pessoas], ["Visitas", tot.visitas], ["Foram ao WhatsApp", tot.whatsapp], ["Conversão", pct(tot.whatsapp, tot.pessoas)]].map(([k, v]) => (
                   <div key={k as string} className="rounded-lg bg-muted/50 px-3 py-2"><p className="text-xs text-muted-foreground">{k}</p><p className="text-xl font-semibold tabular-nums">{v}</p></div>
@@ -254,9 +261,9 @@ export default function CanaisPage() {
                 </div>
               )}
               {d.origens.length > 0 && <p className="mt-3 text-xs text-muted-foreground">De onde abriram: {d.origens.map((o) => `${o.origem} (${o.visitas})`).join(" · ")}</p>}
-            </section>
+            </section>}
 
-            <section className="overflow-hidden rounded-xl border border-border bg-card">
+            {aba === "canais" && <section className="overflow-hidden rounded-xl border border-border bg-card">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr>
                   <th className="py-2 pl-3 pr-2 font-medium">Canal</th><th className="py-2 pr-2 font-medium" /><th className="py-2 pr-2 font-medium">Link rastreado</th>
@@ -276,9 +283,9 @@ export default function CanaisPage() {
                 </tbody>
               </table>
               <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Quem chega pelo link de um canal manda no WhatsApp a mensagem com <b>(ref: CÓDIGO)</b> no fim — o atendente sabe de onde o cliente veio.</p>
-            </section>
+            </section>}
 
-            <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+            {aba === "pagina" && <section className="space-y-3 rounded-xl border border-border bg-card p-4">
               <div className="flex items-center gap-2"><h2 className="font-semibold">Página de links</h2>
                 <span className="text-xs text-muted-foreground">o que o cliente vê ao abrir qualquer link — os botões são os canais marcados “botão na página”</span>
                 <span className="flex-1" /><a href={`/l/${d.pagina.slug}`} target="_blank" rel="noopener" data-sem-popup className="inline-flex items-center gap-1 text-sm font-medium text-primary"><ExternalLink className="h-3.5 w-3.5" />Ver página</a></div>
@@ -301,7 +308,7 @@ export default function CanaisPage() {
                 {pagSuja && <Button variant="outline" size="sm" onClick={() => { setPag(d.pagina); setMsg(null); }}>Descartar</Button>}
                 <Button size="sm" disabled={!pagSuja || salvando} onClick={salvarPagina}>{salvando ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Save className="mr-1 h-4 w-4" />}Salvar página</Button>
               </div>
-            </section>
+            </section>}
           </>
         )}
       </div>
