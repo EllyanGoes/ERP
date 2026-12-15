@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { Check, Copy, ExternalLink, Loader2, Plus, QrCode, Save, Trash2 } from "lucide-react";
 import { buscarComCache } from "@/lib/use-relatorio-cache";
 
-type Met = { visitas: number; pessoas: number; whatsapp: number; cliquesNaPagina: number };
+type Met = { visitas: number; pessoas: number; whatsapp: number; cliquesNaPagina: number; leads: number; ganhos: number };
 type Canal = { id: string; tipo: string; codigo: string; nome: string; valor: string | null; rotulo: string | null; naPagina: boolean; ordem: number; ativo: boolean; metricas: Met };
 type Pagina = { id: string; slug: string; dominio: string | null; titulo: string; descricao: string | null; mensagem: string | null; cor: string | null; ativo: boolean; whatsapp: string | null };
 type Dados = { empresa: string; pagina: Pagina; canais: Canal[]; semCanal: Met; dias: number; origens: { origem: string; visitas: number }[]; serie: { dia: string; tipo: string; n: number }[] };
@@ -177,7 +177,7 @@ export default function CanaisPage() {
   const tot = useMemo(() => {
     if (!d) return null;
     const todos = [...d.canais.map((c) => c.metricas), d.semCanal];
-    return todos.reduce((s, m) => ({ pessoas: s.pessoas + m.pessoas, visitas: s.visitas + m.visitas, whatsapp: s.whatsapp + m.whatsapp }), { pessoas: 0, visitas: 0, whatsapp: 0 });
+    return todos.reduce((s, m) => ({ pessoas: s.pessoas + m.pessoas, visitas: s.visitas + m.visitas, whatsapp: s.whatsapp + m.whatsapp, leads: s.leads + m.leads, ganhos: s.ganhos + m.ganhos }), { pessoas: 0, visitas: 0, whatsapp: 0, leads: 0, ganhos: 0 });
   }, [d]);
   const serie = useMemo(() => {
     const map = new Map<string, { v: number; c: number }>();
@@ -227,6 +227,9 @@ export default function CanaisPage() {
         <td className="py-2 pr-2 text-right tabular-nums">{m.pessoas}</td>
         <td className="py-2 pr-2 text-right tabular-nums">{m.whatsapp}</td>
         <td className="py-2 pr-2 text-right tabular-nums">{pct(m.whatsapp, m.pessoas)}</td>
+        <td className="py-2 pr-2 text-right tabular-nums" onClick={(e) => e.stopPropagation()}>
+          {m.leads ? <a href={`/marketing/leads?canal=${c.id}`} data-sem-popup className="font-medium text-primary hover:underline" title={`${m.ganhos} ganho(s)`}>{m.leads}{m.ganhos ? <span className="ml-1 text-xs text-success">({m.ganhos}✓)</span> : null}</a> : 0}
+        </td>
         <td className="py-2 pr-3 text-right tabular-nums text-muted-foreground">{c.naPagina ? m.cliquesNaPagina : "—"}</td>
       </tr>
     );
@@ -257,8 +260,8 @@ export default function CanaisPage() {
             </div>
 
             {aba === "resultado" && <section className="rounded-xl border border-border bg-card p-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {[["Pessoas", tot.pessoas], ["Visitas", tot.visitas], ["Foram ao WhatsApp", tot.whatsapp], ["Conversão", pct(tot.whatsapp, tot.pessoas)]].map(([k, v]) => (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {[["Pessoas", tot.pessoas], ["Visitas", tot.visitas], ["Foram ao WhatsApp", tot.whatsapp], ["Conversão", pct(tot.whatsapp, tot.pessoas)], ["Leads", tot.leads], ["Leads ganhos", tot.ganhos]].map(([k, v]) => (
                   <div key={k as string} className="rounded-lg bg-muted/50 px-3 py-2"><p className="text-xs text-muted-foreground">{k}</p><p className="text-xl font-semibold tabular-nums">{v}</p></div>
                 ))}
               </div>
@@ -278,7 +281,7 @@ export default function CanaisPage() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr>
                   <th className="py-2 pl-3 pr-2 font-medium">Canal</th><th className="py-2 pr-2 font-medium" /><th className="py-2 pr-2 font-medium">Link rastreado</th>
-                  <th className="py-2 pr-2 text-right font-medium">Pessoas</th><th className="py-2 pr-2 text-right font-medium">→ WhatsApp</th><th className="py-2 pr-2 text-right font-medium">Conv.</th>
+                  <th className="py-2 pr-2 text-right font-medium">Pessoas</th><th className="py-2 pr-2 text-right font-medium">→ WhatsApp</th><th className="py-2 pr-2 text-right font-medium">Conv.</th><th className="py-2 pr-2 text-right font-medium" title="Leads cadastrados com este canal (✓ = ganhos)">Leads</th>
                   <th className="py-2 pr-3 text-right font-medium" title="Cliques no botão deste canal na página de links">Cliques no botão</th>
                 </tr></thead>
                 <tbody className="divide-y divide-border">
@@ -287,10 +290,10 @@ export default function CanaisPage() {
                     <tr className="text-muted-foreground"><td className="py-2 pl-3 pr-2 italic" colSpan={2}>Sem canal (link puro da página)</td>
                       <td className="py-2 pr-2"><span className="inline-flex items-center gap-1"><code className="text-xs">{base.replace(/^https?:\/\//, "")}</code><Copiar texto={base} /></span></td>
                       <td className="py-2 pr-2 text-right tabular-nums">{d.semCanal.pessoas}</td><td className="py-2 pr-2 text-right tabular-nums">{d.semCanal.whatsapp}</td>
-                      <td className="py-2 pr-2 text-right tabular-nums">{pct(d.semCanal.whatsapp, d.semCanal.pessoas)}</td><td /></tr>
+                      <td className="py-2 pr-2 text-right tabular-nums">{pct(d.semCanal.whatsapp, d.semCanal.pessoas)}</td><td /><td /></tr>
                   )}
                   {inativos.map((c) => <Linha key={c.id} c={c} />)}
-                  {d.canais.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">Nenhum canal ainda. Comece pelo WhatsApp da empresa.</td></tr>}
+                  {d.canais.length === 0 && <tr><td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">Nenhum canal ainda. Comece pelo WhatsApp da empresa.</td></tr>}
                 </tbody>
               </table>
               <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Quem chega pelo link de um canal manda no WhatsApp a mensagem com <b>(ref: CÓDIGO)</b> no fim — o atendente sabe de onde o cliente veio.</p>

@@ -61,6 +61,17 @@ export default function LeadsPage() {
   const [campanhaId, setCampanhaId] = usePersistedState("mkt-leads-campanha", "");
   const [view, setView] = usePersistedState<"kanban" | "tabela">("mkt-leads-view", "kanban");
   const [campanhas, setCampanhas] = useState<ComboboxOption[]>([]);
+  // Canal (Marketing › Canais). ?canal=<id> vindo da tela de Canais tem prioridade.
+  const [canalId, setCanalId] = usePersistedState("mkt-leads-canal", "");
+  const [canais, setCanais] = useState<ComboboxOption[]>([]);
+  useEffect(() => {
+    const doLink = new URLSearchParams(window.location.search).get("canal");
+    if (doLink) setCanalId(doLink);
+    fetch("/api/marketing/canais/lista").then((r) => r.json())
+      .then((j) => setCanais((j.data ?? []).map((c: { id: string; nome: string }) => ({ value: c.id, label: c.nome }))))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [openDrawer, setOpenDrawer] = useState(false);
   const [leadId, setLeadId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -77,6 +88,7 @@ export default function LeadsPage() {
     if (q) params.set("q", q);
     if (status) params.set("status", status);
     if (campanhaId) params.set("campanhaId", campanhaId);
+    if (canalId) params.set("linkCanalId", canalId);
     params.set("limit", "200");
     await buscarComCache<{ data?: Lead[]; contadores?: typeof contadores }>(`/api/marketing/leads?${params.toString()}`, (json) => {
       setLista(json.data ?? []);
@@ -84,7 +96,7 @@ export default function LeadsPage() {
       setLoading(false);
     }, () => setLoading(true));
     setLoading(false);
-  }, [q, status, campanhaId]);
+  }, [q, status, campanhaId, canalId]);
 
   useEffect(() => {
     const t = setTimeout(carregar, 250);
@@ -155,10 +167,18 @@ export default function LeadsPage() {
             noneLabel="Todas as campanhas"
             className="w-64"
           />
+          <ComboboxWithCreate
+            options={canais}
+            value={canalId}
+            onChange={setCanalId}
+            placeholder="Todos os canais"
+            noneLabel="Todos os canais"
+            className="w-56"
+          />
         </div>
 
         {view === "kanban" ? (
-          <LeadsKanban q={q} campanhaId={campanhaId} reloadKey={reloadKey} onOpenLead={setLeadId} />
+          <LeadsKanban q={q} campanhaId={campanhaId} canalId={canalId} reloadKey={reloadKey} onOpenLead={setLeadId} />
         ) : (
           <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
             {loading ? (

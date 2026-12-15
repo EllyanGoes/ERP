@@ -13,6 +13,7 @@ import {
   Loader2, Mail, Phone, MapPin, Megaphone, Building2, Trophy, XCircle, Trash2,
   UserCheck, StickyNote, Send, Link2,
 } from "lucide-react";
+import { IconeCanal } from "@/components/marketing/ConcorrenteCanais";
 
 type Etapa = { id: string; nome: string; ordem: number; cor: string | null; ganho: boolean };
 
@@ -33,6 +34,7 @@ type LeadDetalhe = {
   createdAt: string;
   etapaId: string | null;
   campanha: { id: string; nome: string; plataforma: string } | null;
+  linkCanal?: { id: string; nome: string; tipo: string; codigo: string } | null;
   etapa: { id: string; nome: string; cor: string | null; ganho: boolean } | null;
   funil?: { id: string; nome: string } | null;
   cliente: { id: string; razaoSocial: string } | null;
@@ -276,6 +278,12 @@ export default function LeadDrawer({
                       <span className="text-muted-foreground">Origem não informada</span>
                     )}
                   </p>
+                  {lead.linkCanal && (
+                    <p className="flex items-center gap-2 text-foreground min-w-0">
+                      <IconeCanal tipo={lead.linkCanal.tipo} />
+                      <span className="truncate">Veio por: <b>{lead.linkCanal.nome}</b></span>
+                    </p>
+                  )}
                   {lead.pedidoVenda && (
                     <p className="flex items-center gap-2 text-foreground col-span-2">
                       <Link2 className="h-4 w-4 text-muted-foreground shrink-0" />

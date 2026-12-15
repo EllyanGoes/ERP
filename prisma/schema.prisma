@@ -4459,6 +4459,7 @@ model Lead {
   utmMedium     String?
   utmCampaign   String?
   origemLivre   String? // "indicação do fulano", quando sem campanha
+  linkCanalId   String? // canal da empresa de onde veio (Marketing › Canais; ref do WhatsApp)
   // Pipeline
   funilId       String?
   etapaId       String?
@@ -4477,6 +4478,7 @@ model Lead {
   atualizadoPor String?
   empresa       Empresa      @relation(fields: [empresaId], references: [id])
   campanha      Campanha?    @relation(fields: [campanhaId], references: [id])
+  linkCanal     LinkCanal?   @relation(fields: [linkCanalId], references: [id], onDelete: SetNull)
   funil         Funil?       @relation(fields: [funilId], references: [id])
   etapa         EtapaLead?   @relation(fields: [etapaId], references: [id])
   cliente       Cliente?     @relation(fields: [clienteId], references: [id])
@@ -4490,6 +4492,7 @@ model Lead {
   @@index([clienteId])
   @@index([email])
   @@index([visitanteId])
+  @@index([linkCanalId])
 }
 
 // Timeline do lead (criação, mudança de etapa, notas, conversões).
@@ -4566,6 +4569,7 @@ model LinkCanal {
   campanhaId String?
   ativo      Boolean      @default(true)
   createdAt  DateTime     @default(now())
+  leads      Lead[]
   pagina     LinkPagina   @relation(fields: [paginaId], references: [id], onDelete: Cascade)
   campanha   Campanha?    @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
   eventos    LinkEvento[]

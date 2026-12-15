@@ -10,6 +10,7 @@ export const leadSchema = z.object({
   valorEstimado: z.coerce.number().nonnegative("Valor inválido").optional().nullable(),
   campanhaId: z.string().optional().nullable(),
   origemLivre: z.string().optional().nullable(),
+  linkCanalId: z.string().optional().nullable(),
   funilId: z.string().optional().nullable(),
   etapaId: z.string().optional().nullable(),
   responsavelId: z.string().optional().nullable(),

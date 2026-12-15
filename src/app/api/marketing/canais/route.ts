@@ -24,7 +24,8 @@ export async function GET(req: NextRequest) {
   const where = { paginaId: pagina.id, createdAt: { gte: desde } };
   const whatsIds = canais.filter((c) => c.tipo === "WHATSAPP").map((c) => c.id);
   const botoesWhats = (await db.linkBotao.findMany({ where: { paginaId: pagina.id, tipo: "WHATSAPP" }, select: { id: true } })).map((b) => b.id);
-  const [visitas, pessoas, cliques, destinos, origens, serie] = await Promise.all([
+  const idsCanais = canais.map((c) => c.id);
+  const [visitas, pessoas, cliques, destinos, origens, serie, leads, ganhos] = await Promise.all([
     db.linkEvento.groupBy({ by: ["canalId"], where: { ...where, tipo: "VISITA" }, _count: true }),
     db.$queryRaw<{ canalId: string | null; n: bigint }[]>`select "canalId", count(distinct visitante) n from "LinkEvento" where "paginaId"=${pagina.id} and tipo='VISITA' and "createdAt">=${desde} group by 1`,
     db.linkEvento.groupBy({
@@ -34,8 +35,12 @@ export async function GET(req: NextRequest) {
     db.linkEvento.groupBy({ by: ["destinoId"], where: { ...where, tipo: "CLIQUE", destinoId: { not: null } }, _count: true }),
     db.linkEvento.groupBy({ by: ["origem"], where: { ...where, tipo: "VISITA", origem: { not: null } }, _count: true, orderBy: { _count: { origem: "desc" } }, take: 8 }),
     db.$queryRaw<{ dia: string; tipo: string; n: bigint }[]>`select to_char(("createdAt" at time zone 'UTC' at time zone 'America/Belem')::date,'YYYY-MM-DD') dia, tipo, count(*) n from "LinkEvento" where "paginaId"=${pagina.id} and "createdAt">=${desde} group by 1,2 order by 1`,
+    db.lead.groupBy({ by: ["linkCanalId"], where: { ativo: true, empresaId, linkCanalId: { in: idsCanais.length ? idsCanais : ["-"] }, createdAt: { gte: desde } }, _count: true }),
+    db.lead.groupBy({ by: ["linkCanalId"], where: { ativo: true, empresaId, status: "GANHO", linkCanalId: { in: idsCanais.length ? idsCanais : ["-"] }, createdAt: { gte: desde } }, _count: true }),
   ]);
   const met = (cid: string | null) => ({
+    leads: cid ? leads.find((v) => v.linkCanalId === cid)?._count ?? 0 : 0,
+    ganhos: cid ? ganhos.find((v) => v.linkCanalId === cid)?._count ?? 0 : 0,
     visitas: visitas.find((v) => v.canalId === cid)?._count ?? 0,
     pessoas: Number(pessoas.find((v) => v.canalId === cid)?.n ?? 0),
     whatsapp: cliques.find((v) => v.canalId === cid)?._count ?? 0,
