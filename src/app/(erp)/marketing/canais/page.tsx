@@ -29,6 +29,11 @@ type FormCanal = { id?: string; tipo: string; nome: string; valor: string; rotul
 const labelCls = "text-xs font-semibold uppercase tracking-wide text-foreground";
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
 const slugify = (v: string) => v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+// 5596991101397 → (96) 99110-1397
+const fone = (v: string) => {
+  const d = v.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : v;
+};
 const linkavel = (t: string) => TIPOS_CANAL.find((x) => x.value === t)?.linkavel ?? true;
 const PLACEHOLDER: Record<string, string> = {
   WHATSAPP: "(96) 99999-9999", INSTAGRAM: "@perfil", FACEBOOK: "https://facebook.com/…", GOOGLE: "https://g.page/…", SITE: "https://…",
@@ -104,8 +109,8 @@ function CanalDialog({ inicial, onClose, onSalvo }: { inicial: FormCanal; onClos
               {f.naPagina && <Input className="mt-2 h-9" value={f.rotulo} onChange={(e) => set({ rotulo: e.target.value })} placeholder={f.tipo === "WHATSAPP" ? "Fazer orçamento no WhatsApp" : `Texto do botão (vazio = "${f.nome || "nome"}")`} />}
             </div>
           )}
-          {f.tipo !== "WHATSAPP" && (
-            <div><label className={labelCls}>Código do link</label>
+          {(
+            <div><label className={labelCls}>Código do link{f.tipo === "WHATSAPP" && <span className="ml-1 font-normal normal-case text-muted-foreground">— este link vai direto para a conversa</span>}</label>
               <Input className="mt-1 font-mono text-sm" value={f.codigo} onChange={(e) => set({ codigo: slugify(e.target.value) })} placeholder="gerado pelo nome" />
               {!novo && inicial.codigo && f.codigo !== inicial.codigo && <p className="mt-1 text-xs text-warning">Mudar o código muda o link — o antigo (bio, QR impresso) para de contar.</p>}
             </div>
@@ -190,7 +195,7 @@ export default function CanaisPage() {
         <td className="py-2 pl-3 pr-2">
           <div className="flex items-center gap-2.5"><IconeCanal tipo={c.tipo} />
             <div className="min-w-0"><p className="font-medium text-foreground">{c.nome}</p>
-              <p className="truncate text-xs text-muted-foreground">{labelTipoCanal(c.tipo)}{c.valor ? ` · ${c.valor}` : ""}</p></div>
+              <p className="truncate text-xs text-muted-foreground">{labelTipoCanal(c.tipo)}{c.valor ? ` · ${c.tipo === "WHATSAPP" ? fone(c.valor) : c.valor}` : ""}</p></div>
           </div>
         </td>
         <td className="py-2 pr-2">
@@ -201,14 +206,14 @@ export default function CanaisPage() {
           </div>
         </td>
         <td className="py-2 pr-2" onClick={(e) => e.stopPropagation()}>
-          {c.tipo !== "WHATSAPP" && c.ativo && (
-            <span className="inline-flex max-w-[280px] items-center gap-1"><code className="truncate text-xs">{url.replace(/^https?:\/\//, "")}</code>
+          {c.ativo && (
+            <span className="inline-flex max-w-[280px] items-center gap-1" title={c.tipo === "WHATSAPP" ? "Vai direto para a conversa, sem passar pela página" : url}><code className="truncate text-xs">{url.replace(/^https?:\/\/[^/]+/, "")}</code>
               <Copiar texto={url} /><button type="button" title="QR code" className="rounded p-1 text-muted-foreground hover:bg-muted" onClick={() => setQr({ url, nome: c.nome })}><QrCode className="h-3.5 w-3.5" /></button></span>
           )}
         </td>
-        <td className="py-2 pr-2 text-right tabular-nums">{c.tipo === "WHATSAPP" ? "—" : m.pessoas}</td>
-        <td className="py-2 pr-2 text-right tabular-nums">{c.tipo === "WHATSAPP" ? "—" : m.whatsapp}</td>
-        <td className="py-2 pr-2 text-right tabular-nums">{c.tipo === "WHATSAPP" ? "—" : pct(m.whatsapp, m.pessoas)}</td>
+        <td className="py-2 pr-2 text-right tabular-nums">{m.pessoas}</td>
+        <td className="py-2 pr-2 text-right tabular-nums">{m.whatsapp}</td>
+        <td className="py-2 pr-2 text-right tabular-nums">{pct(m.whatsapp, m.pessoas)}</td>
         <td className="py-2 pr-3 text-right tabular-nums text-muted-foreground">{c.naPagina ? m.cliquesNaPagina : "—"}</td>
       </tr>
     );

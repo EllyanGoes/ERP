@@ -39,7 +39,10 @@ export async function GET(req: NextRequest) {
     visitas: visitas.find((v) => v.canalId === cid)?._count ?? 0,
     pessoas: Number(pessoas.find((v) => v.canalId === cid)?.n ?? 0),
     whatsapp: cliques.find((v) => v.canalId === cid)?._count ?? 0,
-    cliquesNaPagina: cid ? destinos.find((v) => v.destinoId === cid)?._count ?? 0 : 0,
+    // Link direto do WhatsApp grava CLIQUE com origem = destino = o próprio canal; não é clique na página.
+    cliquesNaPagina: cid
+      ? (destinos.find((v) => v.destinoId === cid)?._count ?? 0) - (whatsIds.includes(cid) ? cliques.find((v) => v.canalId === cid)?._count ?? 0 : 0)
+      : 0,
   });
   return NextResponse.json({
     data: {
