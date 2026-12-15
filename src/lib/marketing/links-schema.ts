@@ -18,6 +18,7 @@ export const paginaSchema = z.object({
   titulo: z.string().trim().min(2).max(80),
   descricao: z.string().trim().max(300).nullable().optional(),
   mensagem: z.string().trim().max(500).nullable().optional(),
+  dominio: z.string().trim().toLowerCase().max(100).regex(/^([a-z0-9-]+\.)+[a-z]{2,}$/, "Domínio inválido").nullable().optional().or(z.literal("")),
   cor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   ativo: z.boolean().optional(),
 });

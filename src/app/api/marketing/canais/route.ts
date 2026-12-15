@@ -68,9 +68,11 @@ export async function PUT(req: NextRequest) {
   const slug = normalizarSlug(d.slug);
   if (slug.length < 2) return NextResponse.json({ error: "Endereço inválido." }, { status: 400 });
   if (slug !== pagina.slug && (await db.linkPagina.findUnique({ where: { slug } }))) return NextResponse.json({ error: `O endereço /l/${slug} já está em uso.` }, { status: 409 });
+  const dominio = d.dominio ? d.dominio.replace(/^https?:\/\//, "") : null;
+  if (dominio && dominio !== pagina.dominio && (await db.linkPagina.findUnique({ where: { dominio } }))) return NextResponse.json({ error: `O domínio ${dominio} já está em outra página.` }, { status: 409 });
   await db.linkPagina.update({
     where: { id: pagina.id },
-    data: { slug, titulo: d.titulo, descricao: d.descricao || null, mensagem: d.mensagem || null, cor: d.cor || null, ativo: d.ativo ?? pagina.ativo, atualizadoPor: auth.session.nome },
+    data: { slug, dominio, titulo: d.titulo, descricao: d.descricao || null, mensagem: d.mensagem || null, cor: d.cor || null, ativo: d.ativo ?? pagina.ativo, atualizadoPor: auth.session.nome },
   });
   return NextResponse.json({ ok: true });
 }

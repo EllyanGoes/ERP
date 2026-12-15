@@ -43,12 +43,30 @@ const COOKIE_NAME = "erp_session";
 // Qualquer OUTRA rota /api/* agora exige um JWT de sessão válido.
 const PUBLIC_PREFIXES = ["/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico", "/l"];
 
+// Domínio próprio da página de links (ex.: link.ceramica.com.br): tudo nele
+// vira /l/d.<host>/<canal> (página resolvida por LinkPagina.dominio). Só
+// hosts "link.*" ou listados em LINKS_HOSTS — o ERP nunca é servido ali.
+const LINKS_HOSTS = (process.env.LINKS_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+function hostDeLinks(request: NextRequest): string | null {
+  const host = (request.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
+  return host.startsWith("link.") || LINKS_HOSTS.includes(host) ? host : null;
+}
+
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"));
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  const hostLinks = hostDeLinks(request);
+  if (hostLinks) {
+    if (pathname.startsWith("/l/")) return NextResponse.next(); // botões (/l/<slug>/ir/…)
+    const canal = pathname.split("/").filter(Boolean)[0];
+    const url = request.nextUrl.clone();
+    url.pathname = `/l/d.${hostLinks}${canal ? `/${canal}` : ""}`;
+    return NextResponse.rewrite(url);
+  }
 
   // Caminhos públicos / que cuidam da própria auth (internos do Next já saem pelo matcher)
   if (isPublicPath(pathname)) {

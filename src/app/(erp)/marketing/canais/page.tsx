@@ -22,7 +22,7 @@ import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 type Met = { visitas: number; pessoas: number; whatsapp: number; cliquesNaPagina: number };
 type Canal = { id: string; tipo: string; codigo: string; nome: string; valor: string | null; rotulo: string | null; naPagina: boolean; ordem: number; ativo: boolean; metricas: Met };
-type Pagina = { id: string; slug: string; titulo: string; descricao: string | null; mensagem: string | null; cor: string | null; ativo: boolean; whatsapp: string | null };
+type Pagina = { id: string; slug: string; dominio: string | null; titulo: string; descricao: string | null; mensagem: string | null; cor: string | null; ativo: boolean; whatsapp: string | null };
 type Dados = { empresa: string; pagina: Pagina; canais: Canal[]; semCanal: Met; dias: number; origens: { origem: string; visitas: number }[]; serie: { dia: string; tipo: string; n: number }[] };
 type FormCanal = { id?: string; tipo: string; nome: string; valor: string; rotulo: string; naPagina: boolean; codigo: string; ativo: boolean };
 
@@ -158,7 +158,8 @@ export default function CanaisPage() {
   }, [dias]);
   useEffect(() => { carregar(); }, [carregar]);
 
-  const base = d ? `${origin}/l/${d.pagina.slug}` : "";
+  // Com domínio próprio o link fica curto (link.empresa.com.br/ig-bio).
+  const base = d ? (d.pagina.dominio ? `https://${d.pagina.dominio}` : `${origin}/l/${d.pagina.slug}`) : "";
   const ativos = d?.canais.filter((c) => c.ativo) ?? [];
   const inativos = d?.canais.filter((c) => !c.ativo) ?? [];
   const tot = useMemo(() => {
@@ -207,7 +208,7 @@ export default function CanaisPage() {
         </td>
         <td className="py-2 pr-2" onClick={(e) => e.stopPropagation()}>
           {c.ativo && (
-            <span className="inline-flex max-w-[280px] items-center gap-1" title={c.tipo === "WHATSAPP" ? "Vai direto para a conversa, sem passar pela página" : url}><code className="truncate text-xs">{url.replace(/^https?:\/\/[^/]+/, "")}</code>
+            <span className="inline-flex max-w-[280px] items-center gap-1" title={c.tipo === "WHATSAPP" ? "Vai direto para a conversa, sem passar pela página" : url}><code className="truncate text-xs">{d?.pagina.dominio ? url.replace(/^https?:\/\//, "") : url.replace(/^https?:\/\/[^/]+/, "")}</code>
               <Copiar texto={url} /><button type="button" title="QR code" className="rounded p-1 text-muted-foreground hover:bg-muted" onClick={() => setQr({ url, nome: c.nome })}><QrCode className="h-3.5 w-3.5" /></button></span>
           )}
         </td>
@@ -285,6 +286,9 @@ export default function CanaisPage() {
                 <div><label className={labelCls}>Endereço</label>
                   <div className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">{origin.replace(/^https?:\/\//, "")}/l/<Input value={pag.slug} onChange={(e) => setPag({ ...pag, slug: slugify(e.target.value) })} /></div>
                   {pag.slug !== d.pagina.slug && <p className="mt-1 text-xs text-warning">Mudar o endereço quebra todos os links já publicados.</p>}</div>
+                <div><label className={labelCls}>Domínio próprio <span className="font-normal normal-case text-muted-foreground">(opcional)</span></label>
+                  <Input className="mt-1" value={pag.dominio ?? ""} onChange={(e) => setPag({ ...pag, dominio: e.target.value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") || null })} placeholder="link.suaempresa.com.br" />
+                  <p className="mt-1 text-xs text-muted-foreground">Precisa estar apontado para o ERP (CNAME). Os links /l/{d.pagina.slug} continuam valendo.</p></div>
                 <div><label className={labelCls}>Título</label><Input className="mt-1" value={pag.titulo} onChange={(e) => setPag({ ...pag, titulo: e.target.value })} /></div>
                 <div><label className={labelCls}>Descrição</label><Textarea className="mt-1" rows={2} value={pag.descricao ?? ""} onChange={(e) => setPag({ ...pag, descricao: e.target.value })} placeholder="Tijolos e blocos cerâmicos · Santana/AP" /></div>
                 <div><label className={labelCls}>Mensagem que já vem escrita no WhatsApp</label><Textarea className="mt-1" rows={2} value={pag.mensagem ?? ""} onChange={(e) => setPag({ ...pag, mensagem: e.target.value })} /></div>

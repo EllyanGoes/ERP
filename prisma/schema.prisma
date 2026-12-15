@@ -4514,6 +4514,7 @@ model LinkPagina {
   id            String       @id @default(cuid())
   empresaId     String
   slug          String       @unique
+  dominio       String?      @unique // domínio próprio (link.empresa.com.br) → abre esta página sem /l/<slug>
   titulo        String
   descricao     String?
   whatsapp      String? // só dígitos, com DDI (5596…)

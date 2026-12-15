@@ -106,8 +106,9 @@ export async function registrarEvento(e: { paginaId: string; canalId: string | n
 
 /** Página ativa + botões ativos + canal (pelo código), para a rota pública. */
 export async function paginaPublica(slug: string, codigo: string | null) {
+  // "d.<host>" = acesso pelo domínio próprio (rewrite do middleware).
   const p = await prismaSemEscopo.linkPagina.findUnique({
-    where: { slug },
+    where: slug.startsWith("d.") ? { dominio: slug.slice(2) } : { slug },
     include: {
       canais: { where: { ativo: true }, orderBy: [{ ordem: "asc" }, { createdAt: "asc" }] },
       empresa: { select: { nomeFantasia: true, razaoSocial: true } },
