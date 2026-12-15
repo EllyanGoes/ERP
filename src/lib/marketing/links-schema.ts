@@ -17,7 +17,7 @@ export const canalSchema = z.object({
   ativo: z.boolean().optional(),
 });
 export const paginaSchema = z.object({
-  empresaId: z.string().min(1),
+  empresaId: z.string().optional(), // ignorado: a página é da empresa ativa
   slug: z.string().trim().min(2).max(40),
   titulo: z.string().trim().min(2).max(80),
   descricao: z.string().trim().max(300).nullable().optional(),

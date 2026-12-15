@@ -1,16 +1,20 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
-import { prismaSemEscopo } from "@/lib/prisma";
+import { prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { paginaSchema } from "@/lib/marketing/links-schema";
 import { normalizarSlug, soDigitos } from "@/lib/marketing/links";
 
-// Páginas de links (Marketing). Compartilhadas pelo grupo, uma por empresa.
+// Páginas de links (Marketing): uma por empresa, sempre a da EMPRESA ATIVA
+// do seletor do topo (CT → página da Cerâmica).
 export async function GET() {
   const auth = await requireModulo("marketing");
   if (!auth.ok) return auth.response;
+  const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const desde = new Date(Date.now() - 30 * 86_400_000);
+  const empresa = await prismaSemEscopo.empresa.findUnique({ where: { id: empresaId }, select: { id: true, nomeFantasia: true, razaoSocial: true, slug: true, telefone: true } });
   const paginas = await prismaSemEscopo.linkPagina.findMany({
+    where: { empresaId },
     orderBy: [{ ativo: "desc" }, { titulo: "asc" }],
     include: { empresa: { select: { nomeFantasia: true, razaoSocial: true } }, _count: { select: { canais: { where: { ativo: true } } } } },
   });
@@ -20,7 +24,7 @@ export async function GET() {
     visitas30: ev.find((e) => e.paginaId === p.id && e.tipo === "VISITA")?._count ?? 0,
     cliques30: ev.find((e) => e.paginaId === p.id && e.tipo === "CLIQUE")?._count ?? 0,
   }));
-  return NextResponse.json({ data });
+  return NextResponse.json({ data, empresa: empresa && { id: empresa.id, nome: empresa.nomeFantasia || empresa.razaoSocial, slug: empresa.slug } });
 }
 
 const CANAIS_PADRAO = [
@@ -37,12 +41,16 @@ export async function POST(req: NextRequest) {
   const parsed = paginaSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
   const d = parsed.data;
+  const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
+  if (await prismaSemEscopo.linkPagina.findFirst({ where: { empresaId }, select: { id: true } })) {
+    return NextResponse.json({ error: "Esta empresa já tem página de links." }, { status: 409 });
+  }
   const slug = normalizarSlug(d.slug);
   if (slug.length < 2) return NextResponse.json({ error: "Endereço inválido." }, { status: 400 });
   if (await prismaSemEscopo.linkPagina.findUnique({ where: { slug } })) return NextResponse.json({ error: `O endereço /l/${slug} já está em uso.` }, { status: 409 });
   const p = await prismaSemEscopo.linkPagina.create({
     data: {
-      empresaId: d.empresaId, slug, titulo: d.titulo, descricao: d.descricao || null,
+      empresaId, slug, titulo: d.titulo, descricao: d.descricao || null,
       whatsapp: soDigitos(d.whatsapp) || null, mensagem: d.mensagem || "Olá! Vim pela página de vocês e quero fazer um orçamento.",
       cor: d.cor || null, criadoPor: auth.session.nome,
       botoes: { create: [

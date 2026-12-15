@@ -25,7 +25,7 @@ type Detalhe = {
   botoes: Botao[]; canais: Canal[]; empresaNome: string;
   metricas: { dias: number; canais: MetCanal[]; botoes: { botaoId: string; cliques: number }[]; origens: { origem: string; visitas: number }[]; serie: { dia: string; tipo: string; n: number }[] };
 };
-type Empresa = { id: string; razaoSocial: string; nomeFantasia: string | null };
+type EmpresaAtiva = { id: string; nome: string; slug: string | null };
 
 const TIPOS = [
   { value: "WHATSAPP", label: "WhatsApp" }, { value: "URL", label: "Site / link" }, { value: "INSTAGRAM", label: "Instagram" },
@@ -62,16 +62,14 @@ function QrDialog({ url, nome, onClose }: { url: string; nome: string; onClose: 
   );
 }
 
-function NovaPagina({ empresas, onClose, onCriada }: { empresas: Empresa[]; onClose: () => void; onCriada: (id: string) => void }) {
-  const [empresaId, setEmpresaId] = useState(empresas[0]?.id ?? "");
-  const emp = empresas.find((e) => e.id === empresaId);
-  const [titulo, setTitulo] = useState(emp?.nomeFantasia || emp?.razaoSocial || "");
-  const [slug, setSlug] = useState(slugify(titulo));
+function NovaPagina({ empresa, onClose, onCriada }: { empresa: EmpresaAtiva; onClose: () => void; onCriada: (id: string) => void }) {
+  const [titulo, setTitulo] = useState(empresa.nome);
+  const [slug, setSlug] = useState(empresa.slug || slugify(empresa.nome));
   const [whatsapp, setWhatsapp] = useState("");
   const [erro, setErro] = useState(""); const [salvando, setSalvando] = useState(false);
   async function criar() {
     setSalvando(true); setErro("");
-    const r = await fetch("/api/marketing/links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ empresaId, titulo, slug, whatsapp }) });
+    const r = await fetch("/api/marketing/links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ titulo, slug, whatsapp }) });
     const j = await r.json().catch(() => ({}));
     setSalvando(false);
     if (!r.ok) { setErro(j.error || "Não foi possível criar."); return; }
@@ -80,12 +78,8 @@ function NovaPagina({ empresas, onClose, onCriada }: { empresas: Empresa[]; onCl
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle>Nova página de links</DialogTitle><DialogDescription>Uma por empresa. Já nasce com o botão de WhatsApp e os canais mais comuns.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Página de links — {empresa.nome}</DialogTitle><DialogDescription>É a página da empresa selecionada no topo. Já nasce com o botão de WhatsApp e os canais mais comuns.</DialogDescription></DialogHeader>
         <div className="space-y-3">
-          <div><label className={labelCls}>Empresa</label>
-            <SelectMenu className="mt-1" value={empresaId} options={empresas.map((e) => ({ value: e.id, label: e.nomeFantasia || e.razaoSocial }))}
-              onChange={(v) => { setEmpresaId(v); const e = empresas.find((x) => x.id === v); const t = e?.nomeFantasia || e?.razaoSocial || ""; setTitulo(t); setSlug(slugify(t)); }} />
-          </div>
           <div><label className={labelCls}>Título</label><Input className="mt-1" value={titulo} onChange={(e) => setTitulo(e.target.value)} /></div>
           <div><label className={labelCls}>Endereço</label>
             <div className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">/l/<Input value={slug} onChange={(e) => setSlug(slugify(e.target.value))} /></div>
@@ -93,7 +87,7 @@ function NovaPagina({ empresas, onClose, onCriada }: { empresas: Empresa[]; onCl
           <div><label className={labelCls}>WhatsApp da empresa</label><Input className="mt-1" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="55 96 99999-9999" /></div>
           {erro && <p className="text-sm text-danger">{erro}</p>}
           <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancelar</Button>
-            <Button disabled={salvando || !empresaId || titulo.trim().length < 2 || slug.length < 2} onClick={criar}>{salvando && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Criar</Button></div>
+            <Button disabled={salvando || titulo.trim().length < 2 || slug.length < 2} onClick={criar}>{salvando && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Criar</Button></div>
         </div>
       </DialogContent>
     </Dialog>
@@ -103,7 +97,7 @@ function NovaPagina({ empresas, onClose, onCriada }: { empresas: Empresa[]; onCl
 export default function LinksPage() {
   useTabTitle("Página de links");
   const [lista, setLista] = useState<Resumo[] | null>(null);
-  const [empresas, setEmpresas] = useState<Empresa[]>([]);
+  const [empresa, setEmpresa] = useState<EmpresaAtiva | null>(null);
   const [selId, setSelId] = usePersistedState<string>("mkt-links:sel", "");
   const [dias, setDias] = usePersistedState<string>("mkt-links:dias", "30");
   const [d, setD] = useState<Detalhe | null>(null);
@@ -117,10 +111,11 @@ export default function LinksPage() {
 
   const carregarLista = useCallback(async () => {
     const r = await fetch("/api/marketing/links").then((x) => x.json()).catch(() => ({ data: [] }));
-    setLista(r.data ?? []);
-    if (r.data?.length && !r.data.some((p: Resumo) => p.id === selId)) setSelId(r.data[0].id);
+    setLista(r.data ?? []); setEmpresa(r.empresa ?? null);
+    if (!r.data?.length) { setSelId(""); setD(null); setForm(null); }
+    else if (!r.data.some((p: Resumo) => p.id === selId)) setSelId(r.data[0].id);
   }, [selId, setSelId]);
-  useEffect(() => { carregarLista(); fetch("/api/empresas").then((x) => x.json()).then(setEmpresas).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { carregarLista(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const carregar = useCallback(async (trocarForm = false) => {
     if (!selId) { setD(null); setForm(null); return; }
@@ -160,8 +155,7 @@ export default function LinksPage() {
 
   return (
     <div>
-      <PageHeader title="Página de links" subtitle="Link da bio do Instagram (estilo Linktree) que leva ao WhatsApp e mostra de qual canal cada cliente veio."
-        actions={<Button size="sm" onClick={() => setNova(true)} disabled={!empresas.length}><Plus className="mr-1 h-4 w-4" />Nova página</Button>} />
+      <PageHeader title={`Página de links${empresa ? ` — ${empresa.nome}` : ""}`} subtitle="Link da bio do Instagram (estilo Linktree) que leva ao WhatsApp e mostra de qual canal cada cliente veio. Uma página por empresa: troque a empresa no topo para ver a de outra." />
       <div className="space-y-4 px-8 pb-8">
 
       {lista && lista.length > 1 && (
@@ -181,8 +175,8 @@ export default function LinksPage() {
           <div className="rounded-xl border border-dashed border-border px-6 py-14 text-center">
             <Link2 className="mx-auto h-8 w-8 text-muted-foreground" />
             <p className="mt-3 font-medium">Nenhuma página ainda</p>
-            <p className="mt-1 text-sm text-muted-foreground">Crie a página da empresa e cole o link na bio do Instagram.</p>
-            <Button className="mt-4" size="sm" onClick={() => setNova(true)}><Plus className="mr-1 h-4 w-4" />Nova página</Button>
+            <p className="mt-1 text-sm text-muted-foreground">Crie a página {empresa ? `da ${empresa.nome}` : "da empresa"} e cole o link na bio do Instagram.</p>
+            <Button className="mt-4" size="sm" disabled={!empresa} onClick={() => setNova(true)}><Plus className="mr-1 h-4 w-4" />Criar página</Button>
           </div>
         ) : !form || !m || !tot ? <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
           <>
@@ -258,8 +252,6 @@ export default function LinksPage() {
             <section className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-3 rounded-xl border border-border bg-card p-4">
                 <h2 className="font-semibold">Página</h2>
-                <div><label className={labelCls}>Empresa</label>
-                  <SelectMenu className="mt-1" value={form.empresaId} onChange={(v) => set({ empresaId: v })} options={empresas.map((e) => ({ value: e.id, label: e.nomeFantasia || e.razaoSocial }))} /></div>
                 <div><label className={labelCls}>Endereço</label>
                   <div className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">{origin.replace(/^https?:\/\//, "")}/l/<Input value={form.slug} onChange={(e) => set({ slug: slugify(e.target.value) })} /></div>
                   {d && form.slug !== d.slug && <p className="mt-1 text-xs text-warning">Mudar o endereço quebra os links já publicados (bio, QR impresso).</p>}</div>
@@ -306,7 +298,7 @@ export default function LinksPage() {
         )}
       </div>
 
-      {nova && <NovaPagina empresas={empresas} onClose={() => setNova(false)} onCriada={(id) => { setNova(false); setSelId(id); setForm(null); carregarLista(); }} />}
+      {nova && empresa && <NovaPagina empresa={empresa} onClose={() => setNova(false)} onCriada={(id) => { setNova(false); setSelId(id); setForm(null); carregarLista(); }} />}
       {qr && <QrDialog url={qr.url} nome={qr.nome} onClose={() => setQr(null)} />}
     </div>
   );

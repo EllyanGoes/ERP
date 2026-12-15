@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
-import { prismaSemEscopo } from "@/lib/prisma";
+import { prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { paginaSchema } from "@/lib/marketing/links-schema";
 import { normalizarCodigo, normalizarSlug, soDigitos } from "@/lib/marketing/links";
 
@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     where: { id: params.id },
     include: { botoes: { orderBy: { ordem: "asc" } }, canais: { orderBy: [{ ativo: "desc" }, { createdAt: "asc" }] }, empresa: { select: { nomeFantasia: true, razaoSocial: true } } },
   });
-  if (!p) return NextResponse.json({ error: "Página não encontrada" }, { status: 404 });
+  if (!p || p.empresaId !== (auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID)) return NextResponse.json({ error: "Página não encontrada" }, { status: 404 });
 
   const dias = Math.min(365, Math.max(1, Number(req.nextUrl.searchParams.get("dias")) || 30));
   const desde = new Date(Date.now() - dias * 86_400_000);
@@ -55,7 +55,7 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   if (!parsed.success) return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
   const d = parsed.data;
   const atual = await db.linkPagina.findUnique({ where: { id: params.id }, include: { botoes: true, canais: true } });
-  if (!atual) return NextResponse.json({ error: "Página não encontrada" }, { status: 404 });
+  if (!atual || atual.empresaId !== (auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID)) return NextResponse.json({ error: "Página não encontrada" }, { status: 404 });
   const slug = normalizarSlug(d.slug);
   if (slug !== atual.slug && (await db.linkPagina.findUnique({ where: { slug } }))) {
     return NextResponse.json({ error: `O endereço /l/${slug} já está em uso.` }, { status: 409 });
@@ -69,7 +69,7 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
     await tx.linkPagina.update({
       where: { id: atual.id },
       data: {
-        empresaId: d.empresaId, slug, titulo: d.titulo, descricao: d.descricao || null, whatsapp: soDigitos(d.whatsapp) || null,
+        slug, titulo: d.titulo, descricao: d.descricao || null, whatsapp: soDigitos(d.whatsapp) || null,
         mensagem: d.mensagem || null, cor: d.cor || null, ativo: d.ativo ?? atual.ativo, atualizadoPor: auth.session.nome,
       },
     });
