@@ -18,11 +18,12 @@ export async function metadataPagina(slug: string, canal: string | null): Promis
 const ICONE: Record<string, typeof Globe> = { WHATSAPP: MessageCircle, INSTAGRAM: Camera, FACEBOOK: ThumbsUp, GOOGLE: MapPin, SITE: Globe, LOCALIZACAO: MapPin, MARKETPLACE: ShoppingBag, TELEFONE: Phone, EMAIL: Mail, OUTRO: Link2 };
 const corValida = (c: string | null) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : "#ea580c");
 
-export default async function PaginaLinks({ slug, canal }: { slug: string; canal: string | null }) {
+// previa=1: prévia dentro do ERP — não conta visita e os botões não navegam.
+export default async function PaginaLinks({ slug, canal, previa = false }: { slug: string; canal: string | null; previa?: boolean }) {
   const d = await carregarPagina(slug, canal);
   if (!d) notFound();
   const { pagina: p, canal: c, botoes } = d;
-  await registrarEvento({ paginaId: p.id, canalId: c?.id ?? null, tipo: "VISITA" });
+  if (!previa) await registrarEvento({ paginaId: p.id, canalId: c?.id ?? null, tipo: "VISITA" });
   const cor = corValida(p.cor);
   const iniciais = p.titulo.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   const q = c ? `?c=${encodeURIComponent(c.codigo)}` : "";
@@ -36,7 +37,7 @@ export default async function PaginaLinks({ slug, canal }: { slug: string; canal
         <h1 className="mt-4 text-2xl font-bold tracking-tight text-foreground">{p.titulo}</h1>
         {p.descricao && <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{p.descricao}</p>}
 
-        <nav className="mt-8 flex w-full flex-col gap-3">
+        <nav className={`mt-8 flex w-full flex-col gap-3${previa ? " pointer-events-none" : ""}`}>
           {botoes.map((b, i) => {
             const Ic = ICONE[b.tipo] ?? Globe;
             const principal = b.tipo === "WHATSAPP" && i === 0;

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import PageHeader from "@/components/shared/PageHeader";
 import SelectMenu from "@/components/shared/SelectMenu";
-import { IconeCanal } from "@/components/marketing/ConcorrenteCanais";
+import { IconeCanal, PreviaInstagram, PreviaSite, instaHandle, siteUrl } from "@/components/marketing/ConcorrenteCanais";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -71,6 +71,8 @@ function CanalDialog({ inicial, onClose, onSalvo }: { inicial: FormCanal; onClos
   const [erro, setErro] = useState(""); const [ocupado, setOcupado] = useState(false);
   const set = (p: Partial<FormCanal>) => setF((x) => ({ ...x, ...p }));
   const novo = !f.id;
+  // Prévia ao lado (como nos Competidores): Instagram (embed do perfil) e site.
+  const previa = f.tipo === "INSTAGRAM" ? "ig" : f.tipo === "SITE" ? "site" : null;
 
   async function salvar() {
     setOcupado(true); setErro("");
@@ -93,9 +95,10 @@ function CanalDialog({ inicial, onClose, onSalvo }: { inicial: FormCanal; onClos
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className={previa ? "sm:max-w-4xl" : "sm:max-w-md"}>
         <DialogHeader><DialogTitle>{novo ? "Novo canal" : f.nome}</DialogTitle>
           <DialogDescription>{f.tipo === "WHATSAPP" ? "É o destino dos links: todo canal leva o cliente para este WhatsApp." : "Cada canal ganha o seu link rastreado — use-o só neste lugar."}</DialogDescription></DialogHeader>
+        <div className={cn(previa && "grid gap-5 md:grid-cols-2")}>
         <div className="space-y-3">
           <div><label className={labelCls}>Tipo</label>
             <SelectMenu className="mt-1" value={f.tipo} options={TIPOS_CANAL.map((t) => ({ value: t.value, label: t.label, render: () => <span className="inline-flex items-center gap-2"><IconeCanal tipo={t.value} />{t.label}</span> }))}
@@ -124,6 +127,13 @@ function CanalDialog({ inicial, onClose, onSalvo }: { inicial: FormCanal; onClos
             <Button disabled={ocupado || !f.nome.trim()} onClick={salvar}>{ocupado && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{novo ? "Adicionar" : "Salvar"}</Button>
           </div>
         </div>
+        {previa && (
+          <div className="flex min-h-[420px] flex-col rounded-lg bg-muted/30 p-3">
+            <p className="mb-2 text-[11px] font-semibold uppercase text-muted-foreground">{previa === "ig" ? "Prévia do Instagram" : "Prévia do site"}</p>
+            {previa === "ig" ? <PreviaInstagram handle={instaHandle(f.valor)} /> : <PreviaSite url={siteUrl(f.valor)} />}
+          </div>
+        )}
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -142,6 +152,7 @@ export default function CanaisPage() {
   const [msg, setMsg] = useState<{ ok: boolean; txt: string } | null>(null);
   const [origin, setOrigin] = useState("");
   const ultimaPagina = useRef<Pagina | null>(null);
+  const [previaVer, setPreviaVer] = useState(0);
   useEffect(() => setOrigin(window.location.origin), []);
 
   const carregar = useCallback(async (resetPagina = false) => {
@@ -184,7 +195,7 @@ export default function CanaisPage() {
     const j = await r.json().catch(() => ({}));
     setSalvando(false);
     if (!r.ok) { setMsg({ ok: false, txt: j.error || "Não foi possível salvar." }); return; }
-    setMsg({ ok: true, txt: "Salvo." }); carregar(true);
+    setMsg({ ok: true, txt: "Salvo." }); await carregar(true); setPreviaVer((v) => v + 1);
   }
 
   const abrirCanal = (c: Canal) => setCanalForm({ id: c.id, tipo: c.tipo, nome: c.nome, valor: c.valor ?? "", rotulo: c.rotulo ?? "", naPagina: c.naPagina, codigo: c.codigo, ativo: c.ativo });
@@ -285,7 +296,8 @@ export default function CanaisPage() {
               <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Quem chega pelo link de um canal manda no WhatsApp a mensagem com <b>(ref: CÓDIGO)</b> no fim — o atendente sabe de onde o cliente veio.</p>
             </section>}
 
-            {aba === "pagina" && <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+            {aba === "pagina" && <div className="grid items-start gap-4 xl:grid-cols-[1fr_340px]">
+            <section className="space-y-3 rounded-xl border border-border bg-card p-4">
               <div className="flex items-center gap-2"><h2 className="font-semibold">Página de links</h2>
                 <span className="text-xs text-muted-foreground">o que o cliente vê ao abrir qualquer link — os botões são os canais marcados “botão na página”</span>
                 <span className="flex-1" /><a href={`/l/${d.pagina.slug}`} target="_blank" rel="noopener" data-sem-popup className="inline-flex items-center gap-1 text-sm font-medium text-primary"><ExternalLink className="h-3.5 w-3.5" />Ver página</a></div>
@@ -308,12 +320,20 @@ export default function CanaisPage() {
                 {pagSuja && <Button variant="outline" size="sm" onClick={() => { setPag(d.pagina); setMsg(null); }}>Descartar</Button>}
                 <Button size="sm" disabled={!pagSuja || salvando} onClick={salvarPagina}>{salvando ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Save className="mr-1 h-4 w-4" />}Salvar página</Button>
               </div>
-            </section>}
+            </section>
+            {/* Prévia como o cliente vê (sem contar visita; atualiza ao salvar). */}
+            <div className="mx-auto w-[340px] xl:sticky xl:top-4">
+              <p className="mb-2 text-center text-[11px] font-semibold uppercase text-muted-foreground">Prévia no celular{pagSuja && " — salve para atualizar"}</p>
+              <div className="h-[640px] overflow-hidden rounded-[2.2rem] border-[10px] border-foreground/85 bg-background shadow-lg">
+                <iframe key={previaVer} src={`/l/${d.pagina.slug}?previa=1`} title="Prévia da página de links" className="h-full w-full" />
+              </div>
+            </div>
+            </div>}
           </>
         )}
       </div>
 
-      {canalForm && <CanalDialog inicial={canalForm} onClose={() => setCanalForm(null)} onSalvo={() => { setCanalForm(null); carregar(); }} />}
+      {canalForm && <CanalDialog inicial={canalForm} onClose={() => setCanalForm(null)} onSalvo={() => { setCanalForm(null); carregar().then(() => setPreviaVer((v) => v + 1)); }} />}
       {qr && <QrDialog url={qr.url} nome={qr.nome} onClose={() => setQr(null)} />}
     </div>
   );
