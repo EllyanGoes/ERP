@@ -1,6 +1,7 @@
 # PRD — WhatsApp no ERP (Marketing › Canais, fase 2)
 
 > Status: **rascunho para aprovação** (15/12/2026). Nada implementado.
+> Revisão 15/12: fase 2a passou a ser **somente leitura** (decisão do dono) — sem custo por mensagem.
 > Fase 1 (feita): página de links por empresa, canais com link rastreado, `(ref: CÓDIGO)` na
 > mensagem, lead com canal preenchido ao **colar** a mensagem (ponte manual).
 > Princípio central: **a conversa do cliente é o começo do pedido**. O WhatsApp de vendas
@@ -26,9 +27,9 @@ ERP**, com quatro propriedades:
 
 1. Toda conversa nova cria/atualiza um **lead automaticamente**, com canal (pelo `ref`),
    telefone e nome do perfil — sem ação do atendente.
-2. O atendente **responde pelo ERP** (texto, foto, PDF), com a ficha do cliente/lead ao lado.
-3. Da conversa sai **orçamento e pedido** com o cliente já preenchido, e o PDF volta para a
-   conversa em um clique.
+2. O atendente **vê a conversa no ERP** (somente leitura) com a ficha do cliente/lead ao lado e continua **respondendo pelo celular**.
+3. Da conversa sai **orçamento e pedido** com o cliente já preenchido, e o link do PDF volta
+   para a conversa abrindo o WhatsApp do atendente com a mensagem pronta.
 4. O gestor vê **funil completo por canal**: cliques → conversas → leads → orçamentos →
    pedidos → R$.
 
@@ -44,6 +45,7 @@ depois); ligações de voz.
 | **Um número só** por empresa (WhatsApp Vendas) | Sem roteamento entre números; filas por atendente dentro do mesmo número. |
 | **Sem intermediário** (sem Z-API/Evolution/BSP) | Integração direta com a **API oficial da Meta (WhatsApp Cloud API)**. |
 | Cliente vai **direto ao WhatsApp** (sem formulário antes) | Captura do lead acontece na primeira mensagem recebida. |
+| **ERP só lê** (15/12); atendente responde pelo app | Sem custo por mensagem; requer coexistência; envio de orçamento via `wa.me` + link do PDF. |
 
 ## 3. Personas e usos
 
@@ -72,41 +74,47 @@ depois); ligações de voz.
 
 ## 5. Escopo por fases
 
-### Fase 2a — Caixa + lead automático (MVP)
+### Fase 2a — Espelho somente leitura + lead automático (MVP, **decisão do dono 15/12**)
 
-1. **Conectar o número** (Configurações › WhatsApp, por empresa): cadastro do
-   `phone_number_id`, WABA id, token permanente (System User) — **cifrado no cofre**, nunca
-   exibido de volta; botão "Testar conexão".
-2. **Webhook de entrada** `POST /api/webhooks/whatsapp-cloud`: valida
-   `X-Hub-Signature-256` (app secret), idempotente por `message.id` da Meta, grava mensagem,
-   baixa mídia para o Blob privado, atualiza status de entrega.
-3. **Lead automático**: contato novo → cria Lead (nome do perfil, telefone, canal pelo ref,
-   etapa inicial do funil, observação = 1ª mensagem). Telefone que já é Cliente → liga ao
-   cliente e não cria lead duplicado. Mesmo telefone voltando → mesma conversa/lead.
-4. **Caixa** (Marketing › Atendimento ou módulo próprio "WhatsApp"): lista de conversas
-   (não lidas primeiro), filtro por status/atendente/canal, conversa estilo WhatsApp, envio de
-   texto/foto/PDF, indicador da janela de 24h, respostas rápidas salvas.
-5. **Ficha ao lado**: lead/cliente, canal de origem, pedidos recentes, títulos em aberto,
-   botão "Converter em cliente".
-6. **Atribuição de atendente**: "assumir conversa", transferir, fila "sem dono". Notificação
-   in-app (Notificacao) para conversa nova/sem resposta.
-7. **Métricas na tela de Canais**: coluna **Conversas** por canal; funil
-   cliques → conversas → leads → ganhos.
+> O ERP **só lê**. O atendente continua respondendo pelo **app WhatsApp Business no celular**
+> (ou WhatsApp Web ligado a ele). Assim não há cobrança por mensagem (o ERP não envia nada pela
+> API; receber é grátis) e não há risco de banimento (caminho oficial). Requer **coexistência**
+> (app Business + Cloud API no mesmo número).
 
-### Fase 2b — Pedido pela conversa
+1. **Conectar o número** (Configurações › WhatsApp, por empresa) pelo cadastro incorporado da
+   Meta: no app WhatsApp Business do celular de vendas, ler o QR code da coexistência. Token da
+   Meta **cifrado no cofre**; botão "Testar conexão"; alerta se a conexão cair.
+2. **Webhook** `POST /api/webhooks/whatsapp-cloud`: valida `X-Hub-Signature-256`, idempotente
+   por `message.id`; recebe **mensagens do cliente** e os **ecos das mensagens enviadas pelo
+   app** (o que o atendente respondeu no celular), grava e baixa mídia para o Blob privado.
+   Histórico de até 6 meses importado na conexão.
+3. **Lead automático**: contato novo → cria Lead (nome do perfil, telefone, canal pelo `ref`,
+   etapa inicial, observação = 1ª mensagem). Telefone que já é Cliente → liga ao cliente, sem
+   lead duplicado. Mesmo telefone voltando → mesma conversa/lead.
+4. **Conversas (somente leitura)**: lista e conversa estilo WhatsApp Web dentro do ERP, sem
+   caixa de resposta. Botão **"Responder no WhatsApp"** abre `wa.me/<cliente>` (Web/app).
+   Ficha ao lado: lead/cliente, canal de origem, pedidos recentes, títulos em aberto,
+   "Converter em cliente".
+5. **Métricas**: coluna **Conversas** por canal na tela de Canais; funil
+   cliques → conversas → leads → orçamentos → pedidos → R$; **tempo de primeira resposta**
+   (calculado pelos ecos do app).
+6. **Orçamento pela conversa (sem API)**: na conversa/lead, "Gerar orçamento" abre o pedido
+   com o cliente preenchido; **"Enviar pelo WhatsApp"** abre `wa.me/<cliente>?text=...` com a
+   mensagem pronta e o **link seguro do PDF** (token público revogável, padrão `/externo`). O
+   atendente só aperta enviar no próprio WhatsApp. (O link `wa.me` não anexa arquivo — por isso
+   o PDF vai por link.) Lead → GANHO quando o pedido é confirmado.
 
-1. Botão **"Orçamento"** na conversa abre o pedido (fluxo atual de PedidoVenda) com cliente
-   preenchido; se é lead sem cliente, cria o cliente pelo fluxo de conversão.
-2. **Enviar PDF** do orçamento/pedido na conversa (documento) + link de confirmação.
-3. Lead → **GANHO** quando o pedido é confirmado (ligado por `pedidoVendaId`, já existe).
-4. Catálogo rápido: buscar produto e mandar preço/foto na conversa.
+### Fase 2b — Responder pelo ERP (opcional, só se o dono quiser)
 
-### Fase 2c — Templates e pós-venda
+Caixa de resposta no ERP (texto/foto/PDF, respostas rápidas, assumir/transferir conversa).
+**Cada resposta enviada pelo ERP é cobrada pela Meta** (seção 7). Só entra se o ganho
+(atendimento centralizado, vários atendentes no mesmo número sem compartilhar celular)
+compensar o custo.
 
-1. **Templates aprovados** (Meta) para falar fora da janela de 24h: retomar orçamento,
-   aviso de entrega/minuta saindo, 2ª via de boleto/PIX, lembrete de vencimento.
-2. Disparo a partir dos processos (entrega, CR) com opt-in do cliente.
-3. Relatório de tempo de resposta e SLA por atendente.
+### Fase 2c — Templates e pós-venda (opcional)
+
+Templates aprovados para falar fora da janela de 24h (retomar orçamento, aviso de entrega,
+2ª via de boleto/PIX), com opt-in e teto de custo mensal.
 
 ## 6. Modelo de dados (proposta)
 
@@ -197,6 +205,7 @@ WaRespostaRapida  id, empresaId, atalho, texto
 
 | Risco | Mitigação |
 |---|---|
+| App precisa ser aberto a cada ~14 dias na coexistência (a confirmar) | Uso diário do celular de vendas já cobre; alerta no ERP se a conexão cair. |
 | Coexistência indisponível para o número | Atender 100% pelo ERP (desktop + app mobile do ERP); avisar o time antes da migração. |
 | Bloqueio/qualidade do número pela Meta | Não fazer disparo em massa; templates só com opt-in; monitorar quality rating. |
 | Verificação de empresa na Meta demora | Começar o cadastro do Business Manager antes do desenvolvimento. |
@@ -206,6 +215,6 @@ WaRespostaRapida  id, empresaId, atalho, texto
 ## 13. Ordem sugerida
 
 1. Dono responde a seção 11 e cria/confirma o Business Manager (em paralelo).
-2. Fase 2a (caixa + lead automático) — entrega o principal: **lead com canal sem digitar**.
-3. Fase 2b (pedido pela conversa).
-4. Fase 2c (templates/pós-venda), depois de confirmar custos.
+2. Fase 2a (espelho somente leitura + lead automático + orçamento via `wa.me`) — entrega o
+   principal: **lead com canal sem digitar, custo zero**.
+3. Fase 2b (responder pelo ERP) e 2c (templates) só se o dono decidir, depois de medir custos.
