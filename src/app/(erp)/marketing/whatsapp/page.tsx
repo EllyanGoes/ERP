@@ -33,6 +33,7 @@ type Detalhe = {
 type Conexao = {
   data: { phoneNumberId: string; wabaId: string | null; numeroExibicao: string | null; temToken: boolean; ativo: boolean; ultimoEventoEm: string | null } | null;
   webhook: { url: string; verifyTokenConfigurado: boolean; appSecretConfigurado: boolean; campos: string[] };
+  meta: { appId: string | null; configId: string | null };
 };
 
 const hora = (iso: string | null) => {
@@ -58,6 +59,69 @@ function Midia({ m }: { m: Mensagem }) {
   return <a href={url} target="_blank" rel="noopener" data-sem-popup className="inline-flex items-center gap-2 rounded-md bg-background/60 px-2 py-1.5 text-sm underline-offset-2 hover:underline"><Ic className="h-4 w-4" />{m.midiaNome || "Abrir arquivo"}</a>;
 }
 
+// SDK da Meta (cadastro incorporado). Carrega uma vez, só nesta aba.
+type FBSdk = { init: (o: object) => void; login: (cb: (r: { authResponse?: { code?: string } }) => void, o: object) => void };
+function carregarSdk(appId: string): Promise<FBSdk> {
+  const w = window as unknown as { FB?: FBSdk; fbAsyncInit?: () => void };
+  if (w.FB) return Promise.resolve(w.FB);
+  return new Promise((ok, erro) => {
+    w.fbAsyncInit = () => { w.FB!.init({ appId, autoLogAppEvents: true, xfbml: false, version: "v21.0" }); ok(w.FB!); };
+    const sc = document.createElement("script");
+    sc.src = "https://connect.facebook.net/pt_BR/sdk.js"; sc.async = true; sc.crossOrigin = "anonymous";
+    sc.onerror = () => erro(new Error("Não carregou o SDK da Meta (bloqueador de anúncios?)."));
+    document.body.appendChild(sc);
+  });
+}
+
+// Botão "Conectar pelo app WhatsApp Business": abre o cadastro da Meta no modo
+// coexistência (QR code no celular). O número continua no app do celular.
+function ConectarPeloApp({ appId, configId, onConectado }: { appId: string; configId: string; onConectado: () => void }) {
+  const [st, setSt] = useState<{ ok?: boolean; txt: string } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  async function conectar() {
+    setOcupado(true); setSt({ txt: "Abrindo a janela da Meta…" });
+    let ids: { waba_id?: string; phone_number_id?: string } = {};
+    let fase = "";
+    const ouvir = (ev: MessageEvent) => {
+      if (!/facebook\.com$/.test(new URL(ev.origin).hostname)) return;
+      try {
+        const d = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+        if (d?.type !== "WA_EMBEDDED_SIGNUP") return;
+        fase = d.event ?? "";
+        if (d.data?.waba_id) ids = d.data;
+        if (fase === "CANCEL") setSt({ ok: false, txt: `Cancelado${d.data?.current_step ? ` na etapa ${d.data.current_step}` : ""}.` });
+      } catch { /* mensagens de outros widgets do Facebook */ }
+    };
+    window.addEventListener("message", ouvir);
+    try {
+      const FB = await carregarSdk(appId);
+      const code = await new Promise<string | null>((ok) => FB.login((r) => ok(r.authResponse?.code ?? null), {
+        config_id: configId, response_type: "code", override_default_response_type: true,
+        extras: { setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" },
+      }));
+      await new Promise((r) => setTimeout(r, 800)); // a mensagem com os ids chega logo após o login
+      if (!code || !ids.waba_id || !ids.phone_number_id) {
+        setSt((x) => x?.ok === false ? x : { ok: false, txt: "A conexão não terminou. Tente de novo e vá até o QR code." }); return;
+      }
+      setSt({ txt: "Guardando a conexão…" });
+      const r = await fetch("/api/whatsapp/conexao/meta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, wabaId: ids.waba_id, phoneNumberId: ids.phone_number_id }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setSt({ ok: false, txt: j.error || "Não foi possível salvar." }); return; }
+      setSt({ ok: true, txt: `Conectado${j.numeroExibicao ? ` — ${j.numeroExibicao}` : ""}.${j.webhookAssinado ? "" : ` Atenção: webhook não assinado (${j.avisoWebhook ?? "?"}).`} Histórico: ${j.sincronizacao?.historico === "ok" ? "importando" : j.sincronizacao?.historico}.` });
+      onConectado();
+    } catch (e) {
+      setSt({ ok: false, txt: e instanceof Error ? e.message : "Erro ao conectar." });
+    } finally { window.removeEventListener("message", ouvir); setOcupado(false); }
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-success/40 bg-success/5 p-3">
+      <Button className="bg-success text-white hover:bg-success/90" disabled={ocupado} onClick={conectar}>{ocupado ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <MessageCircle className="mr-1 h-4 w-4" />}Conectar pelo app WhatsApp Business</Button>
+      <p className="text-xs text-muted-foreground">Abre a janela da Meta: escolha o portfólio da empresa, aceite os termos e leia o QR code com o WhatsApp Business do celular de vendas. O número continua funcionando no celular.</p>
+      {st && <p className={cn("text-sm", st.ok === true ? "text-success" : st.ok === false ? "text-danger" : "text-muted-foreground")}>{st.txt}</p>}
+    </div>
+  );
+}
+
 function ConexaoTab() {
   const [c, setC] = useState<Conexao | null>(null);
   const [f, setF] = useState({ phoneNumberId: "", wabaId: "", token: "" });
@@ -79,6 +143,10 @@ function ConexaoTab() {
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="space-y-3 rounded-xl border border-border bg-card p-4">
         <h2 className="font-semibold">Número desta empresa</h2>
+        {c.meta.appId && c.meta.configId
+          ? <ConectarPeloApp appId={c.meta.appId} configId={c.meta.configId} onConectado={carregar} />
+          : <p className="rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">Botão de conexão pelo app: falta configurar META_APP_ID e META_WA_CONFIG_ID no servidor.</p>}
+        <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ou manualmente</p>
         <p className="text-xs text-muted-foreground">Dados do app da Meta (developers.facebook.com › seu app › WhatsApp › Configuração da API). O token fica cifrado e serve só para baixar fotos/áudios/documentos — o ERP não envia mensagens.</p>
         <div><label className="text-xs font-semibold uppercase tracking-wide">ID do número de telefone</label><Input className="mt-1 font-mono" value={f.phoneNumberId} onChange={(e) => setF({ ...f, phoneNumberId: e.target.value.replace(/\D/g, "") })} placeholder="1234567890…" /></div>
         <div><label className="text-xs font-semibold uppercase tracking-wide">ID da conta do WhatsApp Business (WABA)</label><Input className="mt-1 font-mono" value={f.wabaId} onChange={(e) => setF({ ...f, wabaId: e.target.value.replace(/\D/g, "") })} /></div>

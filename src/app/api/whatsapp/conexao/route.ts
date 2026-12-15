@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
       appSecretConfigurado: !!process.env.META_APP_SECRET,
       campos: ["messages", "smb_message_echoes", "history"],
     },
+    // Cadastro incorporado (botão "Conectar pelo app"): ids públicos do app da Meta.
+    meta: { appId: process.env.META_APP_ID ?? null, configId: process.env.META_WA_CONFIG_ID ?? null },
   });
 }
 
