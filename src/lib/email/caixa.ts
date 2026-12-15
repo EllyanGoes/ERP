@@ -21,7 +21,7 @@ export function caixaPublica(c: CaixaEmail) {
 }
 
 type Guard =
-  | { ok: true; caixa: CaixaEmail; userId: string; admin: boolean }
+  | { ok: true; caixa: CaixaEmail; userId: string; userNome: string; admin: boolean }
   | { ok: false; response: NextResponse };
 
 /** Guard das rotas de uma caixa: sessão + estar entre os usuários da caixa. */
@@ -34,7 +34,7 @@ export async function requireCaixa(id: string): Promise<Guard> {
     return { ok: false, response: NextResponse.json({ error: "Você não tem acesso a esta caixa." }, { status: 403 }) };
   }
   if (!caixa.senha) return { ok: false, response: NextResponse.json({ error: "Senha da caixa ainda não informada (Configurar caixas)." }, { status: 409 }) };
-  return { ok: true, caixa, userId: auth.session.sub, admin: auth.session.perfil === "ADMIN" };
+  return { ok: true, caixa, userId: auth.session.sub, userNome: auth.session.nome, admin: auth.session.perfil === "ADMIN" };
 }
 
 /** Abre a conexão IMAP, roda fn e fecha (serverless: uma conexão por request). */

@@ -7664,6 +7664,29 @@ model CaixaEmail {
   criadoPorId String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  descadastros EmailDescadastro[]
+}
+
+// Cancelamento de inscrição (List-Unsubscribe) feito pelo leitor do ERP.
+// metodo: UM_CLIQUE (POST RFC 8058) | EMAIL (mailto) | LINK (aberto no navegador).
+// status: OK | FALHA | LINK_ABERTO (o usuário termina no site do remetente).
+model EmailDescadastro {
+  id            String     @id @default(cuid())
+  caixaId       String
+  remetente     String
+  remetenteNome String?
+  assunto       String?
+  metodo        String
+  destino       String
+  status        String
+  erro          String?
+  usuarioId     String?
+  usuarioNome   String?
+  createdAt     DateTime   @default(now())
+  caixa         CaixaEmail @relation(fields: [caixaId], references: [id], onDelete: Cascade)
+
+  @@index([caixaId, createdAt])
+  @@index([remetente])
 }
 
 // ── RH: ciclo de vida do colaborador (docs/rh-ciclo-vida-prd.md) ─────────────
