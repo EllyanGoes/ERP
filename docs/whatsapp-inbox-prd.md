@@ -148,12 +148,16 @@ WaRespostaRapida  id, empresaId, atalho, texto
   para o número de vendas**. Se disponível: o time pode continuar usando o app no celular e
   as mensagens aparecem no ERP também (histórico de até 6 meses pode ser sincronizado). Se
   não: o número sai do app e passa a ser atendido só pelo ERP (e pelo app mobile do ERP).
-- **Custo** — a Meta cobra **por mensagem entregue** desde jul/2025, por categoria (marketing,
-  utilidade, autenticação, serviço) e país; valores no Brasil em BRL na tabela oficial.
-  Referência de mercado (a confirmar na tabela da Meta): marketing ≈ US$ 0,06–0,07,
-  utilidade ≈ US$ 0,007–0,008 por mensagem. Respostas do atendente dentro da conversa aberta
-  pelo cliente historicamente são gratuitas ou de custo baixo — **confirmar a regra vigente**
-  antes de ativar a fase 2c (templates).
+- **Custo (atualizado 15/12)** — a Meta cobra a **empresa** (cartão no Business Manager), **por
+  mensagem entregue**, por categoria e país. Desde **1º/10/2026** as respostas dentro da janela
+  de 24h (antes grátis) **também são cobradas**, a preço de utilidade (Brasil ≈ US$ 0,007–0,008
+  por mensagem, ≈ R$ 0,04 — confirmar na tabela oficial em BRL). Mensagens do cliente são
+  grátis. Exceção: janela aberta por **anúncio Clicar-para-WhatsApp** é gratuita. Templates
+  fora da janela: utilidade ≈ R$ 0,04, marketing ≈ R$ 0,35.
+  Estimativa: 30 conversas/dia × 8 respostas ≈ R$ 10/dia ≈ R$ 200–250/mês.
+  Com **coexistência**, respostas enviadas pelo **app** no celular continuam grátis; só as
+  enviadas pelo ERP são cobradas. A caixa deve mostrar o **custo estimado do mês** e
+  incentivar resposta única em vez de várias mensagens curtas.
 
 ## 8. Permissões
 
