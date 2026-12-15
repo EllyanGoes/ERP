@@ -4548,11 +4548,20 @@ model LinkBotao {
   @@index([paginaId])
 }
 
+// Canal da empresa (gestão de canais, como os canais dos Competidores): onde a
+// empresa está (Instagram, Google, site, anúncio, QR…) e o WhatsApp de destino.
+// Cada canal tem o seu link rastreado (/l/<slug>/<codigo>); naPagina = vira
+// botão da página de links (WhatsApp primeiro, botão principal).
 model LinkCanal {
   id         String       @id @default(cuid())
   paginaId   String
+  tipo       String       @default("OUTRO") // TIPOS_CANAL em lib/marketing/links.ts
   codigo     String // curto, na URL e na mensagem do WhatsApp (ig-bio)
   nome       String // "Instagram — bio"
+  valor      String? // @perfil / URL / número / endereço
+  rotulo     String? // texto do botão na página (vazio = nome)
+  naPagina   Boolean      @default(false)
+  ordem      Int          @default(0)
   campanhaId String?
   ativo      Boolean      @default(true)
   createdAt  DateTime     @default(now())
@@ -4569,6 +4578,7 @@ model LinkEvento {
   paginaId  String
   canalId   String?
   botaoId   String?
+  destinoId String? // CLIQUE: canal-botão clicado (canalId = canal de origem)
   tipo      String
   visitante String
   origem    String? // host do referrer (instagram.com, l.facebook.com…)

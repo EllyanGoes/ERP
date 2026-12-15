@@ -4,7 +4,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { Globe, Link2, MapPin, MessageCircle, Phone } from "lucide-react";
+import { Camera, Globe, Link2, Mail, MapPin, MessageCircle, Phone, ShoppingBag, ThumbsUp } from "lucide-react";
 import { paginaPublica, registrarEvento } from "@/lib/marketing/links";
 
 export const carregarPagina = cache((slug: string, canal: string | null) => paginaPublica(slug, canal));
@@ -15,13 +15,13 @@ export async function metadataPagina(slug: string, canal: string | null): Promis
   return { title: d.pagina.titulo, description: d.pagina.descricao ?? undefined };
 }
 
-const ICONE: Record<string, typeof Globe> = { WHATSAPP: MessageCircle, URL: Globe, INSTAGRAM: Link2, MAPA: MapPin, TELEFONE: Phone };
+const ICONE: Record<string, typeof Globe> = { WHATSAPP: MessageCircle, INSTAGRAM: Camera, FACEBOOK: ThumbsUp, GOOGLE: MapPin, SITE: Globe, LOCALIZACAO: MapPin, MARKETPLACE: ShoppingBag, TELEFONE: Phone, EMAIL: Mail, OUTRO: Link2 };
 const corValida = (c: string | null) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : "#ea580c");
 
 export default async function PaginaLinks({ slug, canal }: { slug: string; canal: string | null }) {
   const d = await carregarPagina(slug, canal);
   if (!d) notFound();
-  const { pagina: p, canal: c } = d;
+  const { pagina: p, canal: c, botoes } = d;
   await registrarEvento({ paginaId: p.id, canalId: c?.id ?? null, tipo: "VISITA" });
   const cor = corValida(p.cor);
   const iniciais = p.titulo.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
@@ -37,20 +37,20 @@ export default async function PaginaLinks({ slug, canal }: { slug: string; canal
         {p.descricao && <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{p.descricao}</p>}
 
         <nav className="mt-8 flex w-full flex-col gap-3">
-          {p.botoes.map((b, i) => {
+          {botoes.map((b, i) => {
             const Ic = ICONE[b.tipo] ?? Globe;
-            const principal = b.tipo === "WHATSAPP" && i === p.botoes.findIndex((x) => x.tipo === "WHATSAPP");
+            const principal = b.tipo === "WHATSAPP" && i === 0;
             return (
               <a key={b.id} href={`/l/${p.slug}/ir/${b.id}${q}`} rel="noopener"
                 className={principal
                   ? "flex min-h-[56px] items-center justify-center gap-2.5 rounded-2xl px-5 text-base font-semibold text-white shadow-sm active:scale-[.98]"
                   : "flex min-h-[56px] items-center justify-center gap-2.5 rounded-2xl border border-border bg-card px-5 text-base font-medium text-foreground shadow-sm active:scale-[.98]"}
                 style={principal ? { backgroundColor: "#16a34a" } : undefined}>
-                <Ic className="h-5 w-5 shrink-0" />{b.rotulo}
+                <Ic className="h-5 w-5 shrink-0" />{b.rotulo || b.nome}
               </a>
             );
           })}
-          {p.botoes.length === 0 && <p className="text-sm text-muted-foreground">Em breve.</p>}
+          {botoes.length === 0 && <p className="text-sm text-muted-foreground">Em breve.</p>}
         </nav>
 
         <p className="mt-10 text-xs text-muted-foreground">{p.empresa.nomeFantasia || p.empresa.razaoSocial}</p>

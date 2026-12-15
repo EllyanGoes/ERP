@@ -180,7 +180,7 @@ export const mainModules: Module[] = [
           { href: "/marketing/campanhas", label: "Campanhas",        icon: Megaphone },
           { href: "/marketing/leads",     label: "Leads",            icon: UserPlus },
           { href: "/marketing/sites",     label: "Sites Rastreados", icon: Globe },
-          { href: "/marketing/links",     label: "Página de Links",  icon: Link2 },
+          { href: "/marketing/canais",    label: "Canais",           icon: Link2 },
         ],
       },
       {

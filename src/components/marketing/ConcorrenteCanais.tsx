@@ -9,7 +9,7 @@ import { CANAIS_AQUISICAO, labelCanal, ehCanalLocal } from "@/lib/canais-aquisic
 import EscClose from "@/components/shared/EscClose";
 import {
   Plus, Trash2, Loader2, X, Share2, Pencil, ExternalLink, CheckCircle2,
-  MessageCircle, Send, Camera, ThumbsUp, Globe, Mail, Phone, Store, MapPin, ShoppingBag, Users, Link2,
+  MessageCircle, Send, Camera, ThumbsUp, Globe, Mail, Phone, Store, MapPin, ShoppingBag, Users, Link2, Megaphone, QrCode,
 } from "lucide-react";
 
 const LocalizacaoMapa = dynamic(() => import("@/components/shared/LocalizacaoMapa"), { ssr: false });
@@ -47,6 +47,8 @@ const ICONES: Record<string, { Icon: React.ComponentType<{ className?: string }>
   GOOGLE:      { Icon: MapPin, cor: "text-red-600 dark:text-red-400" },
   MARKETPLACE: { Icon: ShoppingBag, cor: "text-orange-600 dark:text-orange-400" },
   INDICACAO:   { Icon: Users, cor: "text-violet-600 dark:text-violet-400" },
+  ANUNCIO:     { Icon: Megaphone, cor: "text-rose-600 dark:text-rose-400" },
+  IMPRESSO:    { Icon: QrCode, cor: "text-slate-600 dark:text-slate-400" },
   OUTRO:       { Icon: Link2, cor: "text-muted-foreground" },
 };
 export function IconeCanal({ tipo, className }: { tipo: string; className?: string }) {
