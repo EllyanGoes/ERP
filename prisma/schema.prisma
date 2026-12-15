@@ -2000,6 +2000,7 @@ model Empresa {
   campanhas                     Campanha[]
   leadsMarketing                Lead[]
   linkPaginas                   LinkPagina[]
+  waNumeros                     WaNumero[]
   lancamentosMetrica            LancamentoManualMetrica[]
   empresaDrive                  EmpresaDrive?
   contratos                     Contrato[]
@@ -4484,6 +4485,7 @@ model Lead {
   cliente       Cliente?     @relation(fields: [clienteId], references: [id])
   pedidoVenda   PedidoVenda? @relation(fields: [pedidoVendaId], references: [id])
   eventos       LeadEvento[]
+  waContatos    WaContato[]
 
   @@index([status])
   @@index([etapaId])
@@ -4557,22 +4559,23 @@ model LinkBotao {
 // Cada canal tem o seu link rastreado (/l/<slug>/<codigo>); naPagina = vira
 // botão da página de links (WhatsApp primeiro, botão principal).
 model LinkCanal {
-  id         String       @id @default(cuid())
-  paginaId   String
-  tipo       String       @default("OUTRO") // TIPOS_CANAL em lib/marketing/links.ts
-  codigo     String // curto, na URL e na mensagem do WhatsApp (ig-bio)
-  nome       String // "Instagram — bio"
-  valor      String? // @perfil / URL / número / endereço
-  rotulo     String? // texto do botão na página (vazio = nome)
-  naPagina   Boolean      @default(false)
-  ordem      Int          @default(0)
-  campanhaId String?
-  ativo      Boolean      @default(true)
-  createdAt  DateTime     @default(now())
-  leads      Lead[]
-  pagina     LinkPagina   @relation(fields: [paginaId], references: [id], onDelete: Cascade)
-  campanha   Campanha?    @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
-  eventos    LinkEvento[]
+  id          String       @id @default(cuid())
+  paginaId    String
+  tipo        String       @default("OUTRO") // TIPOS_CANAL em lib/marketing/links.ts
+  codigo      String // curto, na URL e na mensagem do WhatsApp (ig-bio)
+  nome        String // "Instagram — bio"
+  valor       String? // @perfil / URL / número / endereço
+  rotulo      String? // texto do botão na página (vazio = nome)
+  naPagina    Boolean      @default(false)
+  ordem       Int          @default(0)
+  campanhaId  String?
+  ativo       Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  leads       Lead[]
+  waConversas WaConversa[]
+  pagina      LinkPagina   @relation(fields: [paginaId], references: [id], onDelete: Cascade)
+  campanha    Campanha?    @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
+  eventos     LinkEvento[]
 
   @@unique([paginaId, codigo])
 }
@@ -8190,4 +8193,78 @@ model RhCandidaturaEvento {
   candidatura     RhCandidatura @relation(fields: [candidaturaId], references: [id], onDelete: Cascade)
 
   @@index([candidaturaId, data])
+}
+
+// ─── WhatsApp (espelho somente leitura via Cloud API + coexistência) ─────────
+// docs/whatsapp-inbox-prd.md fase 2a. O ERP só LÊ: mensagens do cliente e ecos
+// do que o atendente respondeu pelo app. Lead nasce sozinho com o canal (ref).
+model WaNumero {
+  id             String       @id @default(cuid())
+  empresaId      String       @unique
+  phoneNumberId  String       @unique // id do número na Meta (metadata.phone_number_id)
+  wabaId         String?
+  numeroExibicao String? // "+55 96 99110-1397"
+  tokenCifrado   String? // System User token (cofre); só p/ baixar mídia
+  ativo          Boolean      @default(true)
+  ultimoEventoEm DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @default(now()) @updatedAt
+  criadoPor      String?
+  atualizadoPor  String?
+  empresa        Empresa      @relation(fields: [empresaId], references: [id])
+  conversas      WaConversa[]
+}
+
+model WaContato {
+  id         String       @id @default(cuid())
+  empresaId  String
+  telefone   String // wa_id (só dígitos, com DDI)
+  nomePerfil String?
+  leadId     String?
+  clienteId  String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @default(now()) @updatedAt
+  lead       Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  conversas  WaConversa[]
+
+  @@unique([empresaId, telefone])
+  @@index([clienteId])
+}
+
+model WaConversa {
+  id                 String       @id @default(cuid())
+  empresaId          String
+  numeroId           String
+  contatoId          String       @unique // uma conversa por contato (por empresa)
+  canalOrigemId      String? // LinkCanal do 1º ref
+  ultimaMensagemEm   DateTime?
+  ultimaDoClienteEm  DateTime?
+  primeiraRespostaEm DateTime? // 1º eco do atendente depois da 1ª msg do cliente
+  naoLidas           Int          @default(0)
+  createdAt          DateTime     @default(now())
+  numero             WaNumero     @relation(fields: [numeroId], references: [id], onDelete: Cascade)
+  contato            WaContato    @relation(fields: [contatoId], references: [id], onDelete: Cascade)
+  canalOrigem        LinkCanal?   @relation(fields: [canalOrigemId], references: [id], onDelete: SetNull)
+  mensagens          WaMensagem[]
+
+  @@index([empresaId, ultimaMensagemEm])
+}
+
+model WaMensagem {
+  id         String     @id @default(cuid())
+  conversaId String
+  metaId     String     @unique // id da Meta (idempotência)
+  direcao    String // IN (cliente) | OUT (empresa, eco do app)
+  tipo       String // text | image | document | audio | video | sticker | location | button | interactive | outro
+  texto      String?
+  midiaId    String? // id da mídia na Meta (baixada sob demanda)
+  midiaPath  String? // /api/arquivos/... depois de baixada
+  midiaMime  String?
+  midiaNome  String?
+  enviadaEm  DateTime
+  historico  Boolean    @default(false) // veio da sincronização de histórico
+  createdAt  DateTime   @default(now())
+  conversa   WaConversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+
+  @@index([conversaId, enviadaEm])
 }

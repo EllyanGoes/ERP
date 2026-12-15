@@ -60,6 +60,7 @@ export const MODULOS: ModuloDef[] = [
       { key: "leads",        label: "Leads",                      acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "sites",        label: "Sites Rastreados",           acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "canais",       label: "Canais da empresa",          acoes: ["ver", "inserir", "editar", "excluir"] },
+      { key: "whatsapp",     label: "WhatsApp (espelho)",         acoes: ["ver", "editar"] },
       { key: "precos-mercado", label: "Preço de Mercado (IC)",    acoes: ["ver"] },
     ],
   },

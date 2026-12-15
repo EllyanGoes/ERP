@@ -65,8 +65,10 @@ export default function LeadsPage() {
   const [canalId, setCanalId] = usePersistedState("mkt-leads-canal", "");
   const [canais, setCanais] = useState<ComboboxOption[]>([]);
   useEffect(() => {
-    const doLink = new URLSearchParams(window.location.search).get("canal");
+    const qs = new URLSearchParams(window.location.search);
+    const doLink = qs.get("canal");
     if (doLink) setCanalId(doLink);
+    if (qs.get("lead")) setLeadId(qs.get("lead")); // vindo do WhatsApp
     fetch("/api/marketing/canais/lista").then((r) => r.json())
       .then((j) => setCanais((j.data ?? []).map((c: { id: string; nome: string }) => ({ value: c.id, label: c.nome }))))
       .catch(() => {});

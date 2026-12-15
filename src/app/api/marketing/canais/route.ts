@@ -25,7 +25,13 @@ export async function GET(req: NextRequest) {
   const whatsIds = canais.filter((c) => c.tipo === "WHATSAPP").map((c) => c.id);
   const botoesWhats = (await db.linkBotao.findMany({ where: { paginaId: pagina.id, tipo: "WHATSAPP" }, select: { id: true } })).map((b) => b.id);
   const idsCanais = canais.map((c) => c.id);
-  const [visitas, pessoas, cliques, destinos, origens, serie, leads, ganhos] = await Promise.all([
+  // "Foram ao WhatsApp" = PESSOAS distintas (clicar 2× não infla a conversão).
+  const alvosWhats = [...whatsIds, ...botoesWhats];
+  const pessoasWhats = alvosWhats.length
+    ? await db.$queryRaw<{ canalId: string | null; n: bigint }[]>`select "canalId", count(distinct visitante) n from "LinkEvento"
+        where "paginaId"=${pagina.id} and tipo='CLIQUE' and "createdAt">=${desde} and (coalesce("destinoId",'') = any(${alvosWhats}) or coalesce("botaoId",'') = any(${alvosWhats})) group by 1`
+    : [];
+  const [visitas, pessoas, cliques, destinos, origens, serie, leads, conversas, ganhos] = await Promise.all([
     db.linkEvento.groupBy({ by: ["canalId"], where: { ...where, tipo: "VISITA" }, _count: true }),
     db.$queryRaw<{ canalId: string | null; n: bigint }[]>`select "canalId", count(distinct visitante) n from "LinkEvento" where "paginaId"=${pagina.id} and tipo='VISITA' and "createdAt">=${desde} group by 1`,
     db.linkEvento.groupBy({
@@ -36,14 +42,16 @@ export async function GET(req: NextRequest) {
     db.linkEvento.groupBy({ by: ["origem"], where: { ...where, tipo: "VISITA", origem: { not: null } }, _count: true, orderBy: { _count: { origem: "desc" } }, take: 8 }),
     db.$queryRaw<{ dia: string; tipo: string; n: bigint }[]>`select to_char(("createdAt" at time zone 'UTC' at time zone 'America/Belem')::date,'YYYY-MM-DD') dia, tipo, count(*) n from "LinkEvento" where "paginaId"=${pagina.id} and "createdAt">=${desde} group by 1,2 order by 1`,
     db.lead.groupBy({ by: ["linkCanalId"], where: { ativo: true, empresaId, linkCanalId: { in: idsCanais.length ? idsCanais : ["-"] }, createdAt: { gte: desde } }, _count: true }),
+    db.waConversa.groupBy({ by: ["canalOrigemId"], where: { empresaId, canalOrigemId: { in: idsCanais.length ? idsCanais : ["-"] }, createdAt: { gte: desde } }, _count: true }),
     db.lead.groupBy({ by: ["linkCanalId"], where: { ativo: true, empresaId, status: "GANHO", linkCanalId: { in: idsCanais.length ? idsCanais : ["-"] }, createdAt: { gte: desde } }, _count: true }),
   ]);
   const met = (cid: string | null) => ({
+    conversas: cid ? conversas.find((v) => v.canalOrigemId === cid)?._count ?? 0 : 0,
     leads: cid ? leads.find((v) => v.linkCanalId === cid)?._count ?? 0 : 0,
     ganhos: cid ? ganhos.find((v) => v.linkCanalId === cid)?._count ?? 0 : 0,
     visitas: visitas.find((v) => v.canalId === cid)?._count ?? 0,
     pessoas: Number(pessoas.find((v) => v.canalId === cid)?.n ?? 0),
-    whatsapp: cliques.find((v) => v.canalId === cid)?._count ?? 0,
+    whatsapp: Number(pessoasWhats.find((v) => v.canalId === cid)?.n ?? 0),
     // Link direto do WhatsApp grava CLIQUE com origem = destino = o próprio canal; não é clique na página.
     cliquesNaPagina: cid
       ? (destinos.find((v) => v.destinoId === cid)?._count ?? 0) - (whatsIds.includes(cid) ? cliques.find((v) => v.canalId === cid)?._count ?? 0 : 0)

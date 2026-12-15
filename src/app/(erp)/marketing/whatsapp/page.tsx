@@ -1,0 +1,255 @@
+"use client";
+
+// Marketing › WhatsApp — espelho SOMENTE LEITURA do WhatsApp de vendas da
+// empresa ativa (Cloud API + coexistência). O atendente responde pelo app no
+// celular; aqui o ERP mostra as conversas, o lead criado sozinho (com o canal
+// do "(ref: …)") e leva ao WhatsApp para responder. docs/whatsapp-inbox-prd.md
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PageHeader from "@/components/shared/PageHeader";
+import { IconeCanal } from "@/components/marketing/ConcorrenteCanais";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { usePersistedState } from "@/lib/use-persisted-state";
+import { useTabTitle } from "@/lib/tabs-context";
+import { formatarTelefone } from "@/lib/marketing/mensagem-whatsapp";
+import { cn, formatBRL } from "@/lib/utils";
+import { CheckCircle2, Copy, ExternalLink, FileText, Image as ImageIcon, Loader2, MapPin, MessageCircle, Mic, Search, Send, ShieldCheck, Video } from "lucide-react";
+
+type Ultima = { texto: string | null; tipo: string; direcao: string } | null;
+type ItemConversa = {
+  id: string; telefone: string; nome: string | null; nomePerfil: string | null;
+  lead: { id: string; nome: string; status: string } | null; clienteId: string | null;
+  canal: { nome: string; tipo: string } | null; naoLidas: number; ultimaMensagemEm: string | null; ultima: Ultima;
+};
+type Mensagem = { id: string; direcao: string; tipo: string; texto: string | null; midiaId: string | null; midiaMime: string | null; midiaNome: string | null; enviadaEm: string; historico: boolean };
+type Detalhe = {
+  id: string; primeiraRespostaEm: string | null; createdAt: string;
+  contato: { telefone: string; nomePerfil: string | null; lead: { id: string; nome: string; status: string; etapa: { nome: string } | null; linkCanal: { nome: string; tipo: string } | null } | null };
+  canalOrigem: { nome: string; tipo: string; codigo: string } | null;
+  mensagens: Mensagem[];
+  cliente: { id: string; razaoSocial: string; nomeFantasia: string | null } | null;
+  pedidos: { id: string; numero: string | null; status: string; valorTotal: string | number; createdAt: string }[];
+};
+type Conexao = {
+  data: { phoneNumberId: string; wabaId: string | null; numeroExibicao: string | null; temToken: boolean; ativo: boolean; ultimoEventoEm: string | null } | null;
+  webhook: { url: string; verifyTokenConfigurado: boolean; appSecretConfigurado: boolean; campos: string[] };
+};
+
+const hora = (iso: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso); const hoje = new Date();
+  return d.toDateString() === hoje.toDateString() ? d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+};
+const ICONE_TIPO: Record<string, typeof FileText> = { image: ImageIcon, video: Video, audio: Mic, voice: Mic, document: FileText, location: MapPin };
+const resumo = (u: Ultima) => (!u ? "" : u.texto || ({ image: "Foto", video: "Vídeo", audio: "Áudio", voice: "Áudio", document: "Documento", sticker: "Figurinha", location: "Localização" } as Record<string, string>)[u.tipo] || "Mensagem");
+const waLink = (tel: string) => `https://wa.me/${tel.replace(/\D/g, "")}`;
+
+function Copiar({ texto }: { texto: string }) {
+  const [ok, setOk] = useState(false);
+  return <button type="button" className="rounded p-1 text-muted-foreground hover:bg-muted" onClick={async () => { await navigator.clipboard.writeText(texto).catch(() => null); setOk(true); setTimeout(() => setOk(false), 1500); }}>{ok ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}</button>;
+}
+
+function Midia({ m }: { m: Mensagem }) {
+  const url = `/api/whatsapp/midia/${m.id}`;
+  if (m.tipo === "image" || m.tipo === "sticker") return <a href={url} target="_blank" rel="noopener" data-sem-popup><img src={url} alt="" className="max-h-64 rounded-md" loading="lazy" /></a>;
+  if (m.tipo === "audio" || m.tipo === "voice") return <audio controls src={url} className="max-w-[260px]" preload="none" />;
+  if (m.tipo === "video") return <video controls src={url} className="max-h-64 rounded-md" preload="none" />;
+  const Ic = ICONE_TIPO[m.tipo] ?? FileText;
+  return <a href={url} target="_blank" rel="noopener" data-sem-popup className="inline-flex items-center gap-2 rounded-md bg-background/60 px-2 py-1.5 text-sm underline-offset-2 hover:underline"><Ic className="h-4 w-4" />{m.midiaNome || "Abrir arquivo"}</a>;
+}
+
+function ConexaoTab() {
+  const [c, setC] = useState<Conexao | null>(null);
+  const [f, setF] = useState({ phoneNumberId: "", wabaId: "", token: "" });
+  const [msg, setMsg] = useState<{ ok: boolean; txt: string } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const carregar = useCallback(() => fetch("/api/whatsapp/conexao").then((r) => r.json()).then((j: Conexao) => { setC(j); setF((x) => ({ ...x, phoneNumberId: j.data?.phoneNumberId ?? "", wabaId: j.data?.wabaId ?? "" })); }), []);
+  useEffect(() => { carregar(); }, [carregar]);
+  async function salvar() {
+    setOcupado(true); setMsg(null);
+    const r = await fetch("/api/whatsapp/conexao", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+    const j = await r.json().catch(() => ({}));
+    setOcupado(false);
+    if (!r.ok) { setMsg({ ok: false, txt: j.error || "Não foi possível salvar." }); return; }
+    setMsg({ ok: true, txt: `Conectado${j.numeroExibicao ? ` — ${j.numeroExibicao}` : ""}.` }); setF((x) => ({ ...x, token: "" })); carregar();
+  }
+  if (!c) return <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
+  const ok = (b: boolean) => (b ? <CheckCircle2 className="h-4 w-4 text-success" /> : <span className="h-4 w-4 rounded-full border-2 border-warning" />);
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <h2 className="font-semibold">Número desta empresa</h2>
+        <p className="text-xs text-muted-foreground">Dados do app da Meta (developers.facebook.com › seu app › WhatsApp › Configuração da API). O token fica cifrado e serve só para baixar fotos/áudios/documentos — o ERP não envia mensagens.</p>
+        <div><label className="text-xs font-semibold uppercase tracking-wide">ID do número de telefone</label><Input className="mt-1 font-mono" value={f.phoneNumberId} onChange={(e) => setF({ ...f, phoneNumberId: e.target.value.replace(/\D/g, "") })} placeholder="1234567890…" /></div>
+        <div><label className="text-xs font-semibold uppercase tracking-wide">ID da conta do WhatsApp Business (WABA)</label><Input className="mt-1 font-mono" value={f.wabaId} onChange={(e) => setF({ ...f, wabaId: e.target.value.replace(/\D/g, "") })} /></div>
+        <div><label className="text-xs font-semibold uppercase tracking-wide">Token permanente (usuário do sistema)</label><Input className="mt-1 font-mono" type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value.trim() })} placeholder={c.data?.temToken ? "•••••• guardado — cole outro para trocar" : "EAAG…"} /></div>
+        <div className="flex items-center gap-3">
+          <Button disabled={ocupado || !f.phoneNumberId} onClick={salvar}>{ocupado && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Salvar e testar</Button>
+          {msg && <span className={cn("text-sm", msg.ok ? "text-success" : "text-danger")}>{msg.txt}</span>}
+        </div>
+        {c.data && <p className="text-xs text-muted-foreground">Último evento recebido: {c.data.ultimoEventoEm ? new Date(c.data.ultimoEventoEm).toLocaleString("pt-BR") : "nenhum ainda"}</p>}
+      </section>
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <h2 className="font-semibold">Webhook (configurar no app da Meta)</h2>
+        <div className="text-sm"><p className="text-xs font-semibold uppercase tracking-wide">URL de retorno</p><span className="inline-flex items-center gap-1"><code className="text-xs">{c.webhook.url}</code><Copiar texto={c.webhook.url} /></span></div>
+        <p className="text-sm">Campos a assinar: {c.webhook.campos.map((x) => <code key={x} className="mr-1 rounded bg-muted px-1 text-xs">{x}</code>)}</p>
+        <ul className="space-y-1.5 text-sm">
+          <li className="flex items-center gap-2">{ok(c.webhook.verifyTokenConfigurado)}Token de verificação no servidor (WA_CLOUD_VERIFY_TOKEN)</li>
+          <li className="flex items-center gap-2">{ok(c.webhook.appSecretConfigurado)}Chave secreta do app no servidor (META_APP_SECRET)</li>
+          <li className="flex items-center gap-2">{ok(!!c.data)}Número cadastrado nesta empresa</li>
+          <li className="flex items-center gap-2">{ok(!!c.data?.ultimoEventoEm)}Primeira mensagem recebida</li>
+        </ul>
+        <p className="flex items-start gap-2 rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />Somente leitura: o ERP não envia mensagens pela API, então não há cobrança por mensagem. O atendimento continua no app WhatsApp Business do celular.</p>
+      </section>
+    </div>
+  );
+}
+
+export default function WhatsappPage() {
+  useTabTitle("WhatsApp");
+  const [aba, setAba] = usePersistedState<"conversas" | "conexao">("mkt-wa:aba", "conversas");
+  const [lista, setLista] = useState<ItemConversa[] | null>(null);
+  const [numero, setNumero] = useState<{ numeroExibicao: string | null; ativo: boolean } | null>(null);
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState<string | null>(null);
+  const [det, setDet] = useState<Detalhe | null>(null);
+  const fim = useRef<HTMLDivElement>(null);
+
+  const carregarLista = useCallback(async () => {
+    const j = await fetch(`/api/whatsapp/conversas${q ? `?q=${encodeURIComponent(q)}` : ""}`).then((r) => r.json()).catch(() => null);
+    if (j) { setLista(j.data ?? []); setNumero(j.numero); }
+  }, [q]);
+  const carregarDet = useCallback(async (id: string) => {
+    const j = await fetch(`/api/whatsapp/conversas/${id}`).then((r) => r.json()).catch(() => null);
+    if (j?.data) setDet(j.data);
+  }, []);
+  useEffect(() => { const t = setTimeout(carregarLista, 250); return () => clearTimeout(t); }, [carregarLista]);
+  // Atualiza sozinho (o webhook grava em segundo plano).
+  useEffect(() => {
+    if (aba !== "conversas") return;
+    const t = setInterval(() => { carregarLista(); if (sel) carregarDet(sel); }, 15000);
+    return () => clearInterval(t);
+  }, [aba, sel, carregarLista, carregarDet]);
+  useEffect(() => { if (sel) { setDet(null); carregarDet(sel); } }, [sel, carregarDet]);
+  useEffect(() => { fim.current?.scrollIntoView({ block: "end" }); }, [det?.mensagens.length]);
+
+  const tempoResposta = useMemo(() => {
+    if (!det?.primeiraRespostaEm) return null;
+    const primeiraIn = det.mensagens.find((m) => m.direcao === "IN" && !m.historico);
+    if (!primeiraIn) return null;
+    const min = Math.round((new Date(det.primeiraRespostaEm).getTime() - new Date(primeiraIn.enviadaEm).getTime()) / 60000);
+    return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
+  }, [det]);
+
+  return (
+    <div>
+      <PageHeader title={`WhatsApp${numero?.numeroExibicao ? ` — ${numero.numeroExibicao}` : ""}`}
+        subtitle="Espelho do WhatsApp de vendas: o cliente chega, o lead nasce sozinho com o canal de origem. Responda pelo app no celular." />
+      <div className="space-y-4 px-8 pb-8">
+        <div className="flex items-end gap-2 border-b border-border">
+          {([["conversas", "Conversas"], ["conexao", "Conexão"]] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setAba(k)}
+              className={cn("-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors", aba === k ? "border-blue-600 text-info" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground")}>{l}</button>
+          ))}
+        </div>
+
+        {aba === "conexao" ? <ConexaoTab /> : !numero && lista?.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+            <MessageCircle className="mx-auto mb-2 h-8 w-8 text-success" />
+            O WhatsApp desta empresa ainda não está conectado. Veja a aba <button className="font-medium text-primary" onClick={() => setAba("conexao")}>Conexão</button>.
+          </div>
+        ) : (
+          <div className="grid h-[calc(100vh-15rem)] min-h-[480px] grid-cols-[320px_1fr] overflow-hidden rounded-xl border border-border bg-card xl:grid-cols-[320px_1fr_300px]">
+            {/* Lista */}
+            <div className="flex min-h-0 flex-col border-r border-border">
+              <div className="border-b border-border p-2"><div className="relative"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input className="h-9 pl-8" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nome ou número" /></div></div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {!lista ? <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+                  : lista.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">Nenhuma conversa ainda.</p>
+                  : lista.map((c) => (
+                    <button key={c.id} type="button" onClick={() => setSel(c.id)}
+                      className={cn("flex w-full items-start gap-3 border-b border-border/60 px-3 py-2.5 text-left hover:bg-muted/50", sel === c.id && "bg-muted")}>
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success/15 text-sm font-semibold text-success">{(c.nome || "?").slice(0, 1).toUpperCase()}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline gap-2"><p className="truncate font-medium">{c.nome || formatarTelefone(c.telefone)}</p><span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{hora(c.ultimaMensagemEm)}</span></div>
+                        <div className="flex items-center gap-1.5">
+                          <p className="truncate text-xs text-muted-foreground">{c.ultima?.direcao === "OUT" && "Você: "}{resumo(c.ultima)}</p>
+                          {c.naoLidas > 0 && <span className="ml-auto rounded-full bg-success px-1.5 text-[11px] font-semibold text-white">{c.naoLidas}</span>}
+                        </div>
+                        {c.canal && <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground"><IconeCanal tipo={c.canal.tipo} className="h-3 w-3" />{c.canal.nome}</p>}
+                      </div>
+                    </button>
+                  ))}
+              </div>
+            </div>
+
+            {/* Conversa */}
+            <div className="flex min-h-0 flex-col bg-muted/30">
+              {!sel ? <div className="m-auto text-center text-sm text-muted-foreground"><MessageCircle className="mx-auto mb-2 h-8 w-8" />Escolha uma conversa</div> : !det ? <Loader2 className="m-auto h-5 w-5 animate-spin text-muted-foreground" /> : (
+                <>
+                  <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-2.5">
+                    <div className="min-w-0"><p className="truncate font-semibold">{det.contato.lead?.nome || det.contato.nomePerfil || formatarTelefone(det.contato.telefone)}</p><p className="text-xs text-muted-foreground">{formatarTelefone(det.contato.telefone)}</p></div>
+                    <a href={waLink(det.contato.telefone)} target="_blank" rel="noopener" data-sem-popup className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-white hover:bg-success/90"><Send className="h-4 w-4" />Responder no WhatsApp</a>
+                  </div>
+                  <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 py-3">
+                    {det.mensagens.map((m, i) => {
+                      const dia = new Date(m.enviadaEm).toLocaleDateString("pt-BR");
+                      const novoDia = i === 0 || new Date(det.mensagens[i - 1].enviadaEm).toLocaleDateString("pt-BR") !== dia;
+                      return (
+                        <div key={m.id}>
+                          {novoDia && <p className="my-2 text-center"><span className="rounded bg-card px-2 py-0.5 text-[11px] text-muted-foreground shadow-sm">{dia}</span></p>}
+                          <div className={cn("flex", m.direcao === "OUT" ? "justify-end" : "justify-start")}>
+                            <div className={cn("max-w-[75%] rounded-lg px-2.5 py-1.5 text-sm shadow-sm", m.direcao === "OUT" ? "bg-success/15" : "bg-card")}>
+                              {m.midiaId && <div className="mb-1"><Midia m={m} /></div>}
+                              {m.texto && <p className="whitespace-pre-wrap break-words">{m.texto}</p>}
+                              {!m.texto && !m.midiaId && <p className="italic text-muted-foreground">({m.tipo})</p>}
+                              <p className="mt-0.5 text-right text-[10px] text-muted-foreground">{new Date(m.enviadaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</p>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <div ref={fim} />
+                  </div>
+                  <div className="border-t border-border bg-card px-4 py-2 text-center text-xs text-muted-foreground">Somente leitura — responda pelo app WhatsApp Business (o que for respondido lá aparece aqui).</div>
+                </>
+              )}
+            </div>
+
+            {/* Ficha */}
+            <div className="hidden min-h-0 overflow-y-auto border-l border-border p-4 text-sm xl:block">
+              {det && (
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Veio por</p>
+                    {det.canalOrigem || det.contato.lead?.linkCanal
+                      ? <p className="mt-1 inline-flex items-center gap-1.5 font-medium"><IconeCanal tipo={(det.canalOrigem ?? det.contato.lead!.linkCanal!).tipo} />{(det.canalOrigem ?? det.contato.lead!.linkCanal!).nome}</p>
+                      : <p className="mt-1 text-muted-foreground">Sem canal (chamou direto)</p>}
+                  </div>
+                  {tempoResposta && <div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">1ª resposta em</p><p className="mt-1 font-medium">{tempoResposta}</p></div>}
+                  {det.cliente ? (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Cliente</p>
+                      <a href={`/clientes/${det.cliente.id}`} className="mt-1 block font-medium text-primary hover:underline">{det.cliente.nomeFantasia || det.cliente.razaoSocial}</a>
+                      {det.pedidos.length > 0 && <ul className="mt-2 space-y-1">{det.pedidos.map((p) => <li key={p.id}><a href={`/pedidos-venda/${p.id}`} className="flex justify-between gap-2 text-xs hover:underline"><span>{p.numero ?? "Pedido"} · {p.status}</span><span>{formatBRL(Number(p.valorTotal))}</span></a></li>)}</ul>}
+                    </div>
+                  ) : det.contato.lead ? (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Lead</p>
+                      <p className="mt-1 font-medium">{det.contato.lead.nome}</p>
+                      <p className="text-xs text-muted-foreground">{det.contato.lead.etapa?.nome ?? det.contato.lead.status}</p>
+                      <a href={`/marketing/leads?lead=${det.contato.lead.id}`} data-sem-popup className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><ExternalLink className="h-3 w-3" />Abrir lead / converter em cliente</a>
+                    </div>
+                  ) : <p className="text-muted-foreground">Sem lead (conversa do histórico).</p>}
+                  <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+                    Para orçamento: crie o pedido em <a href="/pedidos-venda/novo" className="font-medium text-primary hover:underline">Pedidos de venda</a> e use <b>Enviar pelo WhatsApp</b> — abre a conversa deste cliente com o PDF.
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

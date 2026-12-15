@@ -93,6 +93,7 @@ import {
   Briefcase,
   ListChecks as ListChecksIcon,
 
+  MessageCircle,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -181,6 +182,7 @@ export const mainModules: Module[] = [
           { href: "/marketing/leads",     label: "Leads",            icon: UserPlus },
           { href: "/marketing/sites",     label: "Sites Rastreados", icon: Globe },
           { href: "/marketing/canais",    label: "Canais",           icon: Link2 },
+          { href: "/marketing/whatsapp",  label: "WhatsApp",         icon: MessageCircle },
         ],
       },
       {

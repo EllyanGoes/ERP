@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { Check, Copy, ExternalLink, Loader2, Plus, QrCode, Save, Trash2 } from "lucide-react";
 import { buscarComCache } from "@/lib/use-relatorio-cache";
 
-type Met = { visitas: number; pessoas: number; whatsapp: number; cliquesNaPagina: number; leads: number; ganhos: number };
+type Met = { visitas: number; pessoas: number; whatsapp: number; cliquesNaPagina: number; leads: number; ganhos: number; conversas: number };
 type Canal = { id: string; tipo: string; codigo: string; nome: string; valor: string | null; rotulo: string | null; naPagina: boolean; ordem: number; ativo: boolean; metricas: Met };
 type Pagina = { id: string; slug: string; dominio: string | null; titulo: string; descricao: string | null; mensagem: string | null; cor: string | null; ativo: boolean; whatsapp: string | null };
 type Dados = { empresa: string; pagina: Pagina; canais: Canal[]; semCanal: Met; dias: number; origens: { origem: string; visitas: number }[]; serie: { dia: string; tipo: string; n: number }[] };
@@ -66,8 +66,71 @@ function QrDialog({ url, nome, onClose }: { url: string; nome: string; onClose: 
   );
 }
 
-function CanalDialog({ inicial, onClose, onSalvo }: { inicial: FormCanal; onClose: () => void; onSalvo: () => void }) {
+type Relatorio = {
+  dias: number;
+  funil: { visitas: number; pessoas: number; whatsapp: number; conversas: number; leads: number; ganhos: number };
+  serie: { dia: string; visitas: number; whatsapp: number }[];
+  origens: { origem: string; n: number }[];
+  aparelhos: { aparelho: string | null; n: number }[];
+  leads: { id: string; nome: string; status: string; createdAt: string }[];
+};
+const STATUS_LEAD: Record<string, string> = { ABERTO: "Aberto", GANHO: "Ganho", PERDIDO: "Perdido" };
+
+// Relatório de um canal (aba do diálogo): funil, série, origem, aparelho, leads.
+function RelatorioCanal({ id, dias, whatsapp }: { id: string; dias: string; whatsapp: boolean }) {
+  const [r, setR] = useState<Relatorio | null>(null);
+  useEffect(() => { fetch(`/api/marketing/canais/canal/${id}/relatorio?dias=${dias}`).then((x) => x.json()).then((j) => setR(j.data ?? null)).catch(() => setR(null)); }, [id, dias]);
+  if (!r) return <div className="flex justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
+  const f = r.funil;
+  const etapas: [string, number, string][] = [
+    ["Pessoas", f.pessoas, `${f.visitas} visita(s)`],
+    [whatsapp ? "Abriram a conversa" : "Foram ao WhatsApp", f.whatsapp, pct(f.whatsapp, f.pessoas)],
+    ["Conversas", f.conversas, "chegaram com o código"],
+    ["Leads", f.leads, pct(f.leads, f.whatsapp)],
+    ["Ganhos", f.ganhos, pct(f.ganhos, f.leads)],
+  ];
+  const max = Math.max(1, ...r.serie.map((s) => s.visitas));
+  const totAp = r.aparelhos.reduce((a, b) => a + b.n, 0);
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-muted-foreground">Últimos {r.dias} dias (muda no filtro de período da tela).</p>
+      <div className="grid grid-cols-5 gap-2">
+        {etapas.map(([k, v, sub]) => (
+          <div key={k} className="rounded-lg bg-muted/50 px-2.5 py-2"><p className="text-[11px] text-muted-foreground">{k}</p><p className="text-lg font-semibold tabular-nums">{v}</p><p className="text-[11px] text-muted-foreground">{sub}</p></div>
+        ))}
+      </div>
+      <div>
+        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Por dia <span className="font-normal normal-case">(barra = pessoas · verde = foram ao WhatsApp)</span></p>
+        {r.serie.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma visita no período.</p> : (
+          <div className="flex h-24 items-end gap-0.5 rounded-lg border border-border p-2">
+            {r.serie.map((s) => (
+              <div key={s.dia} className="relative max-w-6 flex-1 rounded-t bg-primary/25" style={{ height: `${(s.visitas / max) * 100}%` }} title={`${s.dia.split("-").reverse().join("/")}: ${s.visitas} pessoa(s) · ${s.whatsapp} no WhatsApp`}>
+                <div className="absolute bottom-0 w-full rounded-t bg-success/70" style={{ height: `${s.visitas ? Math.min(100, (s.whatsapp / s.visitas) * 100) : 0}%` }} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">De onde abriram</p>
+          {r.origens.length === 0 ? <p className="text-sm text-muted-foreground">Sem informação (app ou link direto).</p>
+            : <ul className="space-y-0.5 text-sm">{r.origens.map((o) => <li key={o.origem} className="flex justify-between"><span>{o.origem}</span><span className="tabular-nums text-muted-foreground">{o.n}</span></li>)}</ul>}
+          {totAp > 0 && <p className="mt-2 text-xs text-muted-foreground">{r.aparelhos.map((a) => `${a.aparelho === "MOBILE" ? "Celular" : "Computador"} ${pct(a.n, totAp)}`).join(" · ")}</p>}
+        </div>
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Leads deste canal</p>
+          {r.leads.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum lead no período.</p>
+            : <ul className="space-y-0.5 text-sm">{r.leads.map((l) => <li key={l.id}><a href={`/marketing/leads?lead=${l.id}`} data-sem-popup className="flex justify-between gap-2 hover:underline"><span className="truncate">{l.nome}</span><span className="shrink-0 text-xs text-muted-foreground">{STATUS_LEAD[l.status] ?? l.status} · {new Date(l.createdAt).toLocaleDateString("pt-BR")}</span></a></li>)}</ul>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CanalDialog({ inicial, dias, onClose, onSalvo }: { inicial: FormCanal; dias: string; onClose: () => void; onSalvo: () => void }) {
   const [f, setF] = useState(inicial);
+  const [abaDlg, setAbaDlg] = useState<"relatorio" | "editar">(inicial.id ? "relatorio" : "editar");
   const [erro, setErro] = useState(""); const [ocupado, setOcupado] = useState(false);
   const set = (p: Partial<FormCanal>) => setF((x) => ({ ...x, ...p }));
   const novo = !f.id;
@@ -95,9 +158,17 @@ function CanalDialog({ inicial, onClose, onSalvo }: { inicial: FormCanal; onClos
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className={previa ? "sm:max-w-4xl" : "sm:max-w-md"}>
-        <DialogHeader><DialogTitle>{novo ? "Novo canal" : f.nome}</DialogTitle>
+      <DialogContent className={abaDlg === "relatorio" ? "sm:max-w-3xl" : previa ? "sm:max-w-4xl" : "sm:max-w-md"}>
+        <DialogHeader><DialogTitle className="flex items-center gap-2">{!novo && <IconeCanal tipo={f.tipo} />}{novo ? "Novo canal" : f.nome}</DialogTitle>
           <DialogDescription>{f.tipo === "WHATSAPP" ? "É o destino dos links: todo canal leva o cliente para este WhatsApp." : "Cada canal ganha o seu link rastreado — use-o só neste lugar."}</DialogDescription></DialogHeader>
+        {!novo && (
+          <div className="-mt-1 flex gap-1 border-b border-border">
+            {([["relatorio", "Relatório"], ["editar", "Configurar"]] as const).map(([k, l]) => (
+              <button key={k} type="button" onClick={() => setAbaDlg(k)} className={cn("-mb-px border-b-2 px-3 py-2 text-sm font-medium", abaDlg === k ? "border-blue-600 text-info" : "border-transparent text-muted-foreground hover:text-foreground")}>{l}</button>
+            ))}
+          </div>
+        )}
+        {abaDlg === "relatorio" && f.id ? <RelatorioCanal id={f.id} dias={dias} whatsapp={f.tipo === "WHATSAPP"} /> : (
         <div className={cn(previa && "grid gap-5 md:grid-cols-2")}>
         <div className="space-y-3">
           <div><label className={labelCls}>Tipo</label>
@@ -134,6 +205,7 @@ function CanalDialog({ inicial, onClose, onSalvo }: { inicial: FormCanal; onClos
           </div>
         )}
         </div>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -227,6 +299,7 @@ export default function CanaisPage() {
         <td className="py-2 pr-2 text-right tabular-nums">{m.pessoas}</td>
         <td className="py-2 pr-2 text-right tabular-nums">{m.whatsapp}</td>
         <td className="py-2 pr-2 text-right tabular-nums">{pct(m.whatsapp, m.pessoas)}</td>
+        <td className="py-2 pr-2 text-right tabular-nums">{m.conversas}</td>
         <td className="py-2 pr-2 text-right tabular-nums" onClick={(e) => e.stopPropagation()}>
           {m.leads ? <a href={`/marketing/leads?canal=${c.id}`} data-sem-popup className="font-medium text-primary hover:underline" title={`${m.ganhos} ganho(s)`}>{m.leads}{m.ganhos ? <span className="ml-1 text-xs text-success">({m.ganhos}✓)</span> : null}</a> : 0}
         </td>
@@ -281,7 +354,7 @@ export default function CanaisPage() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr>
                   <th className="py-2 pl-3 pr-2 font-medium">Canal</th><th className="py-2 pr-2 font-medium" /><th className="py-2 pr-2 font-medium">Link rastreado</th>
-                  <th className="py-2 pr-2 text-right font-medium">Pessoas</th><th className="py-2 pr-2 text-right font-medium">→ WhatsApp</th><th className="py-2 pr-2 text-right font-medium">Conv.</th><th className="py-2 pr-2 text-right font-medium" title="Leads cadastrados com este canal (✓ = ganhos)">Leads</th>
+                  <th className="py-2 pr-2 text-right font-medium">Pessoas</th><th className="py-2 pr-2 text-right font-medium">→ WhatsApp</th><th className="py-2 pr-2 text-right font-medium">Conv.</th><th className="py-2 pr-2 text-right font-medium" title="Conversas no WhatsApp que chegaram com o código deste canal">Conversas</th><th className="py-2 pr-2 text-right font-medium" title="Leads cadastrados com este canal (✓ = ganhos)">Leads</th>
                   <th className="py-2 pr-3 text-right font-medium" title="Cliques no botão deste canal na página de links">Cliques no botão</th>
                 </tr></thead>
                 <tbody className="divide-y divide-border">
@@ -290,10 +363,10 @@ export default function CanaisPage() {
                     <tr className="text-muted-foreground"><td className="py-2 pl-3 pr-2 italic" colSpan={2}>Sem canal (link puro da página)</td>
                       <td className="py-2 pr-2"><span className="inline-flex items-center gap-1"><code className="text-xs">{base.replace(/^https?:\/\//, "")}</code><Copiar texto={base} /></span></td>
                       <td className="py-2 pr-2 text-right tabular-nums">{d.semCanal.pessoas}</td><td className="py-2 pr-2 text-right tabular-nums">{d.semCanal.whatsapp}</td>
-                      <td className="py-2 pr-2 text-right tabular-nums">{pct(d.semCanal.whatsapp, d.semCanal.pessoas)}</td><td /><td /></tr>
+                      <td className="py-2 pr-2 text-right tabular-nums">{pct(d.semCanal.whatsapp, d.semCanal.pessoas)}</td><td /><td /><td /></tr>
                   )}
                   {inativos.map((c) => <Linha key={c.id} c={c} />)}
-                  {d.canais.length === 0 && <tr><td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">Nenhum canal ainda. Comece pelo WhatsApp da empresa.</td></tr>}
+                  {d.canais.length === 0 && <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">Nenhum canal ainda. Comece pelo WhatsApp da empresa.</td></tr>}
                 </tbody>
               </table>
               <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Quem chega pelo link de um canal manda no WhatsApp a mensagem com <b>(ref: CÓDIGO)</b> no fim — o atendente sabe de onde o cliente veio.</p>
@@ -336,7 +409,7 @@ export default function CanaisPage() {
         )}
       </div>
 
-      {canalForm && <CanalDialog inicial={canalForm} onClose={() => setCanalForm(null)} onSalvo={() => { setCanalForm(null); carregar().then(() => setPreviaVer((v) => v + 1)); }} />}
+      {canalForm && <CanalDialog inicial={canalForm} dias={dias} onClose={() => setCanalForm(null)} onSalvo={() => { setCanalForm(null); carregar().then(() => setPreviaVer((v) => v + 1)); }} />}
       {qr && <QrDialog url={qr.url} nome={qr.nome} onClose={() => setQr(null)} />}
     </div>
   );
