@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { useTabTitle } from "@/lib/tabs-context";
 import { formatarTelefone } from "@/lib/marketing/mensagem-whatsapp";
 import { cn, formatBRL } from "@/lib/utils";
-import { CheckCircle2, Copy, ExternalLink, FileText, Image as ImageIcon, Loader2, MapPin, MessageCircle, Mic, Search, Send, Settings, ShieldCheck, Video } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, FileText, Image as ImageIcon, Loader2, MapPin, MessageCircle, Mic, Search, Send, Settings, ShoppingCart, ShieldCheck, Video } from "lucide-react";
 
 type Ultima = { texto: string | null; tipo: string; direcao: string } | null;
 type ItemConversa = {
@@ -281,7 +281,8 @@ export default function WhatsappPage() {
                 <>
                   <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-2.5">
                     <div className="min-w-0"><p className="truncate font-semibold">{det.contato.lead?.nome || det.contato.nomePerfil || formatarTelefone(det.contato.telefone)}</p><p className="text-xs text-muted-foreground">{formatarTelefone(det.contato.telefone)}</p></div>
-                    <a href={waLink(det.contato.telefone)} target="_blank" rel="noopener" data-sem-popup className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-white hover:bg-success/90"><Send className="h-4 w-4" />Responder no WhatsApp</a>
+                    <a href={`/balcao?wa=${det.id}`} target="_blank" rel="noopener" data-sem-popup className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted"><ShoppingCart className="h-4 w-4" />Fazer pedido no Balcão</a>
+                    <a href={waLink(det.contato.telefone)} target="_blank" rel="noopener" data-sem-popup className="inline-flex items-center gap-1.5 rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-white hover:bg-success/90"><Send className="h-4 w-4" />Responder no WhatsApp</a>
                   </div>
                   <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 py-3">
                     {det.mensagens.map((m, i) => {
@@ -333,8 +334,14 @@ export default function WhatsappPage() {
                       <a href={`/marketing/leads?lead=${det.contato.lead.id}`} data-sem-popup className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><ExternalLink className="h-3 w-3" />Abrir lead / converter em cliente</a>
                     </div>
                   ) : <p className="text-muted-foreground">Sem lead (conversa do histórico).</p>}
+                  {!det.cliente && det.pedidos.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pedidos desta conversa</p>
+                      <ul className="mt-2 space-y-1">{det.pedidos.map((p) => <li key={p.id}><a href={`/pedidos-venda/${p.id}`} className="flex justify-between gap-2 text-xs hover:underline"><span>{p.numero ?? "Pedido"} · {p.status}</span><span>{formatBRL(Number(p.valorTotal))}</span></a></li>)}</ul>
+                    </div>
+                  )}
                   <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-                    Para orçamento: crie o pedido em <a href="/pedidos-venda/novo" className="font-medium text-primary hover:underline">Pedidos de venda</a> e use <b>Enviar pelo WhatsApp</b> — abre a conversa deste cliente com o PDF.
+                    <b>Fazer pedido no Balcão</b> abre o PDV já com este contato: o pedido fica ligado à conversa e vai para a fila do Caixa. Para orçamento com PDF, use <a href="/pedidos-venda/novo" className="font-medium text-primary hover:underline">Pedidos de venda</a> › <b>Enviar pelo WhatsApp</b>.
                   </div>
                 </div>
               )}

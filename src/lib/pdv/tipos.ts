@@ -44,6 +44,8 @@ export type PdvPedidoEnvio = {
   forma: string | null;
   prazo: boolean;
   observacoes: string | null;
+  /** Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp). */
+  waConversaId?: string | null;
   itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number }[];
 };
 

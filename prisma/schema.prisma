@@ -2768,6 +2768,8 @@ model PedidoVenda {
   // duplica a venda) e o número provisório impresso no comprovante (B1-0042).
   pdvChave             String?       @unique
   pdvNumero            String?
+  // Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp › Fazer pedido no Balcão).
+  waConversaId         String?
 
   @@unique([empresaId, numero])
   @@index([clienteId])
@@ -2780,6 +2782,7 @@ model PedidoVenda {
   @@index([empresaId, dataEmissao])
   @@index([empresaId])
   @@index([estoqueOrigemEmpresaId])
+  @@index([waConversaId])
 }
 
 // Formas de pagamento previstas do pedido (pagamento misto: PIX + dinheiro
