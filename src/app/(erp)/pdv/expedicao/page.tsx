@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 type Saida = {
   id: string; numero: string; tipo: "RETIRADA" | "ENTREGA"; status: "PENDENTE" | "SAIU_PARA_ENTREGA" | "ENTREGUE";
-  criadaEm: string; atualizadaEm: string; motorista: string | null; local: string | null;
+  criadaEm: string; atualizadaEm: string; motorista: string | null; local: string | null; aPrazo?: boolean;
   pedido: { id: string; numero: string; codigo: string | null };
   cliente: { nome: string; telefone: string | null; endereco: string | null };
   itens: { id: string; codigo: string; descricao: string; un: string; quantidade: number }[];
@@ -67,7 +67,7 @@ export default function ExpedicaoPage() {
 
   return (
     <div className="pb-10">
-      <PageHeader title="Expedição" subtitle="Pedidos pagos com itens para retirar no depósito ou entregar. Confira e dê a saída."
+      <PageHeader title="Expedição" subtitle="Pedidos pagos ou faturados a prazo, com itens para retirar no depósito ou entregar. Confira e dê a saída."
         breadcrumbs={[{ label: "PDV" }, { label: "Expedição" }]} />
       <div className="space-y-5 px-8">
         {erro && <p role="alert" className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
@@ -96,7 +96,7 @@ export default function ExpedicaoPage() {
                           <p className="text-sm text-foreground">{s.cliente.nome}</p>
                           {s.tipo === "ENTREGA" && s.cliente.endereco && <p className="text-xs text-muted-foreground">{s.cliente.endereco}{s.cliente.telefone ? ` · ${s.cliente.telefone}` : ""}</p>}
                         </div>
-                        <span className="text-xs text-muted-foreground">{s.status === "ENTREGUE" ? `saiu ${hora(s.atualizadaEm)}` : `pago ${hora(s.criadaEm)}`}{s.motorista ? ` · ${s.motorista}` : ""}</span>
+                        <span className="text-xs text-muted-foreground">{s.status === "ENTREGUE" ? `saiu ${hora(s.atualizadaEm)}` : `${s.aPrazo ? "faturado a prazo" : "pago"} ${hora(s.criadaEm)}`}{s.motorista ? ` · ${s.motorista}` : ""}</span>
                       </header>
                       <ul className="divide-y divide-border rounded-lg border border-border">
                         {s.itens.map((i) => (

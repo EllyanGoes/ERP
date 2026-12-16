@@ -7,7 +7,7 @@ export const DOCUMENTO_PADRAO: DocumentoFiscal = "INTERNO";
 
 export function opcoesDocumento(consumidorFinal: boolean): { value: DocumentoFiscal; label: string }[] {
   return [
-    { value: "INTERNO", label: "Controle interno (sem nota)" },
+    { value: "INTERNO", label: "Controle interno" },
     { value: "NFCE", label: "NFC-e (cupom do consumidor)" },
     ...(consumidorFinal ? [] : [{ value: "NFE" as const, label: "NF-e (nota com dados do cliente)" }]),
   ];
@@ -17,7 +17,7 @@ export const ehNota = (d: string | null | undefined) => d === "NFE" || d === "NF
 /** O Fiscal emite só NF-e (modelo 55) por enquanto; NFC-e fica registrada no pedido. */
 export const emiteNoFiscal = (d: string | null | undefined) => d === "NFE";
 export const avisoDocumento = (d: string | null | undefined) =>
-  d === "NFE" ? "Depois de receber, emita a NF-e no módulo Fiscal." : d === "NFCE" ? "A NFC-e ainda não é emitida pelo ERP: fica registrada no pedido." : "Sem nota: só o controle interno do ERP.";
+  d === "NFE" ? "Depois de receber, emita a NF-e no módulo Fiscal." : d === "NFCE" ? "A NFC-e ainda não é emitida pelo ERP: fica registrada no pedido." : "Fica só no controle do ERP.";
 
 /** Leva ao Fiscal com o pedido já escolhido para criar o rascunho da nota. */
 export const linkEmitirNota = (pedidoId: string, numero: string) =>

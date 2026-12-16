@@ -28,6 +28,7 @@ const schema = z.object({
   condicaoPrazoId: z.string().min(1).nullable(),
   permitePrazo: z.boolean(),
   permiteCredito: z.boolean(),
+  modoPadrao: z.enum(["CAIXA", "FATURAR"]).default("CAIXA"),
   descontoMaxPct: z.number().min(0, "O limite de desconto vai de 0 a 100%").max(100, "O limite de desconto vai de 0 a 100%"),
 });
 
@@ -38,6 +39,7 @@ export async function PUT(req: NextRequest) {
   if (!parsed.success) return erro(parsed.error.issues[0]?.message ?? "Dados inválidos", 400);
   const d = parsed.data;
   if (d.permitePrazo && !d.condicaoPrazoId) return erro("Escolha a condição da venda a prazo", 400);
+  if (d.modoPadrao === "FATURAR" && !d.permitePrazo) return erro("Para faturar a prazo por padrão, permita a venda a prazo no balcão", 400);
   const empresaId = empresaDaSessao(auth.session);
 
   const [nat, tab, cond] = await Promise.all([

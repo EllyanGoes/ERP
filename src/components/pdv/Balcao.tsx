@@ -499,7 +499,10 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [clienteId, setClienteId] = useState(CONSUMIDOR_FINAL_ID);
   const condicoes = condicoesDe(dados);
-  const [condicaoIdx, setCondicaoIdx] = useState(0);
+  // Modo da empresa: "Faturar a prazo" abre na primeira condição a prazo.
+  const temPrazo = condicoes.some((c) => c.prazo);
+  const idxInicial = dados.modoPadrao === "FATURAR" && temPrazo ? condicoes.findIndex((c) => c.prazo) : Math.max(0, condicoes.findIndex((c) => !c.prazo));
+  const [condicaoIdx, setCondicaoIdx] = useState(idxInicial);
   const condicao = condicoes[Math.min(condicaoIdx, condicoes.length - 1)];
   const [forma, setForma] = useState("");
   const [freteTxt, setFreteTxt] = useState("");
@@ -639,7 +642,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         turno: recebimento.turnoId, entradas: entradasDaVenda(chave, recebimento.pagamentos, resto, (f) => ehDinheiro(f, caixa)),
       } : undefined);
       setRecebendo(false);
-      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(0); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
+      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
       void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
       aoSalvar(pedido);
       await imprimir(pedido.print);
@@ -756,11 +759,21 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           </label>
         )}
         <div className="space-y-3">
+          {temPrazo && (
+            <div role="group" aria-label="Como o pedido sai" className="grid grid-cols-2 gap-2">
+              {([[false, "Pagar agora"], [true, "Faturar a prazo"]] as const).map(([p, rotulo]) => (
+                <button key={rotulo} type="button" aria-pressed={prazo === p} className={cn(opcao(prazo === p), "min-h-12 text-base")}
+                  onClick={() => { if (prazo === p) return; setCondicaoIdx(Math.max(0, condicoes.findIndex((c) => c.prazo === p))); setForma(""); setUsaCredito(false); setCreditoTxt(""); }}>
+                  {rotulo}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <p className="text-sm font-semibold">Condição de pagamento</p>
               <SelectMenu value={String(Math.min(condicaoIdx, condicoes.length - 1))} triggerClassName="h-12 w-full rounded-lg text-base"
-                options={condicoes.map((c, i) => ({ value: String(i), label: c.nome }))}
+                options={condicoes.map((c, i) => ({ c, i })).filter(({ c }) => c.prazo === prazo).map(({ c, i }) => ({ value: String(i), label: c.nome }))}
                 onChange={(v) => { setCondicaoIdx(Number(v)); setForma(""); setUsaCredito(false); setCreditoTxt(""); }} />
             </div>
             <div className={cn("space-y-1.5", credito > 0 && resto <= 0 && "invisible")}>
@@ -816,7 +829,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           <button type="button" data-f10 disabled={!podeSalvar || !!naoRecebe} onClick={() => { setErro(""); if (turnoId) setRecebendo(true); else abrirCaixa(); }} className={cn(PRIMARIO, "min-h-14 w-full text-lg")}>{turnoId ? "Receber agora" : "Abrir o caixa para receber"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd></button>
         )}
         <button type="button" data-f10={caixa && !prazo ? undefined : true} disabled={!podeSalvar} onClick={() => void finalizar()} className={cn(caixa && !prazo ? SECUNDARIO : PRIMARIO, "w-full", caixa && !prazo ? "min-h-12" : "min-h-14 text-lg")}>
-          {salvando ? "Salvando…" : caixa && !prazo ? "Enviar para outro caixa receber" : "Finalizar e imprimir"}
+          {salvando ? "Salvando…" : prazo ? "Faturar e enviar para expedição" : caixa ? "Enviar para outro caixa receber" : "Finalizar e imprimir"}
         </button>
       </section>
     </div>
@@ -1134,10 +1147,12 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
   const enviado = pedido.situacao === "ENVIADO";
   const rec = pedido.envio.recebimento;
   const troco = rec ? trocoDe(rec, round2(pedido.total - pedido.envio.credito)) : 0;
+  const faturado = pedido.envio.prazo;
+  const minutas = pedido.minutas?.join(", ");
   return (
     <Centro>
       <div className="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 sm:p-8">
-        <h2 className="text-2xl font-bold">{rec ? "Venda recebida" : enviado || naRede ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
+        <h2 className="text-2xl font-bold">{rec ? "Venda recebida" : faturado ? (enviado ? "Pedido faturado" : "Pedido salvo neste aparelho") : enviado || naRede ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
         {troco > 0 && <p className="flex items-center justify-between rounded-lg bg-green-100 px-4 py-3 text-lg font-semibold text-green-800 dark:bg-green-500/20 dark:text-green-200"><span>Troco</span><span className="text-3xl tabular-nums">{formatBRL(troco)}</span></p>}
         <dl className="flex flex-wrap justify-between gap-4 border-y border-border py-4">
           <div><dt className="text-sm text-muted-foreground">Pedido</dt><dd className="text-2xl font-bold">{pedido.envio.numero}</dd></div>
@@ -1145,7 +1160,9 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
           <div><dt className="text-sm text-muted-foreground">Total</dt><dd className="text-2xl font-bold tabular-nums">{formatBRL(pedido.total)}</dd></div>
         </dl>
         <p aria-live="polite" className="text-muted-foreground">
-          {pedido.erro ?? pedido.conferir ?? (rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : naRede ? "Já aparece nos caixas pela rede da loja. Vai para o ERP sozinho quando a internet voltar." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
+          {pedido.erro ?? pedido.conferir ?? (faturado ? (enviado
+            ? `Título no Contas a Receber.${minutas ? ` ${pedido.minutas!.length > 1 ? "Minutas" : "Minuta"} ${minutas} na expedição.` : ""}`
+            : "Vai para o ERP sozinho quando a internet voltar: lá nascem o título e a minuta da expedição.") : rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : naRede ? "Já aparece nos caixas pela rede da loja. Vai para o ERP sozinho quando a internet voltar." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
         </p>
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Nova venda</button>

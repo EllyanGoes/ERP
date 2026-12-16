@@ -19,6 +19,7 @@ import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import { recebimentoSchema, registrarRecebimento, type Recebimento } from "@/lib/pdv/registrar";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
+import { faturarEExpedir } from "@/lib/pdv/faturar";
 import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO, whereTabelasVigentes } from "@/lib/pdv/servidor";
 
 const schema = z.object({
@@ -56,9 +57,16 @@ const schema = z.object({
 type Gravado = { id: string; numero: string; empresaId: string };
 
 /** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
-async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number) {
-  const ok = (conferir: string | null = null) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir } }, { status });
-  if (!rec) return ok();
+async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number, perfil: string | null) {
+  const ok = (conferir: string | null = null, minutas: string[] = []) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir, minutas } }, { status });
+  // A prazo ("Faturar a prazo"): confirma (gera o título) e já cria as minutas.
+  if (!rec) {
+    const f = await faturarEExpedir(p.id, perfil).catch((e) => {
+      console.error("[pdv/pedidos] faturarEExpedir", e);
+      return { minutas: [] as string[], erro: "não foi possível faturar agora" };
+    });
+    return ok(f.erro ? `O pedido entrou, mas falta faturar no ERP: ${f.erro}.` : null, f.minutas);
+  }
   const r = await registrarRecebimento(req, p.id, rec, credito);
   if (r === "tentar") return erro("O ERP não conseguiu registrar o recebimento.", 500); // o aparelho tenta de novo
   return ok(r && `O dinheiro foi recebido aqui, mas falta registrar no ERP: ${r.motivo}`);
@@ -89,7 +97,7 @@ export async function POST(req: NextRequest) {
     where: { pdvChave: p.chave }, select: { id: true, numero: true, empresaId: true },
   });
   const existente = await jaGravado();
-  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito)) : erro("Pedido já enviado por outra empresa.", 409);
+  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito), auth.session.perfil) : erro("Pedido já enviado por outra empresa.", 409);
 
   // O pedido continua sendo de quem vendeu, com o limite de desconto dele.
   const emissor = deOutro ? await db.usuario.findUnique({ where: { id: p.emitidoPor }, select: { id: true, nome: true, perfil: true } }) : null;
@@ -224,12 +232,12 @@ export async function POST(req: NextRequest) {
       await db.waContato.update({ where: { id: conversa.contatoId }, data: { clienteId: p.clienteId } }).catch(() => {});
     }
     await notifyPedidoVendaCriado(pedido);
-    return responder(req, pedido, aviso, 201, p.recebimento, credito);
+    return responder(req, pedido, aviso, 201, p.recebimento, credito, auth.session.perfil);
   } catch (e) {
     // Dois envios simultâneos da mesma venda: o índice único barra o segundo.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       const outro = await jaGravado();
-      if (outro) return responder(req, outro, null, 200, p.recebimento, credito);
+      if (outro) return responder(req, outro, null, 200, p.recebimento, credito, auth.session.perfil);
     }
     console.error("[POST /api/pdv/pedidos]", e);
     return erro("O ERP não conseguiu gravar o pedido.", 500);
