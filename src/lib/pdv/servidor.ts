@@ -59,6 +59,12 @@ export async function precosDoBalcao(tabelaPrecoId: string | null, itemIds?: str
   return mapa;
 }
 
+/** Tabelas de preço que o balcão pode usar: ativas e na vigência. */
+export function whereTabelasVigentes(empresaId: string) {
+  const hoje = new Date();
+  return { empresaId, ativa: true, dataInicial: { lte: hoje }, OR: [{ dataFinal: null }, { dataFinal: { gte: hoje } }] };
+}
+
 export const DESCONTO_PADRAO_PCT = 5; // mesmo default de PdvConfig.descontoMaxPct
 
 /** Limite de desconto (%) do usuário: o da empresa, ou 100 para quem pode passar dele. */

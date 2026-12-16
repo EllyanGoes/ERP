@@ -13,7 +13,7 @@ import { printEscPosUSB } from "@/lib/webusb-print";
 import { calcularLinha, descontarItem, descontoMaximo, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import {
   atualizarPedido, CaixaFechadoError, ehClienteNovo, excluirPedido, gravarDados, gravarHistorico, lerDados, lerHistorico, limparEnviados,
-  listarClientesNovos, listarPedidos, listarRecebimentos, listarTurnos, salvarVenda,
+  listarClientesNovos, listarPedidos, listarRecebimentos, listarTurnos, proximoNumero, salvarVenda,
 } from "@/lib/pdv/banco";
 import { chamar, enviarPendentes } from "@/lib/pdv/envio";
 import { ligarLeituraLocal } from "@/lib/pdv/leitura";
@@ -44,7 +44,7 @@ type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
   produto: PdvProduto; qtd: string; unidade: number;
   /** Desconto só neste produto. O campo fica escondido até abrir no "⋯". */
-  desc?: string; descPct?: boolean; descAberto?: boolean;
+  desc?: string; descPct?: boolean;
   /** Desconto em R$ POR UNIDADE (linha de inclusão): vale qtd × valor. */
   descPorUn?: boolean;
   /** Como o item sai: leva na hora, retira no depósito ou entrega. */
@@ -482,10 +482,10 @@ const semPontos = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigi
 const passaDoEstoque = (l: Linha) => l.produto.estoque != null && qtdBase(l) > l.produto.estoque;
 
 function Estoque({ p, className }: { p: PdvProduto; className?: string }) {
-  if (p.estoque == null) return <span className={cn("text-muted-foreground", className)}>Sem estoque lançado</span>;
+  if (p.estoque == null) return <span aria-label="Sem estoque" className={cn("text-muted-foreground", className)}>–</span>;
   return (
     <span className={cn("tabular-nums", p.estoque <= 0 ? "font-semibold text-red-700 dark:text-red-300" : "text-muted-foreground", className)}>
-      Estoque: {semPontos(p.estoque)} {p.unidades[0].sigla}
+      {semPontos(p.estoque)} {p.unidades[0].sigla}
     </span>
   );
 }
@@ -512,7 +512,26 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [obs, setObs] = useState("");
   const vendedores = dados.vendedores ?? [];
   const [vendedorId, setVendedorId] = useState(() => (dados.vendedorId && vendedores.some((v) => v.id === dados.vendedorId) ? dados.vendedorId : ""));
-  const [comprador, setComprador] = useState("");
+  // Tabela de preço do pedido: começa na do balcão; "" = preço do cadastro.
+  const tabelas = useMemo(() => dados.tabelas ?? [], [dados.tabelas]);
+  const [tabelaId, setTabelaId] = useState(dados.tabelaPrecoId ?? "");
+  const produtos = useMemo(() => {
+    if (tabelaId === (dados.tabelaPrecoId ?? "")) return dados.produtos;
+    const tb = tabelas.find((t) => t.id === tabelaId);
+    return dados.produtos.map((p) => ({ ...p, ...(tb?.precos[p.id] ?? { preco: p.precoCadastro ?? p.preco, descontoPct: 0 }) }));
+  }, [tabelaId, dados.produtos, dados.tabelaPrecoId, tabelas]);
+  function trocarTabela(id: string) {
+    setTabelaId(id);
+    // Os produtos já lançados passam para o preço da tabela nova.
+    const base = id === (dados.tabelaPrecoId ?? "") ? dados.produtos : null;
+    const tb = tabelas.find((t) => t.id === id);
+    setLinhas((ls) => ls.map((l) => {
+      const p = base?.find((x) => x.id === l.produto.id) ?? { ...l.produto, ...(tb?.precos[l.produto.id] ?? { preco: l.produto.precoCadastro ?? l.produto.preco, descontoPct: 0 }) };
+      return { ...l, produto: p };
+    }));
+  }
+  const [numeroPrevisto, setNumeroPrevisto] = useState("");
+  useEffect(() => { void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {}); }, [dados.terminal.numero]);
   const [agora, setAgora] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setAgora(new Date()), 30_000); return () => clearInterval(t); }, []);
   const [salvando, setSalvando] = useState(false);
@@ -525,8 +544,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
 
   const achados = useMemo(() => {
     const q = semAcento(busca.trim());
-    return dados.produtos.filter((p) => semAcento(`${p.descricao} ${p.codigo}`).includes(q));
-  }, [busca, dados.produtos]);
+    return produtos.filter((p) => semAcento(`${p.descricao} ${p.codigo}`).includes(q));
+  }, [busca, produtos]);
 
   const subtotal = totalDasLinhas(linhas.map(calculo));
   const porItem = linhas.map((l) => ({ valorTotal: cheio(l), desconto: descontoLinha(l) }));
@@ -598,7 +617,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     const agora = new Date();
     const chave = crypto.randomUUID();
     const contatoWa = wa ? `WhatsApp: ${[wa.nome, formatarFone(wa.telefone)].filter(Boolean).join(" · ")}` : "";
-    const obsFinal = [obs.trim(), comprador.trim() ? `Comprador: ${comprador.trim()}` : "", contatoWa].filter(Boolean).join("\n").slice(0, 500) || null;
+    const obsFinal = [obs.trim(), contatoWa].filter(Boolean).join("\n").slice(0, 500) || null;
     try {
       const pedido = await salvarVenda(dados.terminal.numero, (numero) => ({
         chave,
@@ -611,7 +630,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
           desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, observacoes: obsFinal,
           waConversaId: wa?.conversaId ?? null,
-          vendedorId: vendedorId || null, comprador: comprador.trim() || null,
+          vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
           itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida })),
           ...(recebimento ? { recebimento: { ...recebimento, documentoFiscal: nota } } : {}),
         },
@@ -620,7 +639,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         turno: recebimento.turnoId, entradas: entradasDaVenda(chave, recebimento.pagamentos, resto, (f) => ehDinheiro(f, caixa)),
       } : undefined);
       setRecebendo(false);
-      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(0); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca(""); setComprador("");
+      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(0); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
+      void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
       aoSalvar(pedido);
       await imprimir(pedido.print);
       // Recebido aqui: o vale-retirada sai junto (o cliente apresenta no depósito).
@@ -668,11 +688,10 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         {aviso && <p role="alert" className="rounded-lg bg-red-100 p-3 text-sm text-red-800 dark:bg-red-500/20 dark:text-red-200">{aviso}</p>}
         <div className="space-y-4 rounded-xl border border-border bg-card p-4">
           <dl className="flex flex-wrap gap-x-8 gap-y-1 text-sm">
-            <div className="flex gap-2"><dt className="text-muted-foreground">Pedido</dt><dd className="font-semibold">Novo</dd></div>
+            <div className="flex gap-2"><dt className="text-muted-foreground">Pedido</dt><dd className="font-semibold tabular-nums">{numeroPrevisto || "Novo"}</dd></div>
             <div className="flex gap-2"><dt className="text-muted-foreground">Emissão</dt><dd className="font-semibold tabular-nums">{agora.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
-            <div className="flex gap-2"><dt className="text-muted-foreground">Tabela de preço</dt><dd className="font-semibold">{dados.tabelaPreco ?? "Preço do cadastro"}</dd></div>
           </dl>
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <div className="min-w-0">
               <EscolherCliente dados={dados} aoCriar={aoCriarCliente} valor={clienteId} mudar={(id) => { setClienteId(id); setUsaCredito(false); setCreditoTxt(""); }} />
             </div>
@@ -683,31 +702,24 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
                   options={vendedores.map((v) => ({ value: v.id, label: v.nome }))} onChange={setVendedorId} />
               ) : <p className="text-sm text-muted-foreground">Nenhum vendedor cadastrado (Comercial › Vendedores).</p>}
             </div>
-            <label className="block space-y-1.5">
-              <span className="text-sm font-semibold">Comprador (opcional)</span>
-              <input value={comprador} maxLength={120} placeholder="Quem está comprando" onChange={(e) => setComprador(e.target.value)} className={cn(CAMPO, "h-12")} />
-            </label>
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold">Tabela de preço</p>
+              <SelectMenu value={tabelaId} triggerClassName="h-12 w-full rounded-lg text-base" onChange={trocarTabela}
+                options={[...tabelas.map((t) => ({ value: t.id, label: t.nome })), { value: "", label: "Preço do cadastro" }]} />
+            </div>
           </div>
         </div>
         <VendaEmLista
           achados={achados} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
           adicionar={adicionar} mudar={mudar} remover={remover}
         />
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4">
-          {([["Total produtos", subtotal], ["Desconto", descTotal], ["Despesas adicionais (frete)", frete], ["Total do pedido", total]] as const).map(([rotulo, v], i) => (
-            <div key={rotulo} className={cn("bg-card px-4 py-3", i === 3 && "bg-muted")}>
-              <p className="text-xs font-semibold text-muted-foreground">{rotulo}</p>
-              <p className={cn("text-right tabular-nums", i === 3 ? "text-xl font-bold" : "text-lg font-semibold")}>{i === 1 && v > 0 ? "− " : ""}{formatBRL(v)}</p>
-            </div>
-          ))}
-        </div>
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap gap-4">{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
           <span>Produtos, preços e estoque salvos neste aparelho em {hora(dados.atualizadoEm)}.</span>
         </div>
       </section>
 
-      <section aria-label="Pedido" className="w-full shrink-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5 xl:w-[400px]">
+      <section aria-label="Pedido" className="w-full shrink-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5 xl:sticky xl:top-4 xl:w-[400px]">
         {wa && (
           <div className="flex items-start gap-3 rounded-lg bg-green-100 p-3 text-sm text-green-900 dark:bg-green-500/20 dark:text-green-100">
             <div className="min-w-0 flex-1">
@@ -785,10 +797,19 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           <span className="text-sm font-semibold">Observação (opcional)</span>
           <input value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} className={cn(CAMPO, "h-11")} />
         </label>
-        <div className="flex items-baseline justify-between">
-          <span className="text-lg font-semibold">Total</span>
-          <span className="text-3xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</span>
-        </div>
+        {/* Totais aqui, perto do botão: a lista de produtos pode ficar comprida. */}
+        <dl className="space-y-1.5 border-t border-border pt-4 text-sm">
+          {([["Total produtos", subtotal], ["Desconto", descTotal], ["Despesas adicionais (frete)", frete]] as const).map(([rotulo, v], i) => (
+            <div key={rotulo} className="flex justify-between gap-3">
+              <dt className="text-muted-foreground">{rotulo}</dt>
+              <dd className="tabular-nums">{i === 1 && v > 0 ? "− " : ""}{formatBRL(v)}</dd>
+            </div>
+          ))}
+          <div className="flex items-baseline justify-between gap-3 pt-1">
+            <dt className="text-lg font-semibold">Total do pedido</dt>
+            <dd className="text-3xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</dd>
+          </div>
+        </dl>
         {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
         {naoRecebe && <p className="text-sm text-muted-foreground">{naoRecebe}</p>}
         {caixa && !prazo && (
@@ -806,30 +827,6 @@ type Mudar = (id: string, m: Partial<Linha>) => void;
 
 function AvisoEstoque({ l }: { l: Linha }) {
   return <p className="text-sm text-amber-800 dark:text-amber-200">Passa do estoque: há {semPontos(l.produto.estoque ?? 0)} {l.produto.unidades[0].sigla}.</p>;
-}
-
-/** Desconto do produto fica atrás do "⋯", para não ocupar a tela. */
-function BotaoDesconto({ l, mudar, className }: { l: Linha; mudar: Mudar; className?: string }) {
-  return (
-    <button type="button" title="Desconto neste produto" aria-label={`Desconto em ${l.produto.descricao}`} aria-expanded={!!l.descAberto}
-      onClick={() => mudar(l.produto.id, { descAberto: !l.descAberto, descPct: l.descPct ?? true })}
-      className={cn(BOTAO, "w-11 shrink-0 px-0 text-xl text-muted-foreground hover:bg-muted", className)}>⋯</button>
-  );
-}
-
-function CampoDesconto({ l, mudar }: { l: Linha; mudar: Mudar }) {
-  const fechar = () => mudar(l.produto.id, { descAberto: false });
-  return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      <span className="mr-auto text-sm">Desconto</span>
-      <TipoDesconto pct={!!l.descPct} mudar={(descPct) => mudar(l.produto.id, { descPct, desc: "", descPorUn: false })} />
-      <input autoFocus inputMode="decimal" aria-label={`Valor do desconto em ${l.produto.descricao}`} value={l.desc ?? ""} placeholder="0"
-        onChange={(e) => mudar(l.produto.id, { desc: e.target.value.replace(/[^0-9.,]/g, ""), descPorUn: false })}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") fechar(); }}
-        className={cn(CAMPO, "h-11 w-24 text-right text-lg font-semibold")} />
-      <button type="button" aria-label={`Tirar desconto de ${l.produto.descricao}`} onClick={() => mudar(l.produto.id, { desc: undefined, descAberto: false })} className={cn(SECUNDARIO, "w-11 px-0 text-xl")}>×</button>
-    </div>
-  );
 }
 
 const num = (v: number, casas = 2) => v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
@@ -909,6 +906,9 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
             {aberta && (
               <ul id="sugestoes" ref={listaRef} role="listbox" aria-label="Produtos" onMouseDown={(e) => e.preventDefault()}
                 className="absolute inset-x-0 top-full z-20 mt-1 max-h-[60vh] min-w-[min(640px,90vw)] overflow-y-auto rounded-lg border border-border bg-card shadow-lg">
+                <li role="presentation" className="sticky top-0 flex gap-x-4 border-b border-border bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+                  <span className="w-20 shrink-0">Código</span><span className="flex-1">Descrição</span><span>Estoque</span><span className="w-24 text-right">Preço</span>
+                </li>
                 {sugestoes.map((p, i) => (
                   <li key={p.id} id={`sug-${i}`} role="option" aria-selected={i === atual} aria-disabled={p.preco <= 0}
                     onMouseEnter={() => setMarcado(i)} onMouseDown={(e) => { e.preventDefault(); escolher(p); }}
@@ -980,7 +980,7 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
               <th scope="col" className="px-2 py-2 text-right font-semibold">Total desc.</th>
               <th scope="col" className="px-2 py-2 text-right font-semibold">Vlr unit. líq.</th>
               <th scope="col" className="px-2 py-2 text-right font-semibold">Total líquido</th>
-              <th scope="col" className="w-24 px-1 py-2"><span className="sr-only">Ações</span></th>
+              <th scope="col" className="w-12 px-1 py-2"><span className="sr-only">Ações</span></th>
             </tr>
           </thead>
           {linhas.length === 0 && (
@@ -998,7 +998,7 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
                   <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">{p.codigo}</td>
                   <th scope="row" className="px-2 py-1.5 font-semibold">{p.descricao}
                     <span className={cn("block text-xs font-normal", passaDoEstoque(l) ? "text-amber-800 dark:text-amber-200" : "text-muted-foreground")}>
-                      {p.estoque == null ? "Sem estoque lançado" : `Estoque ${semPontos(p.estoque)} ${p.unidades[0].sigla}`}
+                      Estoque {p.estoque == null ? "–" : `${semPontos(p.estoque)} ${p.unidades[0].sigla}`}
                     </span>
                   </th>
                   <td className="px-2 py-1.5">
@@ -1019,21 +1019,26 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{num(unit)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{num(total)}</td>
-                  <td className={cn("whitespace-nowrap px-2 py-1.5 text-right tabular-nums", desc > 0 ? "text-foreground" : "text-muted-foreground")}>{num(desc)}</td>
+                  <td className="px-2 py-1.5 text-right">
+                    {podeDesconto ? (
+                      <input inputMode="decimal" aria-label={`Desconto em R$ de ${p.descricao}`} placeholder="0,00"
+                        value={l.descPorUn || l.descPct ? num(desc) : l.desc ?? ""}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => mudar(p.id, { desc: limpaNum(e.target.value) || undefined, descPct: false, descPorUn: false })}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); buscaRef.current?.focus(); } }}
+                        className={cn(CAMPO, "h-9 w-24 text-right tabular-nums")} />
+                    ) : <span className="tabular-nums text-muted-foreground">{num(desc)}</span>}
+                  </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{num(q > 0 ? liq / q : unit)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right font-semibold tabular-nums">{num(liq)}</td>
                   <td className="px-1 py-1.5">
                     <div className="flex justify-end">
-                      {podeDesconto && <BotaoDesconto l={l} mudar={mudar} />}
                       <button type="button" aria-label={`Tirar ${p.descricao} do pedido`} onClick={() => { remover(p.id); buscaRef.current?.focus(); }} className={cn(BOTAO, "w-11 px-0 text-xl text-muted-foreground hover:bg-muted")}>×</button>
                     </div>
                   </td>
                 </tr>
-                {(l.descAberto || passaDoEstoque(l)) && (
-                  <tr><td colSpan={12} className="space-y-2 px-3 pb-3">
-                    {passaDoEstoque(l) && <AvisoEstoque l={l} />}
-                    {l.descAberto && <CampoDesconto l={l} mudar={mudar} />}
-                  </td></tr>
+                {passaDoEstoque(l) && (
+                  <tr><td colSpan={12} className="px-3 pb-3"><AvisoEstoque l={l} /></td></tr>
                 )}
               </tbody>
             );
@@ -1078,13 +1083,14 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
     </div>
   );
   if (!aberto) return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0">
-        <p className="text-sm font-semibold">Cliente</p>
-        <p className="truncate text-lg">{atual?.nome ?? "Consumidor final"}</p>
-        {aviso && <p role="status" className="text-sm text-muted-foreground">{aviso}</p>}
-      </div>
-      <button type="button" className={SECUNDARIO} onClick={() => setAberto(true)}>Trocar</button>
+    <div className="space-y-1.5">
+      <p className="text-sm font-semibold">Cliente</p>
+      <button type="button" onClick={() => setAberto(true)} aria-label={`Cliente: ${atual?.nome ?? "Consumidor final"}. Trocar`}
+        className="flex h-12 w-full items-center justify-between gap-3 rounded-lg border border-input bg-background px-3 text-left text-base hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <span className="truncate">{atual?.nome ?? "Consumidor final"}</span>
+        <span className="shrink-0 text-sm font-semibold text-blue-700 dark:text-blue-300">Trocar</span>
+      </button>
+      {aviso && <p role="status" className="text-sm text-muted-foreground">{aviso}</p>}
     </div>
   );
   return (

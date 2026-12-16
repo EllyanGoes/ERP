@@ -6,7 +6,7 @@ import { prismaSemEscopo as db } from "@/lib/prisma";
 import { whereClientesDasEmpresas } from "@/lib/clientes-escopo";
 import { decimalToNumber } from "@/lib/utils";
 import { round2 } from "@/lib/pdv/calculo";
-import { centralDaLoja, empresaDaSessao, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO } from "@/lib/pdv/servidor";
+import { centralDaLoja, empresaDaSessao, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO, whereTabelasVigentes } from "@/lib/pdv/servidor";
 import { filaDoCaixa } from "@/lib/pdv/fila";
 import type { PdvCaixa, PdvDados } from "@/lib/pdv/tipos";
 
@@ -20,10 +20,16 @@ export async function GET(req: NextRequest) {
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
   const condIds = [config?.condicaoVistaId, config?.condicaoPrazoId].filter((v): v is string => !!v);
   const permiteCredito = config?.permiteCredito ?? true;
-  const [vendedores, tabela] = await Promise.all([
+  const [vendedores, tabela, vigentes] = await Promise.all([
     db.vendedor.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
     config?.tabelaPrecoId ? db.tabelaPreco.findUnique({ where: { id: config.tabelaPrecoId }, select: { codigo: true, descricao: true } }) : null,
+    db.tabelaPreco.findMany({ where: whereTabelasVigentes(empresaId), orderBy: { descricao: "asc" }, select: { id: true, codigo: true, descricao: true } }),
   ]);
+  // Preços de cada tabela vigente: o pedido troca de tabela mesmo sem internet.
+  const tabelas = await Promise.all(vigentes.map(async (tb) => ({
+    id: tb.id, nome: tb.descricao || tb.codigo,
+    precos: Object.fromEntries(await precosDoBalcao(tb.id)),
+  })));
   const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques, locais] = await Promise.all([
     db.empresa.findUniqueOrThrow({ where: { id: empresaId } }),
     db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true, nome: true } }),
@@ -79,6 +85,8 @@ export async function GET(req: NextRequest) {
     vendedores,
     vendedorId: vendedor?.id ?? null,
     tabelaPreco: tabela ? tabela.descricao || tabela.codigo : null,
+    tabelaPrecoId: config?.tabelaPrecoId ?? null,
+    tabelas,
     configurado: !!config?.naturezaFinanceiraId && !!condicao(config.condicaoVistaId),
     permitePrazo: !!config?.permitePrazo && !!condicao(config.condicaoPrazoId),
     permiteCredito,
@@ -98,6 +106,7 @@ export async function GET(req: NextRequest) {
     produtos: itens.map((i) => ({
       id: i.id, codigo: i.codigo, descricao: i.descricao,
       ...(precos.get(i.id) ?? { preco: decimalToNumber(i.precoVenda), descontoPct: 0 }),
+      precoCadastro: decimalToNumber(i.precoVenda),
       estoque: saldoDoItem(i.id), locais: locaisDe.get(i.id), minimo: i.estoqueMinimo == null ? null : decimalToNumber(i.estoqueMinimo),
       unidades: [
         { sigla: i.unidade?.sigla ?? i.unidadeMedida, fator: 1 },

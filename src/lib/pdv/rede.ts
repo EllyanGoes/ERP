@@ -142,7 +142,8 @@ async function manter(l: Ligacao, perguntar: boolean) {
       mudar({ situacao: "ligado", endereco });
       falhas = 0;
       void publicar();
-      let { serie, seq } = m;
+      const { serie } = m;
+      let { seq } = m;
       while (vale()) {
         if (ehLocal(endereco)) void conferirEndereco(l);
         const n = (await (await pedir(l, endereco, "GET", `/mudancas?serie=${serie}&desde=${seq}&espera=1`, "", 30_000)).json()) as Mudancas;

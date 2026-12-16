@@ -7,7 +7,9 @@
       "feat/pdv-menu-loja": false,
       "feat/pdv-app-completo": false,
       "feat/pdv-quatro-abas": false,
-      "feat/pdv-central-loja": false
+      "feat/pdv-central-loja": false,
+      "feat/pdv-pedido-ajustes": false,
+      "feat/pdv-totais-direita": false
     }
   },
   "crons": [
