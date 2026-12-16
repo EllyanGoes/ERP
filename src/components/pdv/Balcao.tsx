@@ -10,7 +10,10 @@ import { printEscPosUSB } from "@/lib/webusb-print";
 import { calcularLinha, descontarItem, descontoMaximo, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import { gravarDados, lerDados, limparEnviados, listarPedidos, salvarVenda, atualizarPedido, excluirPedido } from "@/lib/pdv/banco";
 import { chamar, enviarPendentes } from "@/lib/pdv/envio";
-import type { PdvDados, PdvPedidoLocal, PdvProduto } from "@/lib/pdv/tipos";
+import { resumoDoDia, saidasNaoRefletidas, trocoDe } from "@/lib/pdv/recebimento";
+import type { PdvDados, PdvPedidoLocal, PdvProduto, PdvRecebimento } from "@/lib/pdv/tipos";
+import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
+import Receber from "./Receber";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
@@ -26,10 +29,6 @@ const DADOS_A_CADA_MS = 5 * 60_000;
 const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const hora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-const CAMPO = "w-full rounded-lg border border-slate-400 dark:border-border bg-card px-3 text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
-const BOTAO = "inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50";
-const PRIMARIO = cn(BOTAO, "bg-blue-700 text-white hover:bg-blue-800");
-const SECUNDARIO = cn(BOTAO, "border border-border bg-card text-foreground hover:bg-muted");
 const opcao = (on: boolean) => cn(BOTAO, "px-2", on
   ? "border-2 border-blue-700 bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100"
   : "border border-border bg-card text-foreground hover:bg-muted");
@@ -110,21 +109,29 @@ export default function Balcao() {
   }, [sincronizar]);
 
   const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length;
+  // Estoque guardado menos o que este aparelho já entregou desde então.
+  const dadosTela = useMemo(() => {
+    if (!dados) return null;
+    const saidas = saidasNaoRefletidas(pedidos, dados.atualizadoEm);
+    if (saidas.size === 0) return dados;
+    return { ...dados, produtos: dados.produtos.map((p) => (p.estoque != null && saidas.has(p.id) ? { ...p, estoque: Math.round((p.estoque - saidas.get(p.id)!) * 1000) / 1000 } : p)) };
+  }, [dados, pedidos]);
 
   let corpo: React.ReactNode;
   if (!pronto) corpo = <Centro><p className="text-muted-foreground">Abrindo…</p></Centro>;
   else if (semBanco) corpo = (
     <Centro><p className="max-w-md text-center">Este navegador não deixa guardar pedidos no aparelho. Abra fora da janela anônima, no Chrome ou no Edge.</p></Centro>
   );
-  else if (!dados) corpo = <Registrar aoRegistrar={async (id) => { const r = await buscarDados(id); setRede(r); return r; }} />;
+  else if (!dados || !dadosTela) corpo = <Registrar aoRegistrar={async (id) => { const r = await buscarDados(id); setRede(r); return r; }} />;
   else {
     corpo = (
       <>
         {/* A venda em andamento fica montada ao olhar os pedidos: nada se perde. */}
         <div className={tela.t === "venda" ? "contents" : "hidden"}>
           <Venda
-            dados={dados}
+            dados={dadosTela}
             aviso={avisoDados}
+            conectado={rede === "conectado"}
             aoSalvar={(p) => { setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void sincronizar(); }}
           />
         </div>
@@ -267,7 +274,7 @@ function lerExibicao(): Exibicao {
   try { return localStorage.getItem(CHAVE_EXIBICAO) === "lista" ? "lista" : "cartoes"; } catch { return "cartoes"; }
 }
 
-function Venda({ dados, aviso, aoSalvar }: { dados: PdvDados; aviso: string; aoSalvar: (p: PdvPedidoLocal) => void }) {
+function Venda({ dados, aviso, conectado, aoSalvar }: { dados: PdvDados; aviso: string; conectado: boolean; aoSalvar: (p: PdvPedidoLocal) => void }) {
   const [busca, setBusca] = useState("");
   const [exibicao, setExibicao] = useState<Exibicao>(lerExibicao);
   const buscaRef = useRef<HTMLInputElement>(null);
@@ -286,6 +293,7 @@ function Venda({ dados, aviso, aoSalvar }: { dados: PdvDados; aviso: string; aoS
   const [obs, setObs] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
+  const [recebendo, setRecebendo] = useState(false);
 
   const achados = useMemo(() => {
     const q = semAcento(busca.trim());
@@ -338,7 +346,11 @@ function Venda({ dados, aviso, aoSalvar }: { dados: PdvDados; aviso: string; aoS
     else setLinhas((ls) => [...ls, { produto: p, qtd: "1", unidade: 0 }]);
   }
 
-  async function finalizar() {
+  // Crédito sem internet poderia ser gasto duas vezes (aqui e em outro lugar).
+  const caixa = dados.caixa ?? null;
+  const naoRecebe = !caixa || prazo ? "" : credito > 0 && !conectado ? "Sem internet, o crédito do cliente só pode ser usado no caixa. Tire o crédito para receber aqui." : "";
+
+  async function finalizar(recebimento?: PdvRecebimento) {
     if (!podeSalvar) return;
     setSalvando(true); setErro("");
     const agora = new Date();
@@ -353,9 +365,11 @@ function Venda({ dados, aviso, aoSalvar }: { dados: PdvDados; aviso: string; aoS
           chave, terminalId: dados.terminal.id, numero, vendidoEm: agora.toISOString(),
           clienteId, entrega, desconto, credito, forma: prazo ? null : formaResto || null, prazo, observacoes: obs.trim() || null,
           itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto })),
+          ...(recebimento ? { recebimento } : {}),
         },
         print: comprovante(numero),
       }));
+      setRecebendo(false);
       setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setEntrega("RETIRADA"); setForma(""); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca("");
       aoSalvar(pedido);
       void imprimir(pedido.print);
@@ -367,8 +381,12 @@ function Venda({ dados, aviso, aoSalvar }: { dados: PdvDados; aviso: string; aoS
       const liquidas = ratearDesconto(linhas.map((l, i) => descontarItem(calcularLinha(calculo(l)), porItem[i].desconto)), desconto);
       return {
         numero, status: "CONFIRMADO", dataEmissao: `${diaSP(agora)}T00:00:00.000Z`,
-        condicaoPagamento: prazo ? dados.condicaoPrazo : dados.condicaoVista, formaPagamento: prazo ? null : [credito > 0 ? `${FORMA_CREDITO} ${formatBRL(credito)}` : "", formaResto].filter(Boolean).join(" + "),
-        vendedor: dados.vendedor, observacoes: obs.trim() || null,
+        condicaoPagamento: prazo ? dados.condicaoPrazo : dados.condicaoVista, formaPagamento: prazo ? null : [
+          credito > 0 ? `${FORMA_CREDITO} ${formatBRL(credito)}` : "",
+          ...(recebimento ? recebimento.pagamentos.map((x) => (recebimento.pagamentos.length > 1 ? `${x.forma} ${formatBRL(x.valor)}` : x.forma)) : [formaResto]),
+        ].filter(Boolean).join(" + "),
+        vendedor: dados.vendedor,
+        observacoes: [obs.trim(), recebimento ? `RECEBIDO${trocoDe(recebimento, resto) > 0 ? ` - troco ${formatBRL(trocoDe(recebimento, resto))}` : ""}` : ""].filter(Boolean).join("\n") || null,
         valorProdutos: total, valorDesconto: 0, valorFrete: 0, valorTotal: total,
         cliente: {
           razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: null,
@@ -382,6 +400,11 @@ function Venda({ dados, aviso, aoSalvar }: { dados: PdvDados; aviso: string; aoS
       };
     }
   }
+
+  if (recebendo && caixa) return (
+    <Receber caixa={caixa} aPagar={resto} credito={credito} formaInicial={formaResto} salvando={salvando} erro={erro}
+      voltar={() => setRecebendo(false)} confirmar={(rec) => void finalizar(rec)} />
+  );
 
   return (
     <main className="flex flex-1 flex-col gap-5 p-4 sm:p-6 lg:flex-row lg:items-start">
@@ -511,8 +534,12 @@ function Venda({ dados, aviso, aoSalvar }: { dados: PdvDados; aviso: string; aoS
           <span className="text-3xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</span>
         </div>
         {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
-        <button type="button" disabled={!podeSalvar} onClick={finalizar} className={cn(PRIMARIO, "min-h-14 w-full text-lg")}>
-          {salvando ? "Salvando…" : "Finalizar e imprimir"}
+        {naoRecebe && <p className="text-sm text-muted-foreground">{naoRecebe}</p>}
+        {caixa && !prazo && (
+          <button type="button" disabled={!podeSalvar || !!naoRecebe} onClick={() => { setErro(""); setRecebendo(true); }} className={cn(PRIMARIO, "min-h-14 w-full text-lg")}>Receber agora</button>
+        )}
+        <button type="button" disabled={!podeSalvar} onClick={() => void finalizar()} className={cn(caixa && !prazo ? SECUNDARIO : PRIMARIO, "w-full", caixa && !prazo ? "min-h-12" : "min-h-14 text-lg")}>
+          {salvando ? "Salvando…" : caixa && !prazo ? "Enviar para outro caixa receber" : "Finalizar e imprimir"}
         </button>
       </section>
     </main>
@@ -731,17 +758,20 @@ async function imprimir(p: PedidoPrintData) {
 
 function Salvo({ pedido, nova }: { pedido: PdvPedidoLocal; nova: () => void }) {
   const enviado = pedido.situacao === "ENVIADO";
+  const rec = pedido.envio.recebimento;
+  const troco = rec ? trocoDe(rec, round2(pedido.total - pedido.envio.credito)) : 0;
   return (
     <Centro>
       <div className="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 sm:p-8">
-        <h2 className="text-2xl font-bold">{enviado ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
+        <h2 className="text-2xl font-bold">{rec ? "Venda recebida" : enviado ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
+        {troco > 0 && <p className="flex items-center justify-between rounded-lg bg-green-100 px-4 py-3 text-lg font-semibold text-green-800 dark:bg-green-500/20 dark:text-green-200"><span>Troco</span><span className="text-3xl tabular-nums">{formatBRL(troco)}</span></p>}
         <dl className="flex flex-wrap justify-between gap-4 border-y border-border py-4">
           <div><dt className="text-sm text-muted-foreground">Pedido</dt><dd className="text-2xl font-bold">{pedido.envio.numero}</dd></div>
           {pedido.numeroErp && <div><dt className="text-sm text-muted-foreground">No ERP</dt><dd className="text-2xl font-bold">{pedido.numeroErp}</dd></div>}
           <div><dt className="text-sm text-muted-foreground">Total</dt><dd className="text-2xl font-bold tabular-nums">{formatBRL(pedido.total)}</dd></div>
         </dl>
         <p aria-live="polite" className="text-muted-foreground">
-          {pedido.erro ?? (enviado ? "Já está na fila do caixa para receber o pagamento." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
+          {pedido.erro ?? pedido.conferir ?? (rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
         </p>
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Nova venda</button>
@@ -757,6 +787,7 @@ function Pedidos({ pedidos, tentar, excluir, voltar }: {
 }) {
   const [indo, setIndo] = useState(false);
   const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length;
+  const recebidoHoje = resumoDoDia(pedidos, diaSP(new Date()), (iso) => diaSP(new Date(iso)));
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -769,6 +800,13 @@ function Pedidos({ pedidos, tentar, excluir, voltar }: {
           {pendentes > 0 && <button type="button" disabled={indo} className={PRIMARIO} onClick={async () => { setIndo(true); try { await tentar(); } finally { setIndo(false); } }}>{indo ? "Enviando…" : "Enviar agora"}</button>}
         </div>
       </div>
+      {recebidoHoje.length > 0 && (
+        <dl className="flex flex-wrap gap-x-8 gap-y-2 rounded-xl border border-border bg-card p-4">
+          {[...recebidoHoje, { forma: "Recebido hoje neste aparelho", valor: round2(recebidoHoje.reduce((s, x) => s + x.valor, 0)) }].map((x) => (
+            <div key={x.forma}><dt className="text-sm text-muted-foreground">{x.forma}</dt><dd className="text-lg font-bold tabular-nums">{formatBRL(x.valor)}</dd></div>
+          ))}
+        </dl>
+      )}
       {pedidos.length === 0 && <p className="text-muted-foreground">Nenhuma venda neste aparelho ainda.</p>}
       <ul className="space-y-3">
         {pedidos.map((p) => (
@@ -779,16 +817,19 @@ function Pedidos({ pedidos, tentar, excluir, voltar }: {
               <span className="min-w-0 flex-1 truncate">{p.clienteNome}</span>
               <span className="font-bold tabular-nums">{formatBRL(p.total)}</span>
               <span className={cn("rounded-md px-2.5 py-1 text-sm font-semibold",
+                p.conferir ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" :
                 p.situacao === "ENVIADO" ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" :
                 p.situacao === "ERRO" ? "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-200" :
                 "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>
-                {p.situacao === "ENVIADO" ? `Enviado: ${p.numeroErp}` : p.situacao === "ERRO" ? "Não aceito" : "Para enviar"}
+                {p.conferir ? `Conferir no caixa: ${p.numeroErp}` : p.situacao === "ENVIADO" ? `Enviado: ${p.numeroErp}` : p.situacao === "ERRO" ? "Não aceito" : "Para enviar"}
               </span>
             </div>
-            {(p.erro || p.aviso) && <p className="text-sm text-muted-foreground">{p.erro ?? p.aviso}</p>}
+            {p.envio.recebimento && <p className="text-sm">Recebido: {[...(p.envio.credito > 0 ? [FORMA_CREDITO] : []), ...p.envio.recebimento.pagamentos.map((x) => x.forma)].join(" + ")}</p>}
+            {(p.erro || p.conferir || p.aviso) && <p className="text-sm text-muted-foreground">{p.erro ?? p.conferir ?? p.aviso}</p>}
             <div className="flex gap-2">
               <button type="button" className={SECUNDARIO} onClick={() => imprimir(p.print)}>Imprimir</button>
-              {p.situacao === "ERRO" && (
+              {/* Venda com dinheiro já recebido não pode ser apagada do aparelho. */}
+              {p.situacao === "ERRO" && !p.envio.recebimento && (
                 <button type="button" className={cn(SECUNDARIO, "text-danger")}
                   onClick={() => { if (confirm(`Excluir o pedido ${p.envio.numero}? Ele não foi para o ERP e não dá para recuperar.`)) void excluir(p); }}>
                   Excluir

@@ -26,11 +26,18 @@ import PagamentosInput, {
 } from "@/components/pedidos-venda/PagamentosInput";
 import { Search, RefreshCw, Loader2, Receipt, CheckCircle2, Printer } from "lucide-react";
 
+/** Pagamento que o balcão já recebeu, mas o ERP não conseguiu registrar. */
+type RecebidoNoBalcao = {
+  recebidoEm: string; localEstoqueId: string; credito?: number; motivo?: string;
+  pagamentos: { forma: string; valor: number; contaBancariaId: string | null; maquinetaId: string | null }[];
+};
+
 type FilaPedido = {
   id: string;
   numero: string;
   pdvNumero?: string | null;
   createdAt?: string;
+  pdvRecebimento?: RecebidoNoBalcao | null;
   dataEmissao: string;
   valorTotal: unknown;
   formaPagamento: string | null;
@@ -45,6 +52,7 @@ type PedidoCompleto = {
   pdvNumero?: string | null;
   necessidadeEntrega?: string | null;
   status?: string;
+  pdvRecebimento?: RecebidoNoBalcao | null;
   observacoes?: string | null;
   valorTotal: unknown;
   formaPagamento: string | null;
@@ -205,6 +213,18 @@ export default function PdvPage() {
         // Recebimento puxa a data de emissão (pagamento na hora); editável.
         setData(dataInput(j.data?.dataEmissao));
         const tot = decimalToNumber(j.data?.valorTotal ?? 0);
+        // Já recebido no balcão: repete exatamente o que foi recebido lá.
+        const rec: RecebidoNoBalcao | null = j.data?.pdvRecebimento ?? null;
+        if (rec) {
+          setData(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(rec.recebidoEm)));
+          setLocalId(rec.localEstoqueId);
+          if (rec.credito) setCreditoUsadoStr(Math.min(rec.credito, saldo).toFixed(2).replace(".", ","));
+          setPagamentos(rec.pagamentos.map((p) => ({
+            ...novaLinhaPagamento(p.forma, p.contaBancariaId ?? "", p.valor.toFixed(2).replace(".", ",")),
+            ...(p.maquinetaId ? { maquinetaId: p.maquinetaId } : {}),
+          })));
+          return;
+        }
         // Crédito escolhido no balcão: vale até o saldo de AGORA (o aparelho podia
         // estar sem internet); o que o saldo não cobrir volta para a cobrança.
         const previstos: { forma: string; valor: unknown }[] = j.data?.pagamentos ?? [];
@@ -415,6 +435,7 @@ export default function PdvPage() {
                   <span className="truncate">{p.cliente.nomeFantasia || p.cliente.razaoSocial}</span>
                   {p.pdvNumero && <span className="whitespace-nowrap">{p.pdvNumero}</span>}
                 </div>
+                {p.pdvRecebimento && <p className="mt-1 text-xs font-semibold text-warning">Já recebido no balcão: conferir</p>}
                 {condPagamentoLabel(p) && (
                   <p className="text-[11px] text-muted-foreground/80 truncate mt-0.5">{condPagamentoLabel(p)}</p>
                 )}
@@ -555,10 +576,17 @@ export default function PdvPage() {
                   </label>
                 </div>}
 
+                {pedido.pdvRecebimento && (
+                  <div className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-foreground">
+                    <p className="font-semibold">O balcão já recebeu este pagamento. Não cobre o cliente de novo.</p>
+                    <p>{pedido.pdvRecebimento.pagamentos.map((p) => `${p.forma} ${formatBRL(p.valor)}`).join(", ")}. Corrija o que faltou e confirme para registrar.</p>
+                    {pedido.pdvRecebimento.motivo && <p className="text-muted-foreground">Motivo: {pedido.pdvRecebimento.motivo}</p>}
+                  </div>
+                )}
                 {pedido.observacoes && <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-foreground whitespace-pre-line">{pedido.observacoes}</p>}
 
                 {/* Desconto no pedido (só antes de receber). */}
-                {pedido.status === "ORCAMENTO" && (
+                {pedido.status === "ORCAMENTO" && !pedido.pdvRecebimento && (
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <label htmlFor="desconto-caixa" className="mr-auto font-semibold text-foreground">
                       Desconto {descAtual > 0 && <span className="font-normal text-muted-foreground">dado: {formatBRL(descAtual)}</span>}

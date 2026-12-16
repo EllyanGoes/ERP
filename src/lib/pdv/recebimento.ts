@@ -1,0 +1,66 @@
+// Contas e conferência do recebimento feito no aparelho (sem internet). O
+// servidor valida tudo de novo em POST /api/pedidos-venda/[id]/balcao.
+import { round2 } from "./calculo";
+import type { PdvCaixa, PdvPedidoLocal, PdvRecebimento } from "./tipos";
+
+export type LinhaReceber = { forma: string; valor: number; contaBancariaId: string; maquinetaId: string };
+
+const tipoDe = (forma: string, cx: PdvCaixa) => cx.formas.find((f) => f.nome === forma)?.tipo ?? "OUTROS";
+export const ehDinheiro = (forma: string, cx: PdvCaixa) => tipoDe(forma, cx) === "DINHEIRO";
+export const ehCartao = (forma: string, cx: PdvCaixa) => ["CARTAO_CREDITO", "CARTAO_DEBITO"].includes(tipoDe(forma, cx));
+
+/** Maquinetas com taxa cadastrada para a forma (crédito ou débito). */
+export const maquinetasDa = (forma: string, cx: PdvCaixa) => cx.maquinetas.filter((m) => m.tipos.includes(tipoDe(forma, cx)));
+
+/** Contas que podem receber a forma: eletrônica não cai no caixa em dinheiro. */
+export function contasDa(forma: string, cx: PdvCaixa) {
+  if (ehDinheiro(forma, cx)) return cx.contas.filter((c) => c.tipo === "CAIXA");
+  const bancos = cx.contas.filter((c) => c.tipo !== "CAIXA" && c.tipo !== "CARTAO");
+  return bancos.length ? bancos : cx.contas;
+}
+
+export function conferir(linhas: LinhaReceber[], total: number, cx: PdvCaixa): { erro: string; falta: number; troco: number } {
+  const pago = round2(linhas.reduce((s, l) => s + l.valor, 0));
+  const falta = Math.max(0, round2(total - pago));
+  const troco = Math.max(0, round2(pago - total));
+  const dinheiro = round2(linhas.filter((l) => ehDinheiro(l.forma, cx)).reduce((s, l) => s + l.valor, 0));
+  const semDestino = linhas.find((l) => l.valor > 0 && (ehCartao(l.forma, cx) ? !l.maquinetaId : !l.contaBancariaId));
+  const erro =
+    linhas.some((l) => !l.forma) ? "Escolha a forma de pagamento." :
+    linhas.some((l) => l.valor <= 0) ? "Informe o valor de cada forma." :
+    semDestino ? (ehCartao(semDestino.forma, cx)
+      ? (maquinetasDa(semDestino.forma, cx).length ? `Escolha a maquineta de ${semDestino.forma}.` : `Não há maquineta com taxa cadastrada para ${semDestino.forma}. O gerente cadastra em Financeiro, Cartões.`)
+      : `Escolha a conta que recebeu ${semDestino.forma}.`) :
+    falta > 0 ? "O valor recebido não cobre o total." :
+    troco > dinheiro ? "Só dinheiro pode ter troco. Confira os valores." : "";
+  return { erro, falta, troco };
+}
+
+/** Recebido neste aparelho num dia, por forma, já sem o troco. */
+export function resumoDoDia(pedidos: PdvPedidoLocal[], dia: string, diaDe: (iso: string) => string): { forma: string; valor: number }[] {
+  const soma = new Map<string, number>();
+  for (const p of pedidos) {
+    const r = p.envio.recebimento;
+    if (!r || diaDe(r.recebidoEm) !== dia) continue;
+    for (const x of r.pagamentos) soma.set(x.forma, round2((soma.get(x.forma) ?? 0) + x.valor));
+    const forma = r.pagamentos.find((x) => x.troco)?.forma;
+    if (forma) soma.set(forma, round2((soma.get(forma) ?? 0) - trocoDe(r, round2(p.total - p.envio.credito))));
+  }
+  return Array.from(soma, ([forma, valor]) => ({ forma, valor })).sort((a, b) => a.forma.localeCompare(b.forma));
+}
+
+export const trocoDe = (r: PdvRecebimento, aPagar: number) => Math.max(0, round2(r.pagamentos.reduce((s, x) => s + x.valor, 0) - aPagar));
+
+/**
+ * O que já saiu da loja por este aparelho e o saldo guardado ainda não mostra:
+ * retiradas recebidas que não foram enviadas, ou foram depois da atualização.
+ */
+export function saidasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: string): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const p of pedidos) {
+    if (!p.envio.recebimento || p.envio.entrega !== "RETIRADA") continue;
+    if (p.situacao === "ENVIADO" && (p.enviadoEm ?? "") <= atualizadoEm) continue;
+    for (const i of p.envio.itens) m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade);
+  }
+  return m;
+}

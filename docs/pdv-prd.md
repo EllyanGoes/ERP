@@ -3,6 +3,7 @@
 ## Partes
 - **Balcão** (`/balcao`, app instalável): emite o pedido, com ou sem internet.
 - **Caixa** (`/pdv`): recebe, baixa estoque, lança o financeiro. Exige internet.
+- **Receber no balcão**: quem tem `pdv.caixa.inserir` recebe no próprio aparelho, com ou sem internet.
 - **Crédito de Clientes** (`/pdv/creditos`): adiantamento, conta corrente, troca/devolução e extrato.
 - **Configuração** (`/pdv/balcao`): padrões por empresa (`PdvConfig`) e aparelhos (`PdvTerminal`).
 
@@ -14,6 +15,14 @@
 - Recusa 4xx vira "Não aceito" (decisão humana). Sem rede, 5xx e 401 continuam na fila.
 - O total é calculado por `src/lib/pdv/calculo.ts` no aparelho e no servidor.
 - `public/sw-balcao.js` guarda só a tela. `public/sw.js` não pode apagar caches `balcao-*`.
+
+## Recebimento offline
+- A mesma máquina vende e recebe. Sem internet, dois aparelhos não se enxergam: o pedido de um não aparece no outro.
+- O envio leva `recebimento`; `POST /api/pdv/pedidos` grava o pedido e chama a rota do Caixa (`/api/pedidos-venda/[id]/balcao`), sem duplicar a regra financeira.
+- Recusa do Caixa não perde o dinheiro: o pedido fica na fila com `pdvRecebimento.motivo` para conferência. Venda recebida não pode ser excluída do aparelho.
+- O estoque pode ficar negativo: o material já saiu.
+- Crédito do cliente não é usado offline, para não gastar o mesmo saldo em dois lugares.
+- O estoque mostrado desconta o que o aparelho entregou desde a última atualização.
 
 ## Tela do balcão
 - Dois formatos, escolhidos no aparelho (`localStorage`): cartões ou lista (grade digitada pelo teclado).
@@ -37,4 +46,4 @@
 `pdv.vendas.inserir`, `pdv.caixa.ver|inserir`, `pdv.desconto.inserir`, `pdv.creditos.ver|inserir|excluir`, `pdv.configuracao.ver|editar`.
 
 ## Fora desta versão
-NFC-e, recebimento offline, crédito pago em cartão, abertura/fechamento de caixa e sangria.
+NFC-e, sincronização entre aparelhos sem internet, crédito pago em cartão, abertura/fechamento de caixa e sangria.

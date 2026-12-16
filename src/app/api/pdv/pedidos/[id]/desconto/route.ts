@@ -32,6 +32,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!pedido || !permitidas.includes(pedido.empresaId)) return erro("Pedido não encontrado.", 404);
     if (pedido.status !== "ORCAMENTO") return erro("Este pedido já foi confirmado e não aceita mais desconto.", 409);
 
+    if (pedido.pdvRecebimento) return erro("O balcão já recebeu o pagamento deste pedido. O valor não pode mudar.", 409);
+
     const { itemId } = parsed.data; // linha do pedido (PedidoVendaItem.id)
     if (itemId && !pedido.itens.some((i) => i.id === itemId)) return erro("Este produto não está mais no pedido.", 404);
     const cheias = pedido.itens.map((i) => ({
