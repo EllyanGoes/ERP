@@ -16,6 +16,17 @@ Tela nova no PDV: só se o operador precisa dela com o cliente na frente, ou o g
 
 O menu mostra só o que a pessoa pode usar (`NavItem.permissoes` em `src/lib/nav-menu.ts`).
 
+## As 4 etapas da venda de balcão
+O menu do PDV segue a ordem em que o pedido anda. Cada perfil vê só a sua etapa (permissões), e as telas com internet se atualizam a cada 5 s.
+
+1. **Pré-venda** (`/balcao`, `pdv.vendas.inserir`): busca produto, monta o carrinho e escolhe **por item** como sai (`PedidoVendaItem.pdvSaida`): `AGORA` (leva na hora), `DEPOSITO` (retira no depósito) ou `ENTREGA` (com frete em `valorFrete`). Escolhe cliente ou só o **CPF na nota** (`cpfNota`, consumidor final), condição e forma de pagamento (droplists) e manda ao caixa com o código curto `B1-0042`. Entrega e prazo exigem cliente cadastrado.
+2. **Frente de caixa** (`/pdv`, `pdv.caixa.*`): abre o caixa com troco, puxa o pedido pelo código (Enter; aceita `1-42`), recebe pagamento misto, escolhe **NFC-e ou NF-e** (`documentoFiscal`; NF-e só com cliente) e imprime cupom + **vale-retirada** (itens do depósito). Itens `AGORA` saem na hora; `DEPOSITO` vira minuta RETIRADA pendente e `ENTREGA` vira minuta ENTREGA pendente (aparece também na Agenda de Entregas). O pedido fica CONFIRMADO até tudo sair.
+3. **Expedição** (`/pdv/expedicao`, `pdv.expedicao.ver|editar`): só pedidos pagos com saída pendente. O estoquista confere item a item e dá a saída pela regra das minutas (`PATCH /api/comercial/minutas/[id]`, que aceita `pdv.expedicao.editar` só para mudar status de minuta do PDV). Retirada: PENDENTE→SAIU→ENTREGUE de uma vez; entrega: carregou (SAIU, baixa o estoque) e depois "cliente recebeu" (ENTREGUE, receita).
+4. **Fechamento** (`/pdv/fechamento`): sangria, suprimento e fechamento cego (`CaixaDoTurno`) e **estorno** (`pdv.estorno.inserir`) das vendas recebidas neste caixa: usa a devolução ESTORNO do ERP, devolve em dinheiro da gaveta (`turno.contaId`) só o que já saiu da loja, e a saída entra no caixa do aparelho como entrada negativa (o esperado cai junto).
+
+Frete do PDV: receita reconhecida junto com a 1ª minuta de ENTREGA entregue (`contabilizarReceitaMinuta`), só para pedidos do PDV.
+Nota fiscal: o caixa só escolhe; a emissão é do módulo Fiscal (a fazer).
+
 ## Partes
 - **Balcão** (`/balcao`, app instalável): emite o pedido, com ou sem internet.
 - **Caixa** (`/pdv`): recebe, baixa estoque, lança o financeiro. Exige internet.

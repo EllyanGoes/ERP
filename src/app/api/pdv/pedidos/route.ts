@@ -18,6 +18,7 @@ import { notifyPedidoVendaCriado } from "@/lib/notify-pedido-venda";
 import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import { POST as receberNoCaixa } from "@/app/api/pedidos-venda/[id]/balcao/route";
+import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
 import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
 
 const schema = z.object({
@@ -27,10 +28,13 @@ const schema = z.object({
   vendidoEm: z.string().datetime(),
   clienteId: z.string().min(1),
   entrega: z.enum(["RETIRADA", "ENTREGA"]),
+  frete: z.number().min(0).max(9_999_999).default(0),
+  cpfNota: z.string().max(20).nullable().optional(),
   desconto: z.number().min(0).default(0),
   credito: z.number().min(0).default(0),
   forma: z.string().min(1).nullable(),
   prazo: z.boolean(),
+  condicaoId: z.string().min(1).nullable().optional(),
   observacoes: z.string().max(500).nullable(),
   recebimento: z.object({
     recebidoEm: z.string().datetime(),
@@ -40,6 +44,7 @@ const schema = z.object({
       forma: z.string().min(1), valor: z.number().min(0).max(99_999_999), troco: z.boolean(),
       contaBancariaId: z.string().nullable(), maquinetaId: z.string().nullable(),
     })).max(10),
+    documentoFiscal: z.enum(["NFCE", "NFE"]).optional(),
   }).optional(),
   waConversaId: z.string().min(1).max(64).nullable().optional(),
   itens: z.array(z.object({
@@ -48,6 +53,7 @@ const schema = z.object({
     precoUnitario: z.number().positive(),
     descontoPct: z.number().min(0).max(100),
     desconto: z.number().min(0).default(0),
+    saida: z.enum(["AGORA", "DEPOSITO", "ENTREGA"]).optional(),
   })).min(1).max(200),
 });
 
@@ -70,7 +76,7 @@ async function responder(req: NextRequest, p: Gravado, aviso: string | null, sta
     new NextRequest(new URL(`/api/pedidos-venda/${p.id}/balcao`, req.url), {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        localEstoqueId: rec.localEstoqueId, pagamentos: rec.pagamentos, creditoUsado: credito,
+        localEstoqueId: rec.localEstoqueId, pagamentos: rec.pagamentos, creditoUsado: credito, documentoFiscal: rec.documentoFiscal,
         dataRecebimento: diaSP(new Date(Math.min(Date.parse(rec.recebidoEm), Date.now()))),
         permitirSaldoNegativo: true, // o material já saiu da loja
       }),
@@ -113,10 +119,14 @@ export async function POST(req: NextRequest) {
   if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito)) : erro("Pedido já enviado por outra empresa.", 409);
 
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
-  const condicaoId = p.prazo ? config?.condicaoPrazoId : config?.condicaoVistaId;
+  // Condição escolhida na pré-venda: a à vista do balcão ou, com prazo ligado, outra ativa.
+  if (p.condicaoId && p.condicaoId !== config?.condicaoVistaId) p.prazo = true;
+  else if (p.condicaoId) p.prazo = false;
+  const condicaoId = p.condicaoId ?? (p.prazo ? config?.condicaoPrazoId : config?.condicaoVistaId);
+  if (p.condicaoId && p.prazo && p.recebimento) return erro("Venda a prazo não tem recebimento no balcão.", 400);
   const itemIds = Array.from(new Set(p.itens.map((i) => i.itemId)));
   const [condicao, cliente, itens, vendedor, precos] = await Promise.all([
-    condicaoId ? db.condicaoPagamento.findUnique({ where: { id: condicaoId }, select: { id: true, nome: true } }) : null,
+    condicaoId ? db.condicaoPagamento.findFirst({ where: { id: condicaoId, ...(condicaoId === config?.condicaoVistaId ? {} : { ativo: true, pagamentoAntecipado: false }) }, select: { id: true, nome: true } }) : null,
     db.cliente.findUnique({ where: { id: p.clienteId }, select: { id: true } }),
     db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, descricao: true, precoVenda: true } }),
     db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true } }),
@@ -133,6 +143,14 @@ export async function POST(req: NextRequest) {
   if (itens.length !== itemIds.length) return erro("Um produto deste pedido não existe mais no ERP.", 422);
   if (p.prazo && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Venda a prazo exige cliente cadastrado.", 422);
   if (p.prazo && !config.permitePrazo) return erro("A venda a prazo está desligada no balcão.", 422);
+  // Saída por item: aparelho antigo (sem `saida`) usa a entrega do pedido inteiro.
+  const saidas = p.itens.map((i) => i.saida ?? (p.entrega === "ENTREGA" ? "ENTREGA" : "AGORA"));
+  const temEntrega = saidas.includes("ENTREGA");
+  if (temEntrega && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Entrega exige cliente cadastrado, com endereço.", 422);
+  const frete = temEntrega ? round2(p.frete) : 0;
+  const cpfNota = p.clienteId === CONSUMIDOR_FINAL_ID && p.cpfNota ? soDigitos(p.cpfNota) : "";
+  if (cpfNota && !documentoValido(cpfNota)) return erro("CPF ou CNPJ da nota inválido.", 422);
+  if (p.recebimento?.documentoFiscal === "NFE" && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("NF-e exige cliente cadastrado. Use NFC-e.", 422);
   const subtotal = totalDasLinhas(p.itens);
   const desconto = round2(p.desconto);
   const cheias = p.itens.map(calcularLinha);
@@ -141,7 +159,8 @@ export async function POST(req: NextRequest) {
   const descontoTotal = round2(desconto + porItem.reduce((s, x) => s + x.desconto, 0));
   if (descontoTotal > 0 && descontoTotal >= subtotal) return erro("O desconto não pode cobrir o pedido inteiro.", 422);
   const linhas = ratearDesconto(cheias.map((l, i) => descontarItem(l, porItem[i].desconto)), desconto);
-  const valor = round2(subtotal - descontoTotal);
+  const valorItens = round2(subtotal - descontoTotal);
+  const valor = round2(valorItens + frete);
   // Só a intenção de usar o crédito: saldo conferido e abatido pelo Caixa.
   const credito = round2(p.credito);
   const resto = round2(valor - credito);
@@ -186,22 +205,26 @@ export async function POST(req: NextRequest) {
         tabelaPrecoId: config.tabelaPrecoId,
         vendedorId: vendedor?.id ?? null,
         necessidadePagamento: p.prazo ? "A_PRAZO" : "A_VISTA",
-        necessidadeEntrega: p.entrega,
-        modalidade: p.entrega === "RETIRADA" ? "BALCAO" : "AGENDADA",
+        necessidadeEntrega: temEntrega ? "ENTREGA" : "RETIRADA",
+        modalidade: temEntrega ? "AGENDADA" : "BALCAO",
+        cpfNota: cpfNota || null,
+        documentoFiscal: p.recebimento?.documentoFiscal ?? null,
         dataEmissao: new Date(`${diaSP(vendido)}T00:00:00.000Z`),
         condicaoPagamento: condicao.nome,
         condicaoPagamentoId: condicao.id,
         naturezaFinanceiraId: config.naturezaFinanceiraId,
-        formaPagamento: pagamentos.map((x) => x.forma).join(" + ") || null,
+        // A prazo: a forma é só a prevista (boleto, Pix…); o título nasce no faturamento.
+        formaPagamento: (p.prazo ? p.forma : pagamentos.map((x) => x.forma).join(" + ")) || null,
         observacoes: [p.observacoes?.trim(), aviso].filter(Boolean).join("\n") || null,
-        valorProdutos: valor,
+        valorProdutos: valorItens,
+        valorFrete: frete,
         valorTotal: valor,
         criadoPor: auth.session.nome,
         ...(p.recebimento ? { pdvRecebimento: { ...p.recebimento, credito }, pdvTurnoId: p.recebimento.turnoId ?? null } : {}),
         itens: {
           create: p.itens.map((l, i) => ({
             empresaId, itemId: l.itemId, quantidade: l.quantidade, precoUnitario: l.precoUnitario,
-            ...linhas[i], descontoPdvItem: porItem[i].desconto, desconto: linhas[i].valorDesconto,
+            ...linhas[i], descontoPdvItem: porItem[i].desconto, desconto: linhas[i].valorDesconto, pdvSaida: saidas[i],
           })),
         },
         ...(pagamentos.length ? { pagamentos: { create: pagamentos } } : {}),

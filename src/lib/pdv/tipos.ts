@@ -9,7 +9,11 @@ export type PdvProduto = {
   /** A primeira é a unidade base (fator 1). */
   unidades: { sigla: string; fator: number }[];
 };
-export type PdvCliente = { id: string; nome: string; /** fim do CPF/CNPJ, só para distinguir homônimos */ doc: string | null; /** saldo de crédito na última atualização */ credito: number };
+export type PdvCliente = {
+  id: string; nome: string; /** fim do CPF/CNPJ, só para distinguir homônimos */ doc: string | null;
+  /** razão social, fantasia e CPF/CNPJ (só dígitos), para buscar */ busca?: string;
+  /** saldo de crédito na última atualização */ credito: number;
+};
 
 /** O que o aparelho precisa para receber sem internet. */
 export type PdvCaixa = {
@@ -22,12 +26,18 @@ export type PdvCaixa = {
   locais: { id: string; nome: string }[];
 };
 
+/** Como cada item sai: leva na hora, retira no depósito ou recebe por entrega. */
+export type PdvSaida = "AGORA" | "DEPOSITO" | "ENTREGA";
+export type DocumentoFiscal = "NFCE" | "NFE";
+
 export type PdvRecebimento = {
   recebidoEm: string;
   /** Caixa aberto neste aparelho (PdvTurno). */
   turnoId?: string;
   localEstoqueId: string;
   pagamentos: { forma: string; valor: number; troco: boolean; contaBancariaId: string | null; maquinetaId: string | null }[];
+  /** Nota escolhida pelo caixa (a emissão é do módulo Fiscal). */
+  documentoFiscal?: DocumentoFiscal;
 };
 
 /** Tudo que o aparelho guarda para vender sem internet. */
@@ -45,6 +55,10 @@ export type PdvDados = {
   condicaoVista: string | null;
   condicaoPrazo: string | null;
   formas: string[];
+  /** Forma e o tipo dela (DINHEIRO, PIX, BOLETO…): à vista e a prazo mostram formas diferentes. */
+  formasInfo?: { nome: string; tipo: string }[];
+  /** Condições que o balcão oferece; a primeira é a à vista. `prazo` = gera título a receber. */
+  condicoes?: { id: string; nome: string; prazo: boolean }[];
   /** null = este usuário não recebe pagamento (só emite o pedido). */
   caixa: PdvCaixa | null;
   produtos: PdvProduto[];
@@ -58,7 +72,12 @@ export type PdvPedidoEnvio = {
   numero: string;
   vendidoEm: string;
   clienteId: string;
+  /** Derivado dos itens: ENTREGA se algum item é entregue. */
   entrega: "RETIRADA" | "ENTREGA";
+  /** Frete cobrado, em R$ (só com item para entrega). */
+  frete?: number;
+  /** CPF/CNPJ só para a nota, sem cadastrar (consumidor final). */
+  cpfNota?: string | null;
   /** Desconto no pedido inteiro, em R$ (o de cada produto vai em `itens`). */
   desconto: number;
   /** Parte paga com crédito do cliente; o caixa confere o saldo e abate. */
@@ -66,12 +85,14 @@ export type PdvPedidoEnvio = {
   /** Forma do restante (null = a prazo ou tudo no crédito). */
   forma: string | null;
   prazo: boolean;
+  /** Condição escolhida na pré-venda (null = a padrão do balcão). */
+  condicaoId?: string | null;
   observacoes: string | null;
   /** Presente quando o pagamento já foi recebido no aparelho. */
   recebimento?: PdvRecebimento;
   /** Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp). */
   waConversaId?: string | null;
-  itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number }[];
+  itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number; saida?: PdvSaida }[];
 };
 
 export type PdvPedidoLocal = {

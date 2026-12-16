@@ -58,9 +58,9 @@ export const trocoDe = (r: PdvRecebimento, aPagar: number) => Math.max(0, round2
 export function saidasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: string): Map<string, number> {
   const m = new Map<string, number>();
   for (const p of pedidos) {
-    if (!p.envio.recebimento || p.envio.entrega !== "RETIRADA") continue;
+    if (!p.envio.recebimento) continue;
     if (p.situacao === "ENVIADO" && (p.enviadoEm ?? "") <= atualizadoEm) continue;
-    for (const i of p.envio.itens) m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade);
+    for (const i of p.envio.itens) if ((i.saida ?? (p.envio.entrega === "ENTREGA" ? "ENTREGA" : "AGORA")) === "AGORA") m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade);
   }
   return m;
 }

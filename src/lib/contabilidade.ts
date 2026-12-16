@@ -1302,8 +1302,8 @@ export async function contabilizarReceitaMinuta(minutaId: string) {
   const minuta = await prismaSemEscopo.minuta.findUnique({
     where: { id: minutaId },
     select: {
-      id: true, empresaId: true, numero: true, status: true, dataEntrega: true, dataEmissao: true, createdAt: true, pedidoVendaId: true,
-      pedidoVenda: { select: { numero: true, clienteId: true, cliente: { select: { razaoSocial: true } }, contasReceber: { select: { numero: true } } } },
+      id: true, empresaId: true, numero: true, status: true, dataEntrega: true, dataEmissao: true, createdAt: true, pedidoVendaId: true, tipo: true,
+      pedidoVenda: { select: { numero: true, clienteId: true, valorFrete: true, pdvChave: true, cliente: { select: { razaoSocial: true } }, contasReceber: { select: { numero: true } } } },
       itens: { select: { quantidade: true, item: { select: { descricao: true } }, pedidoVendaItem: { select: { quantidade: true, precoUnitario: true, valorTotal: true, valorDesconto: true } } } },
     },
   });
@@ -1319,6 +1319,16 @@ export async function contabilizarReceitaMinuta(minutaId: string) {
     const frac = decimalToNumber(it.quantidade) / qPed;
     liquido += decimalToNumber(pvi.valorTotal) * frac;
     desconto += decimalToNumber(pvi.valorDesconto) * frac;
+  }
+  // Frete de pedido do PDV: receita junto com a 1ª minuta de entrega (senão
+  // ficaria parado em Material a Entregar, que recebeu o título inteiro).
+  const fretePdv = decimalToNumber(minuta.pedidoVenda?.valorFrete ?? 0);
+  if (minuta.tipo === "ENTREGA" && minuta.pedidoVenda?.pdvChave && fretePdv > 0.005) {
+    const primeira = await prismaSemEscopo.minuta.findFirst({
+      where: { pedidoVendaId: minuta.pedidoVendaId, tipo: "ENTREGA", status: { not: "CANCELADA" } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true },
+    });
+    if (primeira?.id === minuta.id) liquido += fretePdv;
   }
   liquido = Math.round(liquido * 100) / 100;
   desconto = Math.round(desconto * 100) / 100;

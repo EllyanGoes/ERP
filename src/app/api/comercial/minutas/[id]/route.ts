@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireModulo, temPermissao } from "@/lib/permissions";
+import { getUserModulos, hasModulo, requireModulo, requireModuloOuPermissao, temPermissao } from "@/lib/permissions";
 import { minutaItensSchema } from "@/lib/validations/minuta";
 import { recalcularSaldos } from "@/lib/estoque-saldos";
 import { proximaSequenciaDaEmpresa } from "@/lib/empresa";
@@ -141,21 +141,30 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
 
 // ── PATCH /api/comercial/minutas/[id] ────────────────────────────────────────
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireModulo("comercial");
+  // Expedição do PDV (pdv.expedicao.editar) só dá saída: muda o status de
+  // minuta de pedido do PDV. Editar itens, motorista etc. continua no Faturamento.
+  const auth = await requireModuloOuPermissao("comercial", "pdv.expedicao.editar");
   if (!auth.ok) return auth.response;
+  const soExpedicao = auth.session.perfil !== "ADMIN" && !hasModulo(await getUserModulos(auth.session.sub), "comercial");
 
   try {
     const body = await req.json();
+    if (soExpedicao && (Object.keys(body ?? {}).some((k) => k !== "status") || !["SAIU_PARA_ENTREGA", "ENTREGUE"].includes(body?.status))) {
+      return NextResponse.json({ error: "A Expedição do PDV só dá saída e confirma a entrega." }, { status: 403 });
+    }
 
     const minuta = await prisma.minuta.findUnique({
       where: { id: params.id },
       include: {
         itens: true,
         localEstoque: { select: { id: true, nome: true } },
-        pedidoVenda: { select: { estoqueOrigemEmpresaId: true, pedidoVendaOrigemId: true } },
+        pedidoVenda: { select: { estoqueOrigemEmpresaId: true, pedidoVendaOrigemId: true, pdvChave: true } },
       },
     });
     if (!minuta) return NextResponse.json({ error: "Minuta não encontrada" }, { status: 404 });
+    if (soExpedicao && !minuta.pedidoVenda?.pdvChave) {
+      return NextResponse.json({ error: "Esta minuta não é de um pedido do PDV." }, { status: 403 });
+    }
 
     // Minuta de um PEDIDO DE ENTREGA de venda à ordem (Tramontin): faz a baixa
     // normal (real) e, ao ENTREGUE, dispara a compra virtual + financeiro na
@@ -579,6 +588,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       await faturarPedido(minuta.pedidoVendaId).catch((e) =>
         console.error(`[Minutas] faturarPedido(${minuta.pedidoVendaId}) falhou:`, e));
       await contabilizarPedidoVenda(minuta.pedidoVendaId).catch(() => {});
+      // Receita na entrega (CPC 47): a ação rápida também reconhece. Antes só a
+      // tela de edição e o caixa faziam, e a minuta entregue ficava sem receita.
+      await recontabilizarMinuta(params.id).catch(() => {});
     } else if (minuta.status === "ENTREGUE" && newStatus) {
       // Saiu de ENTREGUE (ex.: cancelada) → o saldo entregue mudou: reavalia o
       // pedido (pode reverter de Concluído para Em Agendamento).
