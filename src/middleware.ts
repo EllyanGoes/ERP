@@ -38,10 +38,12 @@ const COOKIE_NAME = "erp_session";
 //   /minhas-os/*    → link PESSOAL do mecânico (backlog "A fazer"/"Feitas"): token
 //                     = colaboradorId + HMAC do JWT_SECRET; só leitura, cada OS abre /os/*
 //   /l/*            → página PÚBLICA de links do Marketing (estilo Linktree, rastreio por canal)
+//   /legal/*        → política de privacidade, termos e exclusão de dados do Dyflow
+//                     ERP (exigidas pela Meta para o app de Provedor de Tecnologia)
 //   /vagas/*        → página PÚBLICA de vagas (RH): só vagas publicadas; a candidatura
 //                     grava por POST /api/publico/vagas/<slug> (honeypot + limite por IP)
 // Qualquer OUTRA rota /api/* agora exige um JWT de sessão válido.
-const PUBLIC_PREFIXES = ["/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico", "/l"];
+const PUBLIC_PREFIXES = ["/legal", "/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico", "/l"];
 
 // Domínio próprio da página de links (ex.: link.ceramica.com.br): tudo nele
 // vira /l/d.<host>/<canal> (página resolvida por LinkPagina.dominio). Só
