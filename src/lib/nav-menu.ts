@@ -182,7 +182,6 @@ export const mainModules: Module[] = [
           { href: "/marketing/leads",     label: "Leads",            icon: UserPlus },
           { href: "/marketing/sites",     label: "Sites Rastreados", icon: Globe },
           { href: "/marketing/canais",    label: "Canais",           icon: Link2 },
-          { href: "/marketing/whatsapp",  label: "WhatsApp",         icon: MessageCircle },
         ],
       },
       {
@@ -204,6 +203,7 @@ export const mainModules: Module[] = [
         { href: "/pdv",        label: "Caixa",  icon: Receipt, exact: true },
         { href: "/pdv/creditos", label: "Crédito de Clientes", icon: Wallet },
         { href: "/pdv/balcao", label: "Balcão", icon: Monitor },
+        { href: "/pdv/whatsapp", label: "WhatsApp", icon: MessageCircle },
       ]},
     ],
   },

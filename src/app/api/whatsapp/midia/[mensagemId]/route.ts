@@ -7,7 +7,7 @@ import { uploadBlob } from "@/lib/blob";
 import { baixarMidiaMeta } from "@/lib/whatsapp-cloud/config";
 
 export async function GET(req: NextRequest, { params }: { params: { mensagemId: string } }) {
-  const auth = await requireModulo("marketing");
+  const auth = await requireModulo("pdv.whatsapp");
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const m = await db.waMensagem.findFirst({ where: { id: params.mensagemId, conversa: { empresaId } } });
