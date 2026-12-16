@@ -2,6 +2,7 @@
 
 // Balcão: monta o pedido, salva no aparelho e envia ao ERP quando há internet.
 // A venda NUNCA espera a rede: salvar é local; o envio corre por trás.
+import EscClose from "@/components/shared/EscClose";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
@@ -811,6 +812,7 @@ function EscolherCliente({ dados, conectado, aoCriar, valor, mudar }: { dados: P
   const escolher = (id: string) => { mudar(id); setAberto(false); setQ(""); setAviso(""); };
   if (novo) return (
     <div className="space-y-3">
+      <EscClose onClose={() => setNovo(false)} />
       <p className="font-semibold">Novo cliente</p>
       <NovoCliente nomeInicial={q.trim()} terminalId={dados.terminal.id} cancelar={() => setNovo(false)}
         aoCriar={async (c) => { await aoCriar(c); setNovo(false); escolher(c.id); setAviso(c.aviso ?? ""); }} />
@@ -828,6 +830,7 @@ function EscolherCliente({ dados, conectado, aoCriar, valor, mudar }: { dados: P
   );
   return (
     <div className="space-y-2">
+      <EscClose onClose={() => { setAberto(false); setQ(""); }} />
       <label className="block space-y-1.5">
         <span className="text-sm font-semibold">Cliente</span>
         <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, fantasia ou CPF/CNPJ" className={cn(CAMPO, "h-12")} />
