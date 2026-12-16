@@ -11,7 +11,8 @@
       "feat/pdv-pedido-ajustes": false,
       "feat/pdv-totais-direita": false,
       "feat/pdv-faturar-expedir": false,
-      "fix/pdv-droplists": false
+      "fix/pdv-droplists": false,
+      "feat/pdv-app-tres-processos": false
     }
   },
   "crons": [

@@ -34,11 +34,9 @@ import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import CaixaDoTurno, { useTurno } from "./CaixaDoTurno";
 import EsteAparelho, { useInstalar } from "./EsteAparelho";
 import FilaDoCaixa from "./FilaDoCaixa";
-import Clientes from "./telas/Clientes";
-import EstoqueTela from "./telas/Estoque";
 import PedidosDoDia from "./telas/PedidosDoDia";
-import Resumo from "./telas/Resumo";
-import { BarChart3, ClipboardList, Download, Monitor, PackageSearch, Receipt, Users, type LucideIcon } from "lucide-react";
+import Expedicao from "./telas/Expedicao";
+import { Monitor, Plus, Receipt, Settings, Truck, type LucideIcon } from "lucide-react";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
@@ -53,16 +51,13 @@ type Linha = {
 /** Venda aberta por PDV › WhatsApp › "Fazer pedido no Balcão" (/balcao?wa=<conversa>). */
 type PedidoWa = { conversaId: string; nome: string | null; telefone: string; clienteId: string | null };
 
-type Nome = "venda" | "caixa" | "pedidos" | "clientes" | "estoque" | "resumo" | "aparelho";
+// "venda" é a lista de pedidos; "novo" é a inclusão (a tela do pedido).
+type Nome = "venda" | "novo" | "expedicao" | "caixa" | "aparelho";
 type Tela = { t: Nome } | { t: "salvo"; pedido: PdvPedidoLocal };
 const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permissoes?: string[] }[] = [
   { t: "venda", rotulo: "Pedido de venda", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"] },
+  { t: "expedicao", rotulo: "Expedição", icone: Truck, permissoes: ["pdv.expedicao.ver"] },
   { t: "caixa", rotulo: "Caixa", icone: Receipt, tecla: "F3", permissoes: ["pdv.caixa.inserir"] },
-  { t: "pedidos", rotulo: "Pedidos", icone: ClipboardList },
-  { t: "clientes", rotulo: "Clientes", icone: Users, permissoes: ["pdv.clientes.ver"] },
-  { t: "estoque", rotulo: "Estoque", icone: PackageSearch, permissoes: ["pdv.estoque.ver"] },
-  { t: "resumo", rotulo: "Resumo da loja", icone: BarChart3, permissoes: ["pdv.fechamentos.ver"] },
-  { t: "aparelho", rotulo: "Este aparelho", icone: Download },
 ];
 
 const SAIDAS: { value: PdvSaida; label: string }[] = [
@@ -101,7 +96,8 @@ export default function Balcao() {
   const [pedidos, setPedidos] = useState<PdvPedidoLocal[]>([]);
   const [tela, setTela] = useState<Tela>(() => {
     const pedida = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tela");
-    return { t: MENU.find((m) => m.t === pedida)?.t ?? "venda" };
+    const wa = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("wa");
+    return { t: wa ? "novo" : pedida === "aparelho" ? "aparelho" : MENU.find((m) => m.t === pedida)?.t ?? "venda" };
   });
   const [recebimentos, setRecebimentos] = useState<PdvRecebimentoLocal[]>([]);
   const [clientesNovos, setClientesNovos] = useState<PdvClienteNovo[]>([]);
@@ -286,7 +282,8 @@ export default function Balcao() {
   // Aparelho que ainda não atualizou não sabe quem é o usuário: só vende, como antes.
   const menu = useMemo(() => MENU.filter((m) => !m.permissoes || (usuario ? m.permissoes.some((p) => temChave(usuario, p)) : m.t === "venda" || (m.t === "caixa" && !!cx))), [usuario, cx]);
   // Quem não vende começa no caixa; quem perdeu uma permissão sai da tela dela.
-  const atual: Tela = tela.t === "salvo" || menu.some((m) => m.t === tela.t) ? tela : { t: menu[0].t };
+  const vende = menu.some((m) => m.t === "venda");
+  const atual: Tela = tela.t === "salvo" || tela.t === "aparelho" || (tela.t === "novo" && vende) || menu.some((m) => m.t === tela.t) ? tela : { t: menu[0].t };
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
@@ -294,7 +291,7 @@ export default function Balcao() {
       const item = menu.find((m) => m.tecla === e.key);
       if (item && dadosRef.current) {
         e.preventDefault();
-        flushSync(() => setTela({ t: item.t })); // focar já: quem digita rápido não perde tecla
+        flushSync(() => setTela({ t: item.t === "venda" ? "novo" : item.t })); // F2 já inclui; focar já: quem digita rápido não perde tecla
         document.getElementById(item.t === "venda" ? "busca" : "pedido")?.focus();
       } else if (e.key === "F10") {
         e.preventDefault();
@@ -315,7 +312,18 @@ export default function Balcao() {
     corpo = (
       <>
         {/* A venda em andamento fica montada ao olhar os pedidos: nada se perde. */}
-        <div className={atual.t === "venda" ? "contents" : "hidden"}>
+        {atual.t === "venda" && (
+          <ListaDePedidos incluir={() => setTela({ t: "novo" })}
+            pedidos={pedidos} recebimentos={recebimentos} clientesNovos={clientesNovos.length}
+            tentar={async () => { for (const p of pedidos) if (p.situacao === "ERRO") await atualizarPedido(p.chave, { situacao: "PENDENTE", erro: undefined }); await sincronizar(); }}
+            excluir={async (p) => { await excluirPedido(p.chave); await recarregarPedidos(); }}
+          />
+        )}
+        <div className={atual.t === "novo" ? "contents" : "hidden"}>
+          <div className="flex items-center gap-3 px-4 pt-4 sm:px-6">
+            <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "venda" })}>← Pedidos</button>
+            <span className="text-sm text-muted-foreground">Novo pedido de venda. O que já foi lançado fica guardado ao voltar para a lista.</span>
+          </div>
           <Venda
             dados={dadosTela}
             aviso={avisoDados}
@@ -336,23 +344,14 @@ export default function Balcao() {
             <section id="caixa-do-turno" aria-label="Caixa deste aparelho" className={cn("h-fit rounded-xl border border-border bg-card p-5", !turno && "order-first xl:order-none")}>
               <CaixaDoTurno empresaId={cx.empresaId} aparelho={dados.terminal.nome} operador={cx.operador} contas={cx.contas} turno={turno} ultimo={ultimo}
                 aoMudar={async () => { await recarregarTurno(); void sincronizar(); }}
-                aoAbrir={() => { if (daVenda.current) setTela({ t: "venda" }); daVenda.current = false; }} />
+                aoAbrir={() => { if (daVenda.current) setTela({ t: "novo" }); daVenda.current = false; }} />
             </section>
           </div>
         )}
-        {atual.t === "pedidos" && (
-          <Pedidos
-            pedidos={pedidos} recebimentos={recebimentos} clientesNovos={clientesNovos.length}
-            tentar={async () => { for (const p of pedidos) if (p.situacao === "ERRO") await atualizarPedido(p.chave, { situacao: "PENDENTE", erro: undefined }); await sincronizar(); }}
-            excluir={async (p) => { await excluirPedido(p.chave); await recarregarPedidos(); }}
-          />
-        )}
-        {atual.t === "clientes" && <Clientes />}
-        {atual.t === "estoque" && <EstoqueTela />}
-        {atual.t === "resumo" && <Resumo />}
+        {atual.t === "expedicao" && <Expedicao noPrograma />}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
         {atual.t === "salvo" && (
-          <Salvo naRede={redeLoja.pedidos.some((p) => p.envio.numero === atual.pedido.envio.numero)} pedido={pedidos.find((p) => p.chave === atual.pedido.chave) ?? atual.pedido} nova={() => setTela({ t: "venda" })} />
+          <Salvo naRede={redeLoja.pedidos.some((p) => p.envio.numero === atual.pedido.envio.numero)} pedido={pedidos.find((p) => p.chave === atual.pedido.chave) ?? atual.pedido} nova={() => setTela({ t: "novo" })} />
         )}
       </>
     );
@@ -366,15 +365,20 @@ export default function Balcao() {
           <SeloRede rede={rede} loja={redeLoja.situacao} />
           {redeLoja.situacao === "permissao" && <button type="button" className={SECUNDARIO} onClick={() => void ligarRede(dados, true)}>Ligar à rede da loja</button>}
           <div className="flex-1" />
-          {dados && pendentes > 0 && <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "pedidos" })}>{pendentes === 1 ? "1 para enviar" : `${pendentes} para enviar`}</button>}
+          {dados && pendentes > 0 && <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "venda" })}>{pendentes === 1 ? "1 para enviar" : `${pendentes} para enviar`}</button>}
           {dados && instalacao.pode && <button type="button" className={SECUNDARIO} onClick={() => void instalacao.instalar()}>Baixar neste aparelho</button>}
+          {dados && (
+            <button type="button" aria-pressed={atual.t === "aparelho"} className={cn(SECUNDARIO, "gap-2")} onClick={() => setTela({ t: "aparelho" })}>
+              <Settings aria-hidden className="h-4 w-4" />Este aparelho
+            </button>
+          )}
         </header>
         {dados?.empresaAtiva === false && rede === "conectado" && <OutraEmpresa dados={dados} trocou={atualizarTudo} />}
         {dados && pronto ? (
           <div className="flex flex-1 flex-col lg:flex-row">
             <nav aria-label="PDV" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-card p-2 lg:w-52 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:p-3">
               {menu.map((m) => {
-                const on = atual.t === m.t || (atual.t === "salvo" && m.t === "venda");
+                const on = atual.t === m.t || ((atual.t === "salvo" || atual.t === "novo") && m.t === "venda");
                 return (
                   <button key={m.t} type="button" aria-current={on ? "page" : undefined} onClick={() => { daVenda.current = false; setTela({ t: m.t }); }}
                     className={cn("flex min-h-11 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -1193,11 +1197,14 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
   );
 }
 
-function Pedidos(p: { pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void> }) {
+/** Tela padrão do Pedido de venda: os últimos pedidos; "Incluir" abre a tela do pedido. */
+function ListaDePedidos({ incluir, ...p }: { incluir: () => void; pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void> }) {
   const [daLoja, setDaLoja] = useState(false);
   return (
     <div className="flex-1">
-      <div role="group" aria-label="Quais pedidos" className="flex flex-wrap gap-2 px-4 pt-4 sm:px-6 sm:pt-6">
+      <div role="group" aria-label="Quais pedidos" className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6 sm:pt-6">
+        <button type="button" autoFocus onClick={incluir} className={cn(PRIMARIO, "gap-2 px-5")}><Plus aria-hidden className="h-4 w-4" />Incluir pedido<kbd className="ml-1 hidden text-xs font-normal opacity-80 lg:inline">F2</kbd></button>
+        <span className="mx-2 hidden h-6 w-px bg-border sm:block" />
         <button type="button" aria-pressed={!daLoja} onClick={() => setDaLoja(false)} className={cn(opcao(!daLoja), "px-4")}>Deste aparelho</button>
         <button type="button" aria-pressed={daLoja} onClick={() => setDaLoja(true)} className={cn(opcao(daLoja), "px-4")}>Da loja no dia</button>
       </div>
@@ -1214,11 +1221,11 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
   const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length + faltam + clientesNovos;
   const recebidoHoje = resumoDoDia(pedidos, diaSP(new Date()), (iso) => diaSP(new Date(iso)), recebimentos);
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
+    <div className="w-full space-y-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold">{pendentes === 0 ? "Tudo enviado" : pendentes === 1 ? "1 para enviar" : `${pendentes} para enviar`}</h2>
-          <p className="text-muted-foreground">{pendentes === 0 ? "Pedidos dos últimos 7 dias neste aparelho." : `${clientesNovos > 0 ? `${clientesNovos === 1 ? "Inclui 1 cliente novo" : `Inclui ${clientesNovos} clientes novos`}. ` : ""}Não limpe os dados do navegador antes do envio.`}</p>
+          <h2 className="text-2xl font-bold">Pedidos de venda</h2>
+          <p className="text-muted-foreground">{pendentes === 0 ? "Últimos 7 dias neste aparelho. Tudo enviado ao ERP." : pendentes === 1 ? "1 para enviar ao ERP. " : `${pendentes} para enviar ao ERP. `}{pendentes === 0 ? "" : `${clientesNovos > 0 ? `${clientesNovos === 1 ? "Inclui 1 cliente novo" : `Inclui ${clientesNovos} clientes novos`}. ` : ""}Não limpe os dados do navegador antes do envio.`}</p>
         </div>
         <div className="flex gap-3">
           {pendentes > 0 && <button type="button" disabled={indo} className={PRIMARIO} onClick={async () => { setIndo(true); try { await tentar(); } finally { setIndo(false); } }}>{indo ? "Enviando…" : "Enviar agora"}</button>}
@@ -1248,37 +1255,55 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
         </section>
       )}
       {pedidos.length === 0 && <p className="text-muted-foreground">Nenhuma venda neste aparelho ainda.</p>}
-      <ul className="space-y-3">
-        {pedidos.map((p) => (
-          <li key={p.chave} className="space-y-2 rounded-xl border border-border bg-card p-4">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="text-lg font-bold">{p.envio.numero}</span>
-              <span className="text-sm text-muted-foreground">{hora(p.envio.vendidoEm)}</span>
-              <span className="min-w-0 flex-1 truncate">{p.clienteNome}</span>
-              <span className="font-bold tabular-nums">{formatBRL(p.total)}</span>
-              <span className={cn("rounded-md px-2.5 py-1 text-sm font-semibold",
-                p.conferir ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" :
-                p.situacao === "ENVIADO" ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" :
-                p.situacao === "ERRO" ? "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-200" :
-                "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>
-                {p.conferir ? `Conferir no caixa: ${p.numeroErp}` : p.situacao === "ENVIADO" ? `Enviado: ${p.numeroErp}` : p.situacao === "ERRO" ? "Não aceito" : "Para enviar"}
-              </span>
-            </div>
-            {p.envio.recebimento && <p className="text-sm">Recebido: {[...(p.envio.credito > 0 ? [FORMA_CREDITO] : []), ...p.envio.recebimento.pagamentos.map((x) => x.forma)].join(" + ")}</p>}
-            {(p.erro || p.conferir || p.aviso) && <p className="text-sm text-muted-foreground">{p.erro ?? p.conferir ?? p.aviso}</p>}
-            <div className="flex gap-2">
-              <button type="button" className={SECUNDARIO} onClick={() => imprimir(p.print)}>Imprimir</button>
-              {/* Venda com dinheiro já recebido não pode ser apagada do aparelho. */}
-              {p.situacao === "ERRO" && !p.envio.recebimento && (
-                <button type="button" className={cn(SECUNDARIO, "text-danger")}
-                  onClick={() => { if (confirm(`Excluir o pedido ${p.envio.numero}? Ele não foi para o ERP e não dá para recuperar.`)) void excluir(p); }}>
-                  Excluir
-                </button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {pedidos.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border bg-muted text-xs text-muted-foreground">
+                <th scope="col" className="px-3 py-2 font-semibold">Pedido</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Emissão</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Cliente</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Pagamento</th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold">Total</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Situação</th>
+                <th scope="col" className="px-3 py-2"><span className="sr-only">Ações</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {pedidos.map((p) => (
+                <tr key={p.chave} className="align-top">
+                  <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{p.envio.numero}{p.numeroErp && <span className="block text-xs font-normal text-muted-foreground">{p.numeroErp}</span>}</th>
+                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{hora(p.envio.vendidoEm)}</td>
+                  <td className="px-3 py-2">{p.clienteNome}{(p.erro || p.conferir || p.aviso) && <span className="block text-xs text-muted-foreground">{p.erro ?? p.conferir ?? p.aviso}</span>}</td>
+                  <td className="px-3 py-2 text-muted-foreground">
+                    {p.envio.prazo ? "A prazo" : p.envio.recebimento ? [...(p.envio.credito > 0 ? [FORMA_CREDITO] : []), ...p.envio.recebimento.pagamentos.map((x) => x.forma)].join(" + ") : "No caixa"}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{formatBRL(p.total)}</td>
+                  <td className="px-3 py-2">
+                    <span className={cn("whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold",
+                      p.conferir ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" :
+                      p.situacao === "ENVIADO" ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" :
+                      p.situacao === "ERRO" ? "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-200" :
+                      "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>
+                      {p.conferir ? "Conferir no caixa" : p.situacao === "ENVIADO" ? "Enviado" : p.situacao === "ERRO" ? "Não aceito" : "Para enviar"}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right">
+                    <button type="button" className={cn(SECUNDARIO, "min-h-9 px-3 text-sm")} onClick={() => imprimir(p.print)}>Imprimir</button>
+                    {/* Venda com dinheiro já recebido não pode ser apagada do aparelho. */}
+                    {p.situacao === "ERRO" && !p.envio.recebimento && (
+                      <button type="button" className={cn(SECUNDARIO, "ml-2 min-h-9 px-3 text-sm text-danger")}
+                        onClick={() => { if (confirm(`Excluir o pedido ${p.envio.numero}? Ele não foi para o ERP e não dá para recuperar.`)) void excluir(p); }}>
+                        Excluir
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
