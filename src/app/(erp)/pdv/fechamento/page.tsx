@@ -79,7 +79,7 @@ export default function FechamentoPage() {
   return (
     <div className="pb-10">
       <PageHeader title="Fechamento" subtitle="Sangria, suprimento, estorno e fechamento cego do caixa deste aparelho."
-        breadcrumbs={[{ label: "PDV" }, { label: "4. Fechamento" }]}
+        breadcrumbs={[{ label: "PDV" }, { label: "Fechamento" }]}
         action={<Button variant="outline" asChild><Link href="/pdv/resumo">Fechamentos da loja</Link></Button>} />
       <div className="grid gap-6 px-8 xl:grid-cols-[minmax(0,560px)_1fr]">
         <section className="rounded-xl border border-border bg-card p-5 text-base">

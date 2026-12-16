@@ -44,7 +44,7 @@ const schema = z.object({
       forma: z.string().min(1), valor: z.number().min(0).max(99_999_999), troco: z.boolean(),
       contaBancariaId: z.string().nullable(), maquinetaId: z.string().nullable(),
     })).max(10),
-    documentoFiscal: z.enum(["NFCE", "NFE"]).optional(),
+    documentoFiscal: z.enum(["INTERNO", "NFCE", "NFE"]).optional(),
   }).optional(),
   waConversaId: z.string().min(1).max(64).nullable().optional(),
   itens: z.array(z.object({

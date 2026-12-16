@@ -26,6 +26,7 @@ import CaixaDoTurno, { useTurno } from "@/components/pdv/CaixaDoTurno";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
+import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
 import PagamentosInput, {
   novaLinhaPagamento, parseValorBR, pagamentosPayload, pagamentosValidos,
   contaPadraoParaForma, pagamentoContaInvalida, pagamentoCartaoSemMaquineta,
@@ -162,8 +163,8 @@ export default function PdvPage() {
 
   const [concluindo, setConcluindo] = useState(false);
   const [erro, setErro] = useState("");
-  const [sucesso, setSucesso] = useState<{ numero: string; troco: number | null; print: PedidoPrintData | null; vale: PedidoPrintData | null; pendente: string | null } | null>(null);
-  const [nota, setNota] = useState("NFCE");
+  const [sucesso, setSucesso] = useState<{ numero: string; troco: number | null; print: PedidoPrintData | null; vale: PedidoPrintData | null; pendente: string | null; pedidoId: string; documento: string } | null>(null);
+  const [nota, setNota] = useState<string>(DOCUMENTO_PADRAO);
 
   const [descTxt, setDescTxt] = useState("");
   const [descAlvo, setDescAlvo] = useState(""); // "" = pedido inteiro; senão, id da linha
@@ -247,7 +248,7 @@ export default function PdvPage() {
       const j = await res.json();
       if (res.ok) {
         setPedido(j.data);
-        setNota(j.data?.documentoFiscal === "NFE" ? "NFE" : "NFCE");
+        setNota(["INTERNO", "NFCE", "NFE"].includes(j.data?.documentoFiscal) ? j.data.documentoFiscal : DOCUMENTO_PADRAO);
         // Saldo de crédito (vale) do cliente — pode ser abatido nesta venda.
         const cliId = j.data?.cliente?.id;
         let saldo = 0;
@@ -402,7 +403,7 @@ export default function PdvPage() {
         j.data?.entregaMinuta ? `Entrega: ${j.data.entregaMinuta} (Agenda de Entregas)` : "",
       ].filter(Boolean).join(" · ") || null;
 
-      setSucesso({ numero: pedido.numero, troco, print, vale: valeImpresso, pendente });
+      setSucesso({ numero: pedido.numero, troco, print, vale: valeImpresso, pendente, pedidoId: pedido.id, documento: nota });
       setPedido(null);
       setSelecionadoId(null);
       setFila((prev) => prev.filter((p) => p.id !== pedido.id));
@@ -537,6 +538,11 @@ export default function PdvPage() {
                 {sucesso.vale && (
                   <Button variant="outline" size="sm" onClick={() => sucesso.vale && imprimir(sucesso.vale)}>
                     <Printer className="w-4 h-4 mr-1.5" /> Vale-retirada
+                  </Button>
+                )}
+                {emiteNoFiscal(sucesso.documento) && (
+                  <Button variant="outline" size="sm" asChild>
+                    <a href={linkEmitirNota(sucesso.pedidoId, sucesso.numero)} data-sem-popup>Emitir NF-e no Fiscal</a>
                   </Button>
                 )}
                 <Button size="sm" onClick={() => setSucesso(null)}>Próxima venda</Button>
@@ -704,10 +710,10 @@ export default function PdvPage() {
                 {/* Formas de pagamento (misto: PIX + dinheiro etc.) */}
                 {alvoCash > 0.001 && <PagamentosInput linhas={pagamentos} setLinhas={setPagamentos} formas={formas} contas={contas} total={alvoCash} usarMaquinetas />}
                 <div className="flex flex-wrap items-center gap-3 text-sm">
-                  <span className="font-semibold text-foreground">Nota fiscal</span>
-                  <SelectMenu value={nota} onChange={setNota} triggerClassName="h-9 w-72 rounded-lg" title="Nota fiscal"
-                    options={[{ value: "NFCE", label: "NFC-e (cupom do consumidor)" }, ...(pedido.cliente.id === CONSUMIDOR_FINAL_ID ? [] : [{ value: "NFE", label: "NF-e (com dados do cliente)" }])]} />
-                  <span className="text-xs text-muted-foreground">A emissão será feita pelo módulo Fiscal.</span>
+                  <span className="font-semibold text-foreground">Documento</span>
+                  <SelectMenu value={nota} onChange={setNota} triggerClassName="h-9 w-72 rounded-lg" title="Documento"
+                    options={opcoesDocumento(pedido.cliente.id === CONSUMIDOR_FINAL_ID)} />
+                  <span className="text-xs text-muted-foreground">{avisoDocumento(nota)}</span>
                 </div>
 
                 {descTxt !== "" && <p className="text-sm text-muted-foreground">Aplique ou apague o desconto digitado antes de confirmar.</p>}

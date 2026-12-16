@@ -28,7 +28,7 @@ export type PdvCaixa = {
 
 /** Como cada item sai: leva na hora, retira no depósito ou recebe por entrega. */
 export type PdvSaida = "AGORA" | "DEPOSITO" | "ENTREGA";
-export type DocumentoFiscal = "NFCE" | "NFE";
+export type DocumentoFiscal = "INTERNO" | "NFCE" | "NFE";
 
 export type PdvRecebimento = {
   recebidoEm: string;
@@ -103,6 +103,8 @@ export type PdvPedidoLocal = {
   clienteNome: string;
   total: number;
   numeroErp?: string;
+  /** id do PedidoVenda no ERP (para emitir a nota no Fiscal). */
+  idErp?: string;
   aviso?: string;
   /** Enviado, mas o ERP não registrou o recebimento: o caixa confere. */
   conferir?: string;

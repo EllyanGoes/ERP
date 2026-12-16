@@ -7,7 +7,7 @@ import { FiscalConfigError } from "@/lib/fiscal/provider";
 import { TributacaoError } from "@/lib/fiscal/tributacao";
 import { SerieFiscalError } from "@/lib/fiscal/numeracao";
 import {
-  atualizarSituacao, cancelarNota, cartaCorrecao, emitirNota, EmissaoError, pendenciasDaNota, recalcularTributos, recarregarCadastros,
+  atualizarSituacao, cancelarNota, cartaCorrecao, editarItensNota, emitirNota, EmissaoError, pendenciasDaNota, recalcularTributos, recarregarCadastros,
 } from "@/lib/fiscal/emissao";
 
 async function carregar(id: string, empresaId: string) {
@@ -31,7 +31,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   });
 }
 
-// POST { acao: emitir | atualizar | recalcular | recarregar | cancelar | cce, justificativa?, correcao?, observacoes? }
+// POST { acao: emitir | atualizar | recalcular | recarregar | cancelar | cce | itens (itens[], vFrete?), justificativa?, correcao?, observacoes? }
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireModulo("fiscal");
   if (!auth.ok) return auth.response;
@@ -48,6 +48,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       case "recarregar": await recarregarCadastros(id); await recalcularTributos(id).catch(() => {}); break;
       case "cancelar": await cancelarNota(id, String(b.justificativa ?? ""), auth.session.nome); break;
       case "cce": await cartaCorrecao(id, String(b.correcao ?? ""), auth.session.nome); break;
+      case "itens": {
+        const itens = Array.isArray(b.itens) ? b.itens.map((i: Record<string, unknown>) => ({
+          id: String(i.id ?? ""), descricao: String(i.descricao ?? ""), unidade: String(i.unidade ?? ""),
+          quantidade: Number(i.quantidade), vUnitario: Number(i.vUnitario), vDesconto: Number(i.vDesconto ?? 0) || 0,
+        })) : [];
+        await editarItensNota(id, itens, b.vFrete != null ? Number(b.vFrete) : undefined);
+        break;
+      }
       case "observacoes":
         if (!["EM_DIGITACAO", "REJEITADA"].includes(n.status)) return NextResponse.json({ error: "Só em rascunho." }, { status: 422 });
         await db.notaFiscal.update({ where: { id }, data: { observacoes: String(b.observacoes ?? "").trim() || null } });
