@@ -24,6 +24,8 @@ import { enviarTurnos } from "@/lib/pdv/envio";
 import { entradasDaVenda } from "@/lib/pdv/turno";
 import CaixaDoTurno, { useTurno } from "@/components/pdv/CaixaDoTurno";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import SelectMenu from "@/components/shared/SelectMenu";
+import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
 import PagamentosInput, {
   novaLinhaPagamento, parseValorBR, pagamentosPayload, pagamentosValidos,
   contaPadraoParaForma, pagamentoContaInvalida, pagamentoCartaoSemMaquineta,
@@ -59,6 +61,9 @@ type PedidoCompleto = {
   status?: string;
   pdvRecebimento?: RecebidoNoBalcao | null;
   observacoes?: string | null;
+  documentoFiscal?: string | null;
+  cpfNota?: string | null;
+  valorFrete?: unknown;
   valorTotal: unknown;
   formaPagamento: string | null;
   condicaoPagamento?: string | null;
@@ -73,9 +78,18 @@ type PedidoCompleto = {
     valorTotal: unknown;
     descontoPdv?: unknown;
     descontoPdvItem?: unknown;
+    pdvSaida?: string | null;
     item: { codigo: string; descricao: string; unidadeMedida: string | null; unidade: { sigla: string } | null };
   }>;
 };
+
+const ROTULO_SAIDA: Record<string, string> = { AGORA: "leva agora", DEPOSITO: "retira no depósito", ENTREGA: "entrega" };
+
+/** "1-42", "b1-42" ou "B1-0042" → B1-0042 (número do balcão). Outro texto fica como está. */
+function codigoBalcao(t: string) {
+  const m = t.trim().match(/^b?(\d+)-(\d+)$/i);
+  return m ? `B${Number(m[1])}-${m[2].padStart(4, "0")}` : t.trim();
+}
 
 // Rótulo da condição de pagamento: usa a condição cadastrada; senão cai no
 // "À vista / A prazo" derivado da necessidade de pagamento do pedido.
@@ -148,7 +162,8 @@ export default function PdvPage() {
 
   const [concluindo, setConcluindo] = useState(false);
   const [erro, setErro] = useState("");
-  const [sucesso, setSucesso] = useState<{ numero: string; troco: number | null; print: PedidoPrintData | null } | null>(null);
+  const [sucesso, setSucesso] = useState<{ numero: string; troco: number | null; print: PedidoPrintData | null; vale: PedidoPrintData | null; pendente: string | null } | null>(null);
+  const [nota, setNota] = useState("NFCE");
 
   const [descTxt, setDescTxt] = useState("");
   const [descAlvo, setDescAlvo] = useState(""); // "" = pedido inteiro; senão, id da linha
@@ -182,7 +197,21 @@ export default function PdvPage() {
   // Poll da fila a cada 30s, só com a aba visível (a carga inicial e a busca
   // ficam no efeito acima; ao voltar para a aba atualiza na hora).
   const pollFila = useCallback(() => carregarFila(false), [carregarFila]);
-  usePollingVisivel(pollFila, 30_000, true, false);
+  // Tempo real: a pré-venda manda o pedido e ele aparece aqui em segundos.
+  usePollingVisivel(pollFila, 5_000, true, false);
+
+  /** Enter no campo: puxa o pedido pelo código do vendedor (B1-0042, 1-42) ou número. */
+  async function puxarPorCodigo() {
+    const codigo = codigoBalcao(busca);
+    if (!codigo) return;
+    setBusca(codigo);
+    const res = await fetch(`/api/pedidos-venda?pdv=1&limit=5&q=${encodeURIComponent(codigo)}`).catch(() => null);
+    const j = await res?.json().catch(() => null);
+    const achados: FilaPedido[] = j?.data ?? [];
+    const exato = achados.find((p) => p.pdvNumero === codigo || p.numero === codigo) ?? (achados.length === 1 ? achados[0] : null);
+    if (exato) void selecionar(exato.id);
+    else setErro(achados.length ? "Mais de um pedido com esse código. Escolha na lista." : `Nenhum pedido aberto com o código ${codigo}.`);
+  }
 
   // cadastros (uma vez)
   useEffect(() => {
@@ -218,6 +247,7 @@ export default function PdvPage() {
       const j = await res.json();
       if (res.ok) {
         setPedido(j.data);
+        setNota(j.data?.documentoFiscal === "NFE" ? "NFE" : "NFCE");
         // Saldo de crédito (vale) do cliente — pode ser abatido nesta venda.
         const cliId = j.data?.cliente?.id;
         let saldo = 0;
@@ -348,6 +378,7 @@ export default function PdvPage() {
             } : {}),
             // Crédito (vale) do cliente abatido nesta venda.
             ...(creditoUsadoNum > 0 ? { creditoUsado: creditoUsadoNum } : {}),
+            documentoFiscal: nota,
           }),
         }),
       );
@@ -365,14 +396,20 @@ export default function PdvPage() {
       const pago = pagamentos.reduce((s, l) => s + parseValorBR(l.valor), 0);
       const troco = alvoCash > 0.001 && pago > alvoCash + 0.001 ? pago - alvoCash : null;
       const print: PedidoPrintData | null = j.data?.print ?? null;
+      const valeImpresso: PedidoPrintData | null = j.data?.vale?.print ?? null;
+      const pendente = [
+        j.data?.vale?.minutaNumero ? `Retirada no depósito: ${j.data.vale.minutaNumero}` : "",
+        j.data?.entregaMinuta ? `Entrega: ${j.data.entregaMinuta} (Agenda de Entregas)` : "",
+      ].filter(Boolean).join(" · ") || null;
 
-      setSucesso({ numero: pedido.numero, troco, print });
+      setSucesso({ numero: pedido.numero, troco, print, vale: valeImpresso, pendente });
       setPedido(null);
       setSelecionadoId(null);
       setFila((prev) => prev.filter((p) => p.id !== pedido.id));
       carregarResumo();
 
       if (print) await imprimir(print); // cupom sai automaticamente
+      if (valeImpresso) await imprimir(valeImpresso); // vale-retirada do depósito
     } finally {
       setConcluindo(false);
     }
@@ -444,7 +481,8 @@ export default function PdvPage() {
               <input
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
-                placeholder="Número ou cliente..."
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void puxarPorCodigo(); } }}
+                placeholder="Código do vendedor (B1-42) + Enter, ou cliente"
                 className="w-full h-9 rounded-lg border border-border pl-8 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -488,11 +526,17 @@ export default function PdvPage() {
               {sucesso.troco != null && (
                 <p className="text-2xl font-bold text-warning">Troco: {formatBRL(sucesso.troco)}</p>
               )}
-              <p className="text-sm text-muted-foreground">Estoque baixado, recebimento lançado no caixa e cupom enviado para impressão.</p>
+              <p className="text-sm text-muted-foreground">Recebimento lançado no caixa e cupom enviado para impressão.{sucesso.pendente ? " O que não saiu agora foi para a Expedição." : " Estoque baixado."}</p>
+              {sucesso.pendente && <p className="text-sm font-medium text-foreground">{sucesso.pendente}</p>}
               <div className="flex gap-2 mt-2">
                 {sucesso.print && (
                   <Button variant="outline" size="sm" onClick={() => sucesso.print && imprimir(sucesso.print)}>
                     <Printer className="w-4 h-4 mr-1.5" /> Reimprimir cupom
+                  </Button>
+                )}
+                {sucesso.vale && (
+                  <Button variant="outline" size="sm" onClick={() => sucesso.vale && imprimir(sucesso.vale)}>
+                    <Printer className="w-4 h-4 mr-1.5" /> Vale-retirada
                   </Button>
                 )}
                 <Button size="sm" onClick={() => setSucesso(null)}>Próxima venda</Button>
@@ -516,7 +560,8 @@ export default function PdvPage() {
                   <p className="text-xs text-muted-foreground">
                     {pedido.cliente.nomeFantasia || pedido.cliente.razaoSocial}
                     {pedido.pdvNumero && `, balcão ${pedido.pdvNumero}`}
-                    {pedido.necessidadeEntrega && (pedido.necessidadeEntrega === "RETIRADA" ? ", retira agora" : ", entregar depois")}
+                    {!pedido.itens.some((i) => i.pdvSaida) && pedido.necessidadeEntrega && (pedido.necessidadeEntrega === "RETIRADA" ? ", retira agora" : ", entregar depois")}
+                    {pedido.cpfNota && `, CPF na nota ${pedido.cpfNota}`}
                   </p>
                   {/* Informações de pagamento do pedido */}
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -546,6 +591,7 @@ export default function PdvPage() {
                         <td className="py-1.5 text-foreground">
                           {i.item.descricao}
                           {d(i.descontoPdvItem) > 0 && <span className="ml-2 text-xs text-muted-foreground">desconto {formatBRL(d(i.descontoPdvItem))}</span>}
+                          {i.pdvSaida && i.pdvSaida !== "AGORA" && <span className="ml-2 rounded-full bg-warning/15 px-1.5 py-0.5 text-[11px] font-semibold text-warning">{ROTULO_SAIDA[i.pdvSaida]}</span>}
                         </td>
                         <td className="py-1.5 text-right text-xs text-muted-foreground whitespace-nowrap">
                           {decimalToNumber(i.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 3 })} {i.item.unidade?.sigla || i.item.unidadeMedida} × {formatBRL(decimalToNumber(i.precoUnitario))}
@@ -626,11 +672,8 @@ export default function PdvPage() {
                     <label htmlFor="desconto-caixa" className="mr-auto font-semibold text-foreground">
                       Desconto {descAtual > 0 && <span className="font-normal text-muted-foreground">dado: {formatBRL(descAtual)}</span>}
                     </label>
-                    <select aria-label="Onde dar o desconto" value={descAlvo} onChange={(e) => { setDescAlvo(e.target.value); setDescTxt(""); }}
-                      className="h-9 max-w-52 rounded-lg border border-border bg-card px-2 text-sm">
-                      <option value="">Pedido inteiro</option>
-                      {pedido.itens.map((i) => <option key={i.id} value={i.id}>{i.item.descricao}</option>)}
-                    </select>
+                    <SelectMenu title="Onde dar o desconto" value={descAlvo} onChange={(v) => { setDescAlvo(v); setDescTxt(""); }} triggerClassName="h-9 max-w-52 rounded-lg"
+                      options={[{ value: "", label: "Pedido inteiro" }, ...pedido.itens.map((i) => ({ value: i.id, label: i.item.descricao }))]} />
                     {descAtual > 0 && <Button type="button" variant="ghost" size="sm" disabled={aplicando} onClick={() => aplicarDesconto(0)}>Tirar</Button>}
                     <Button type="button" size="sm" variant={descPct ? "outline" : "secondary"} aria-pressed={!descPct} onClick={() => { setDescPct(false); setDescTxt(""); }}>R$</Button>
                     <Button type="button" size="sm" variant={descPct ? "secondary" : "outline"} aria-pressed={descPct} onClick={() => { setDescPct(true); setDescTxt(""); }}>%</Button>
@@ -660,6 +703,12 @@ export default function PdvPage() {
 
                 {/* Formas de pagamento (misto: PIX + dinheiro etc.) */}
                 {alvoCash > 0.001 && <PagamentosInput linhas={pagamentos} setLinhas={setPagamentos} formas={formas} contas={contas} total={alvoCash} usarMaquinetas />}
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="font-semibold text-foreground">Nota fiscal</span>
+                  <SelectMenu value={nota} onChange={setNota} triggerClassName="h-9 w-72 rounded-lg" title="Nota fiscal"
+                    options={[{ value: "NFCE", label: "NFC-e (cupom do consumidor)" }, ...(pedido.cliente.id === CONSUMIDOR_FINAL_ID ? [] : [{ value: "NFE", label: "NF-e (com dados do cliente)" }])]} />
+                  <span className="text-xs text-muted-foreground">A emissão será feita pelo módulo Fiscal.</span>
+                </div>
 
                 {descTxt !== "" && <p className="text-sm text-muted-foreground">Aplique ou apague o desconto digitado antes de confirmar.</p>}
                 <div className="flex items-center gap-3 pt-1">

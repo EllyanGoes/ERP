@@ -22,4 +22,11 @@ const t = totaisDoTurno({
 });
 assert.equal(t.esperado, 130.15);
 assert.deepEqual(t.formas, [{ forma: "Dinheiro", valor: 0.2 }, { forma: "Pix", valor: 300 }]);
+// Estorno do Fechamento: dinheiro devolvido sai da gaveta e o esperado cai junto.
+const est = totaisDoTurno({
+  inicial: 100,
+  entradas: [{ ref: "v", forma: "Dinheiro", valor: 80, dinheiro: true }, { ref: "v:estorno", forma: "Estorno (dinheiro)", valor: -80, dinheiro: true }],
+  movimentos: [],
+});
+assert.equal(est.esperado, 100);
 console.log("turno: ok");

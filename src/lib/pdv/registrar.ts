@@ -14,6 +14,7 @@ export const recebimentoSchema = z.object({
     forma: z.string().min(1), valor: z.number().min(0).max(99_999_999), troco: z.boolean(),
     contaBancariaId: z.string().nullable(), maquinetaId: z.string().nullable(),
   })).max(10),
+  documentoFiscal: z.enum(["NFCE", "NFE"]).optional(),
 });
 export type Recebimento = z.infer<typeof recebimentoSchema>;
 
@@ -37,7 +38,7 @@ export async function registrarRecebimento(
     new NextRequest(new URL(`/api/pedidos-venda/${pedidoId}/balcao`, req.url), {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        localEstoqueId: rec.localEstoqueId, pagamentos: rec.pagamentos, creditoUsado: credito,
+        localEstoqueId: rec.localEstoqueId, pagamentos: rec.pagamentos, creditoUsado: credito, documentoFiscal: rec.documentoFiscal,
         dataRecebimento: diaSP(new Date(Math.min(Date.parse(rec.recebidoEm), Date.now()))),
         permitirSaldoNegativo: true, // o material já saiu da loja
       }),

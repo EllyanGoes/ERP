@@ -17,6 +17,7 @@ import {
   Gavel,
   Building2,
   Truck,
+  Lock,
   ClipboardList,
   ClipboardCheck,
   PackageSearch,
@@ -114,7 +115,7 @@ export interface NavItem {
 }
 
 export interface SubSection {
-  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads" | "Asaas" | "Pagamentos" | "Contratação e desligamento";
+  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads" | "Asaas" | "Pagamentos" | "Contratação e desligamento" | "Venda no balcão" | "Consultas";
   items: NavItem[];
 }
 
@@ -212,14 +213,21 @@ export const mainModules: Module[] = [
     label: "PDV",
     icon: Monitor,
     sections: [
-      { kind: "Processos", items: [
-        { href: "/balcao", label: "Vender", icon: Monitor, novaAba: true, permissoes: ["pdv.vendas.inserir"] },
-        { href: "/pdv", label: "Caixa", icon: Receipt, exact: true, permissoes: ["pdv.caixa.ver"] },
+      // As 4 etapas da venda de balcão, na ordem em que o pedido anda (docs/pdv-prd.md).
+      { kind: "Venda no balcão", items: [
+        { href: "/balcao", label: "1. Pré-venda", icon: Monitor, novaAba: true, permissoes: ["pdv.vendas.inserir"] },
+        { href: "/pdv", label: "2. Frente de caixa", icon: Receipt, exact: true, permissoes: ["pdv.caixa.ver"] },
+        { href: "/pdv/expedicao", label: "3. Expedição", icon: Truck, permissoes: ["pdv.expedicao.ver"] },
+        { href: "/pdv/fechamento", label: "4. Fechamento", icon: Lock, permissoes: ["pdv.caixa.inserir", "pdv.fechamentos.ver"] },
+      ]},
+      { kind: "Consultas", items: [
         { href: "/pdv/balcao", label: "Pedidos do dia", icon: ClipboardList, permissoes: ["pdv.vendas.inserir", "pdv.caixa.ver", "pdv.configuracao.ver"] },
         { href: "/pdv/clientes", label: "Clientes", icon: Users, permissoes: ["pdv.clientes.ver"] },
         { href: "/pdv/estoque", label: "Estoque", icon: PackageSearch, permissoes: ["pdv.estoque.ver"] },
-        { href: "/pdv/resumo", label: "Resumo da loja", icon: BarChart3, permissoes: ["pdv.fechamentos.ver"] },
         { href: "/pdv/whatsapp", label: "WhatsApp", icon: MessageCircle, permissoes: ["pdv.whatsapp.ver"] },
+      ]},
+      { kind: "Relatórios", items: [
+        { href: "/pdv/resumo", label: "Resumo da loja", icon: BarChart3, permissoes: ["pdv.fechamentos.ver"] },
       ]},
     ],
   },

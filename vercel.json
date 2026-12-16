@@ -5,7 +5,8 @@
       "feat/pdv-caixa-offline": false,
       "feat/pdv-abertura-fechamento": false,
       "feat/pdv-menu-loja": false,
-      "feat/pdv-app-completo": false
+      "feat/pdv-app-completo": false,
+      "feat/pdv-quatro-abas": false
     }
   },
   "crons": [

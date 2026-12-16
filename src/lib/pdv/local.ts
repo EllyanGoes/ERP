@@ -1,7 +1,7 @@
 // Responde às telas do PDV com o que está no aparelho, no mesmo formato das
 // rotas /api/pdv. Puro: recebe tudo pronto, para dar para testar.
 import { diaSP, FORMA_CREDITO, round2 } from "./calculo";
-import { ehDinheiro, saidasNaoRefletidas } from "./recebimento";
+import { ehDinheiro, levaTudo, saidasNaoRefletidas } from "./recebimento";
 import { entradasDaVenda, totaisDoTurno } from "./turno";
 import type { PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoHist, PdvPedidoLocal, PdvRecebimentoLocal, PdvTurnoLocal } from "./tipos";
 
@@ -28,7 +28,7 @@ export function pedidosDoAparelho(g: Guardado): PdvPedidoHist[] {
     const r = recebidos.get(p.id);
     if (!r || p.situacao === "RECEBIDO" || p.situacao === "CANCELADO" || r.conferir) return p;
     return {
-      ...p, pdv: true, situacao: "RECEBIDO", pagoDia: diaSP(new Date(r.recebimento.recebidoEm)), entregue: p.entregue || r.pedido.entrega === "RETIRADA",
+      ...p, pdv: true, situacao: "RECEBIDO", pagoDia: diaSP(new Date(r.recebimento.recebidoEm)), entregue: p.entregue || levaTudo(r.pedido),
       pagos: pagosDe(r.chave, r.recebimento.pagamentos, round2(r.pedido.total - r.credito), r.credito),
     };
   });
@@ -39,7 +39,7 @@ export function pedidosDoAparelho(g: Guardado): PdvPedidoHist[] {
     lista.push({
       id: `local:${p.chave}`, numero: p.numeroErp ?? p.envio.numero, pdvNumero: p.envio.numero, dia: diaSP(new Date(p.envio.vendidoEm)), hora: p.envio.vendidoEm, total: p.total,
       clienteId: dados.apelidos?.[p.envio.clienteId] ?? p.envio.clienteId, cliente: p.clienteNome, forma: p.print.formaPagamento, vendedor: dados.usuario?.nome ?? null,
-      entrega: p.envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: !!rec && p.envio.entrega === "RETIRADA",
+      entrega: p.envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: !!rec && levaTudo(p.envio),
       situacao: p.conferir || p.situacao === "ERRO" ? "CONFERIR" : rec ? "RECEBIDO" : p.envio.prazo ? "A_PRAZO" : "A_RECEBER",
       whatsapp: !!p.envio.waConversaId, balcao: true, pdv: true, pagoDia: rec ? diaSP(new Date(rec.recebidoEm)) : null,
       pagos: rec ? pagosDe(p.chave, rec.pagamentos, round2(p.total - p.envio.credito), p.envio.credito) : [],

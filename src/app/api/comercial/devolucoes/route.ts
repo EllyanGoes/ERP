@@ -37,9 +37,13 @@ class ValidacaoError extends Error {}
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function POST(req: NextRequest) {
-  const auth = await requireModuloOuPermissao("comercial", "pdv.creditos.inserir");
+  // PDV: crédito/troca (pdv.creditos.inserir) ou estorno em dinheiro do caixa (pdv.estorno.inserir).
+  let auth = await requireModuloOuPermissao("comercial", "pdv.creditos.inserir");
+  if (!auth.ok) auth = await requireModuloOuPermissao(null, "pdv.estorno.inserir");
   if (!auth.ok) return auth.response;
-  const soPdv = auth.session.perfil !== "ADMIN" && !hasModulo(await getUserModulos(auth.session.sub), "comercial");
+  const modulosUsuario = auth.session.perfil === "ADMIN" ? ["*"] : await getUserModulos(auth.session.sub);
+  const soPdv = auth.session.perfil !== "ADMIN" && !hasModulo(modulosUsuario, "comercial");
+  const podeEstornarPdv = modulosUsuario.some((m) => m === "*" || m === "pdv.estorno.inserir" || "pdv.estorno.inserir".startsWith(m + "."));
 
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Dados inválidos" }, { status: 400 });
@@ -52,7 +56,10 @@ export async function POST(req: NextRequest) {
   });
   if (!pedido) return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
   // Quem só tem o PDV gera crédito/troca de venda já paga; dinheiro de volta é com o gerente.
-  if (soPdv && isEstorno) return NextResponse.json({ error: "Devolver dinheiro exige acesso ao Faturamento. No PDV a devolução vira crédito." }, { status: 403 });
+  if (soPdv && isEstorno && !podeEstornarPdv) return NextResponse.json({ error: "Devolver dinheiro exige a permissão de estorno do PDV. Sem ela, a devolução vira crédito." }, { status: 403 });
+  if (soPdv && !isEstorno && !modulosUsuario.some((m) => m === "pdv.creditos.inserir" || "pdv.creditos.inserir".startsWith(m + "."))) {
+    return NextResponse.json({ error: "Sem permissão para gerar crédito do cliente." }, { status: 403 });
+  }
   if (soPdv && pedido.statusFinanceiro !== "RECEBIDO") return NextResponse.json({ error: "Esta venda ainda não foi paga, então não gera crédito." }, { status: 422 });
   if (pedido.status === "CANCELADO") return NextResponse.json({ error: "Pedido cancelado não pode ter devolução." }, { status: 422 });
 
