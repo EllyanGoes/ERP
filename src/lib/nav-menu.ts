@@ -107,6 +107,10 @@ export interface NavItem {
   /** Quando true, só fica ativo na rota exata (não em sub-rotas). Usado quando
    *  o href é prefixo de outros itens do menu (ex.: /marketing). */
   exact?: boolean;
+  /** Abre fora do ERP, em outra aba (ex.: o Balcão). */
+  novaAba?: boolean;
+  /** Só aparece para quem tem uma destas permissões. Sem isto, vale o módulo. */
+  permissoes?: string[];
 }
 
 export interface SubSection {
@@ -120,6 +124,15 @@ export interface Module {
   icon: LucideIcon;
   sections: SubSection[];
 }
+
+type UsuarioDoMenu = { perfil: string; modulos: string[] } | null | undefined;
+
+/** Permissão exata ou por nível ("pdv" libera "pdv.caixa.ver"), como no servidor. */
+export function temChave(user: UsuarioDoMenu, chave: string): boolean {
+  return !!user && (user.perfil === "ADMIN" || user.modulos.some((m) => m === "*" || m === chave || chave.startsWith(m + ".")));
+}
+
+export const itemVisivel = (item: NavItem, user: UsuarioDoMenu) => !item.permissoes || item.permissoes.some((p) => temChave(user, p));
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 
@@ -200,10 +213,13 @@ export const mainModules: Module[] = [
     icon: Monitor,
     sections: [
       { kind: "Processos", items: [
-        { href: "/pdv",        label: "Caixa",  icon: Receipt, exact: true },
-        { href: "/pdv/creditos", label: "Crédito de Clientes", icon: Wallet },
-        { href: "/pdv/balcao", label: "Balcão", icon: Monitor },
-        { href: "/pdv/whatsapp", label: "WhatsApp", icon: MessageCircle },
+        { href: "/balcao", label: "Vender", icon: Monitor, novaAba: true, permissoes: ["pdv.vendas.inserir"] },
+        { href: "/pdv", label: "Caixa", icon: Receipt, exact: true, permissoes: ["pdv.caixa.ver"] },
+        { href: "/pdv/balcao", label: "Pedidos do dia", icon: ClipboardList, permissoes: ["pdv.vendas.inserir", "pdv.caixa.ver", "pdv.configuracao.ver"] },
+        { href: "/pdv/clientes", label: "Clientes", icon: Users, permissoes: ["pdv.clientes.ver"] },
+        { href: "/pdv/estoque", label: "Estoque", icon: PackageSearch, permissoes: ["pdv.estoque.ver"] },
+        { href: "/pdv/resumo", label: "Resumo da loja", icon: BarChart3, permissoes: ["pdv.fechamentos.ver"] },
+        { href: "/pdv/whatsapp", label: "WhatsApp", icon: MessageCircle, permissoes: ["pdv.whatsapp.ver"] },
       ]},
     ],
   },

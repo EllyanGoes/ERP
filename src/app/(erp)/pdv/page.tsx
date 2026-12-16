@@ -19,6 +19,11 @@ import { usePollingVisivel } from "@/lib/use-polling-visivel";
 import { printEscPosUSB } from "@/lib/webusb-print";
 import { buildPedidoEscPos, printPedidoTermicaDialog, type PedidoPrintData } from "@/lib/print-pedido";
 import { FORMA_CREDITO, round2 } from "@/lib/pdv/calculo";
+import { mudarTurno } from "@/lib/pdv/banco";
+import { enviarTurnos } from "@/lib/pdv/envio";
+import { entradasDaVenda } from "@/lib/pdv/turno";
+import CaixaDoTurno, { useTurno } from "@/components/pdv/CaixaDoTurno";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import PagamentosInput, {
   novaLinhaPagamento, parseValorBR, pagamentosPayload, pagamentosValidos,
   contaPadraoParaForma, pagamentoContaInvalida, pagamentoCartaoSemMaquineta,
@@ -114,7 +119,7 @@ export default function PdvPage() {
 
   const [locais, setLocais] = useState<{ id: string; nome: string }[]>([]);
   const [formas, setFormas] = useState<FormaOpt[]>([]);
-  const [contas, setContas] = useState<{ id: string; nome: string; tipo?: string; ativo?: boolean }[]>([]);
+  const [contas, setContas] = useState<{ id: string; nome: string; tipo?: string; ativo?: boolean; compensacao?: boolean }[]>([]);
 
   const [localId, setLocalId] = useState("");
   const [data, setData] = useState(hojeInput());
@@ -124,6 +129,14 @@ export default function PdvPage() {
   // marcado aqui no caixa (origemSel). O estoque sai de outra empresa do grupo.
   const { user } = useSession();
   const activeEmpresaId = user?.activeEmpresaId;
+  // Caixa aberto neste computador (a mesma gaveta do Balcão, se usado aqui).
+  const { turno, ultimo, pronto: turnoLido, recarregar: recarregarTurno } = useTurno(activeEmpresaId);
+  const [verCaixa, setVerCaixa] = useState(false);
+  const turnoMudou = useCallback(async () => {
+    await recarregarTurno();
+    void enviarTurnos().then(recarregarTurno);
+  }, [recarregarTurno]);
+  useEffect(() => { void enviarTurnos().then(recarregarTurno); }, [recarregarTurno]); // o que ficou sem internet
   // Origem da venda à ordem = qualquer empresa ativa do grupo (não só as do
   // caixa). Ex.: caixa da Cimento aciona o estoque da Tramontin.
   const [grupoEmpresas, setGrupoEmpresas] = useState<{ id: string; nome: string }[]>([]);
@@ -294,6 +307,9 @@ export default function PdvPage() {
 
   async function confirmarPagamento() {
     if (!pedido) return;
+    // O que o balcão já recebeu está no caixa de lá: aqui só falta registrar.
+    const doBalcao = !!pedido.pdvRecebimento;
+    if (!turno && !doBalcao) { setVerCaixa(true); return; }
     if (!localId) { setMaisOpcoes(true); setErro("Informe o local de estoque da retirada."); return; }
     const total = decimalToNumber(pedido.valorTotal);
     // Cartão (crédito/débito) exige a maquineta — a conta da administradora e
@@ -324,6 +340,7 @@ export default function PdvPage() {
             pagamentos: alvoCash > 0.001 ? pagamentosPayload(pagamentos, formas) : [],
             dataRecebimento: data || null,
             permitirSaldoNegativo,
+            ...(turno && !doBalcao ? { pdvTurnoId: turno.chave } : {}),
             // Venda à ordem marcada aqui no caixa (se o pedido ainda não era).
             ...(origemSel && !jaAOrdem ? {
               estoqueOrigemEmpresaId: origemSel,
@@ -339,6 +356,12 @@ export default function PdvPage() {
       if (!res.ok) { setErro(j.error ?? "Não foi possível concluir a venda."); return; }
 
       localStorage.setItem("pdv_local", localId);
+      if (turno && !doBalcao && alvoCash > 0.001) {
+        const entradas = entradasDaVenda(pedido.id, pagamentos.map((l) => ({ forma: l.forma, valor: parseValorBR(l.valor) })), alvoCash,
+          (forma) => formas.find((f) => f.nome === forma)?.tipo === "DINHEIRO");
+        await mudarTurno(turno.chave, (t) => (t.fechamento ? null : { ...t, entradas: [...t.entradas, ...entradas] }));
+        void recarregarTurno();
+      }
       const pago = pagamentos.reduce((s, l) => s + parseValorBR(l.valor), 0);
       const troco = alvoCash > 0.001 && pago > alvoCash + 0.001 ? pago - alvoCash : null;
       const print: PedidoPrintData | null = j.data?.print ?? null;
@@ -385,14 +408,26 @@ export default function PdvPage() {
         title="Caixa"
         subtitle="Receba os pedidos do balcão. O cupom sai na impressora térmica."
         breadcrumbs={[{ label: "PDV" }, { label: "Caixa" }]}
-        action={resumo && (
+        action={<div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2">{resumo && (
           <dl className="flex flex-wrap justify-end gap-x-6 gap-y-1">
             {[...resumo.formas, { forma: "Recebido hoje", valor: resumo.total }].map((r) => (
               <div key={r.forma} className="text-right"><dt className="text-xs text-muted-foreground">{r.forma}</dt><dd className="text-base font-bold tabular-nums">{formatBRL(r.valor)}</dd></div>
             ))}
           </dl>
         )}
+        {turnoLido && <Button variant={turno ? "outline" : "default"} onClick={() => setVerCaixa(true)}>{turno ? "Caixa aberto" : "Abrir caixa"}</Button>}
+        </div>}
       />
+
+      <Dialog open={verCaixa} onOpenChange={setVerCaixa}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto p-6 text-base sm:max-w-xl">
+          <DialogTitle className="sr-only">Caixa deste computador</DialogTitle>
+          {activeEmpresaId && user && (
+            <CaixaDoTurno empresaId={activeEmpresaId} aparelho={`Caixa de ${user.nome}`} operador={user.nome} turno={turno} ultimo={ultimo}
+              contas={contas.filter((c) => c.ativo !== false && !c.compensacao)} aoMudar={turnoMudou} aoAbrir={() => setVerCaixa(false)} />
+          )}
+        </DialogContent>
+      </Dialog>
 
       <div className="flex-1 min-h-0 px-8 pb-8 grid grid-cols-[340px_1fr] gap-4">
         {/* ── Fila de pedidos abertos ─────────────────────────────────────── */}
@@ -639,7 +674,7 @@ export default function PdvPage() {
                     className="h-12 px-6 bg-emerald-600 hover:bg-emerald-700 text-base font-bold"
                   >
                     {concluindo ? <Loader2 className="w-5 h-5 mr-2 animate-spin" /> : <Printer className="w-5 h-5 mr-2" />}
-                    {concluindo ? "Concluindo..." : "Confirmar pagamento e imprimir"}
+                    {concluindo ? "Concluindo..." : turnoLido && !turno && !pedido.pdvRecebimento ? "Abrir o caixa para receber" : "Confirmar pagamento e imprimir"}
                   </Button>
                 </div>
               </div>

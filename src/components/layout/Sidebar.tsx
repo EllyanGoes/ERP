@@ -21,7 +21,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useSession } from "@/lib/session-context";
 import { podeAcessarInvestimentos } from "@/lib/investimentos-acesso";
-import { mainModules, configModule, allModules, type NavItem, type SubSection, type Module } from "@/lib/nav-menu";
+import { mainModules, configModule, allModules, itemVisivel, type NavItem, type SubSection, type Module } from "@/lib/nav-menu";
 import { useBarraModulos } from "@/lib/ui-prefs";
 import { corDoModulo, corDoModuloFundoEscuro } from "@/lib/modulo-cores";
 import { usePersistedState } from "@/lib/use-persisted-state";
@@ -661,7 +661,7 @@ export default function Sidebar() {
                           {section.kind}
                         </p>
                       )}
-                      {section.items.map((item) => {
+                      {section.items.filter((item) => itemVisivel(item, user)).map((item) => {
                         const active = itemIsActive(item, pathname);
                         const Icon   = item.icon ?? CircleDot;
                         if (item.soon) {
@@ -682,7 +682,7 @@ export default function Sidebar() {
                         return (
                           <button
                             key={item.href}
-                            onClick={() => attemptNavigate(() => router.push(item.href))}
+                            onClick={() => (item.novaAba ? window.open(item.href, "_blank", "noopener") : attemptNavigate(() => router.push(item.href)))}
                             className={cn(
                               "w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[13px] transition-colors",
                               active

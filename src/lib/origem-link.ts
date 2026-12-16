@@ -15,7 +15,7 @@ export function linkOrigemLancamento(origemTipo: string, origemId: string | null
     case "RECEBIMENTO":
       return `/contas-receber?focus=${origemId}`;
     case "CREDITO_CLIENTE":
-      return origemId.startsWith("uso:") ? `/pedidos-venda/${origemId.slice(4)}` : "/pdv/creditos";
+      return origemId.startsWith("uso:") ? `/pedidos-venda/${origemId.slice(4)}` : "/pdv/clientes";
     case "COMPRA":
     case "PAGAMENTO":
       return `/contas-pagar?focus=${origemId}`;

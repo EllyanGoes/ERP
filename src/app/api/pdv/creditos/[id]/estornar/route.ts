@@ -17,12 +17,13 @@ export async function POST(_: NextRequest, { params }: { params: { id: string } 
         where: { id: params.id, empresaId, status: "ATIVO", valorUsado: 0, origem: { in: ["ADIANTAMENTO", "CONTA_CORRENTE"] } },
         data: { status: "CANCELADO" },
       });
-      if (r.count === 0) return false;
+      if (r.count === 0) return null;
+      const dinheiro = await tx.lancamentoFinanceiro.count({ where: { creditoClienteId: params.id, empresaId, contaBancaria: { tipo: "CAIXA" } } });
       await tx.lancamentoFinanceiro.deleteMany({ where: { creditoClienteId: params.id, empresaId } });
       await apagarLancamentosContabeis({ empresaId, origemTipo: "CREDITO_CLIENTE", origemId: params.id }, tx);
-      return true;
+      return { dinheiro: dinheiro > 0 };
     });
-    return ok ? NextResponse.json({ ok: true }) : erro("Este crédito já foi usado ou cancelado.", 409);
+    return ok ? NextResponse.json({ ok: true, ...ok }) : erro("Este crédito já foi usado ou cancelado.", 409);
   } catch (e) {
     if (e instanceof PeriodoFechadoError) return erro(e.message, 422);
     throw e;

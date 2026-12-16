@@ -359,3 +359,40 @@ export function printPedidoA4(p: PedidoPrintData): void {
 </body></html>`;
   abrirJanela(html);
 }
+
+// ── Comprovante simples (fechamento de caixa, sangria) ───────────────────────
+/** Texto, par "rótulo / valor" ou null (linha divisória). `forte` = negrito. */
+export type LinhaComprovante = string | [string, string] | { forte: [string, string] } | null;
+
+export function buildComprovanteEscPos(titulo: string, linhas: LinhaComprovante[], cols = 48): Uint8Array {
+  const enc = new TextEncoder();
+  const bytes: number[] = [ESC, 0x40, ESC, 0x61, 0x01, ESC, 0x45, 0x01];
+  const line = (s: string) => { bytes.push(...Array.from(enc.encode(stripAccents(s))), 0x0a); };
+  const lr = ([l, r]: [string, string]) => {
+    const a = stripAccents(l), b = stripAccents(r);
+    line(a + " ".repeat(Math.max(1, cols - a.length - b.length)) + b);
+  };
+  line(titulo);
+  bytes.push(ESC, 0x45, 0x00, ESC, 0x61, 0x00);
+  for (const l of linhas) {
+    if (l === null) line("-".repeat(cols));
+    else if (typeof l === "string") line(l);
+    else if (Array.isArray(l)) lr(l);
+    else { bytes.push(ESC, 0x45, 0x01); lr(l.forte); bytes.push(ESC, 0x45, 0x00); }
+  }
+  bytes.push(ESC, 0x64, 2);
+  line("Assinatura:"); line("_".repeat(Math.min(38, cols)));
+  bytes.push(ESC, 0x64, 3, GS, 0x56, 0x42, 0x00); // corte
+  return new Uint8Array(bytes);
+}
+
+export function printComprovanteDialog(titulo: string, linhas: LinhaComprovante[]): void {
+  const lr = ([l, r]: [string, string], forte = false) => `<div class="lr${forte ? " b" : ""}"><span>${esc(l)}</span><span>${esc(r)}</span></div>`;
+  abrirJanela(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>
+  @page { size: 80mm auto; margin: 0; } * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { width: 72mm; margin: 0 auto; padding: 2mm 0 6mm; font-family: "Courier New", ui-monospace, monospace; font-size: 10.5pt; line-height: 1.35; color: #000; }
+  .b { font-weight: bold; } .sep { border-top: 1px dashed #000; margin: 1.5mm 0; } .lr { display: flex; justify-content: space-between; gap: 2mm; }
+</style></head><body><div class="b" style="text-align:center">${esc(titulo)}</div>
+${linhas.map((l) => (l === null ? `<div class="sep"></div>` : typeof l === "string" ? `<div>${esc(l)}</div>` : Array.isArray(l) ? lr(l) : lr(l.forte, true))).join("\n")}
+<div style="margin-top:10mm">Assinatura:</div><div>______________________________</div></body></html>`);
+}

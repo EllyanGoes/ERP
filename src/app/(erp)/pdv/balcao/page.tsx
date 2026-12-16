@@ -1,130 +1,128 @@
 "use client";
 
-// PDV › Balcão: abrir/instalar o app de venda, padrões da empresa e aparelhos.
+// PDV › Balcão: pedidos do dia. Padrões, aparelhos e instalação ficam no botão
+// Configurar.
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import PageHeader from "@/components/shared/PageHeader";
+import DatePicker from "@/components/shared/DatePicker";
+import ConfigurarBalcao from "@/components/pdv/ConfigurarBalcao";
 import { Button } from "@/components/ui/button";
-import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { temChave } from "@/lib/nav-menu";
+import { useSession } from "@/lib/session-context";
 import { useTabTitle } from "@/lib/tabs-context";
-import { decimalToNumber, parseDecimal } from "@/lib/utils";
-import { Monitor } from "lucide-react";
+import { usePollingVisivel } from "@/lib/use-polling-visivel";
+import { diaSP, round2 } from "@/lib/pdv/calculo";
+import { cn, formatBRL } from "@/lib/utils";
+import { Monitor, Settings } from "lucide-react";
 
-type Opcao = { id: string; nome?: string; codigo?: string | null; descricao?: string };
-type Terminal = { id: string; numero: number; nome: string; ativo: boolean; ultimoAcessoEm: string | null };
-type Dados = {
-  config: { naturezaFinanceiraId: string | null; tabelaPrecoId: string | null; condicaoVistaId: string | null; condicaoPrazoId: string | null; permitePrazo: boolean; permiteCredito: boolean; descontoMaxPct: unknown } | null;
-  naturezas: Opcao[]; tabelas: Opcao[]; condicoes: Opcao[]; terminais: Terminal[];
+type Situacao = "RECEBIDO" | "A_RECEBER" | "A_PRAZO" | "CONFERIR" | "CANCELADO";
+type Pedido = {
+  id: string; numero: string; pdvNumero: string | null; hora: string; total: number; cliente: string; forma: string | null;
+  emitidoPor: string | null; whatsapp: boolean; entrega: string; situacao: Situacao;
+};
+const SITUACAO: Record<Situacao, [string, string]> = {
+  RECEBIDO: ["Recebido", "bg-success/10 text-success"],
+  A_RECEBER: ["A receber no caixa", "bg-info/10 text-info"],
+  A_PRAZO: ["A prazo", "bg-info/10 text-info"],
+  CONFERIR: ["Conferir no caixa", "bg-warning/10 text-warning"],
+  CANCELADO: ["Cancelado", "bg-muted text-muted-foreground"],
 };
 
-const rotulo = (o: Opcao) => [o.codigo, o.nome ?? o.descricao].filter(Boolean).join(" — ");
-
-export default function BalcaoConfigPage() {
-  useTabTitle("Balcão");
-  const [d, setD] = useState<Dados | null>(null);
-  const [f, setF] = useState({ naturezaFinanceiraId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, descontoMaxPct: "5" });
-  const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
-  const [salvando, setSalvando] = useState(false);
+export default function PedidosDoBalcaoPage() {
+  useTabTitle("Pedidos do dia");
+  const { user, canAccess } = useSession();
+  const [dia, setDia] = useState(() => diaSP(new Date()));
+  const [d, setD] = useState<{ configurado: boolean; pedidos: Pedido[] } | null>(null);
+  const [erro, setErro] = useState("");
+  const [config, setConfig] = useState(false);
+  const podeConfigurar = temChave(user, "pdv.configuracao.ver");
 
   const carregar = useCallback(async () => {
-    const res = await fetch("/api/pdv/config").catch(() => null);
+    const res = await fetch(`/api/pdv/pedidos?dia=${dia}`).catch(() => null);
     const j = await res?.json().catch(() => null);
-    if (!res?.ok) { setMsg({ ok: false, texto: j?.error ?? "Não foi possível carregar. Atualize a página." }); return; }
-    setD(j.data);
-    const c = j.data.config;
-    if (c) setF({
-      naturezaFinanceiraId: c.naturezaFinanceiraId ?? "", tabelaPrecoId: c.tabelaPrecoId ?? "",
-      condicaoVistaId: c.condicaoVistaId ?? "", condicaoPrazoId: c.condicaoPrazoId ?? "",
-      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
-    });
-  }, []);
-  useEffect(() => { void carregar(); }, [carregar]);
+    if (res?.ok) { setD(j.data); setErro(""); } else setErro(j?.error ?? "Não foi possível carregar os pedidos. Atualize a página.");
+  }, [dia]);
+  useEffect(() => { setD(null); void carregar(); }, [carregar]);
+  usePollingVisivel(carregar, 30_000, true, false);
 
-  async function salvar() {
-    setSalvando(true); setMsg(null);
-    try {
-      const res = await fetch("/api/pdv/config", {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, descontoMaxPct: parseDecimal(f.descontoMaxPct) || 0, tabelaPrecoId: f.tabelaPrecoId || null, condicaoPrazoId: f.condicaoPrazoId || null }),
-      });
-      const j = await res.json().catch(() => ({}));
-      setMsg(res.ok ? { ok: true, texto: "Padrões salvos. Os aparelhos conectados atualizam em até 5 minutos." } : { ok: false, texto: j.error ?? "Não foi possível salvar." });
-    } catch { setMsg({ ok: false, texto: "Sem conexão. Tente de novo." }); }
-    finally { setSalvando(false); }
-  }
-
-  async function alternar(t: Terminal) {
-    if (t.ativo && !confirm(`Desativar ${t.nome} (B${t.numero})? Pedidos que ainda estão nele não serão aceitos até reativar.`)) return;
-    const res = await fetch(`/api/pdv/terminais/${t.id}`, {
-      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ativo: !t.ativo }),
-    });
-    if (!res.ok) setMsg({ ok: false, texto: (await res.json().catch(() => ({}))).error ?? "Não foi possível alterar o aparelho." });
-    await carregar();
-  }
-
-  const campo = (label: string, chave: "naturezaFinanceiraId" | "tabelaPrecoId" | "condicaoVistaId" | "condicaoPrazoId", opcoes: Opcao[], vazio: string, dica: string) => (
-    <label className="space-y-1.5">
-      <span className="text-sm font-semibold text-foreground">{label}</span>
-      <ComboboxWithCreate value={f[chave]} onChange={(v) => setF((x) => ({ ...x, [chave]: v }))} noneLabel={vazio}
-        triggerClassName="h-10 rounded-lg font-normal" options={opcoes.map((o) => ({ value: o.id, label: rotulo(o) }))} />
-      <span className="block text-xs text-muted-foreground">{dica}</span>
-    </label>
-  );
+  const validos = (d?.pedidos ?? []).filter((p) => p.situacao !== "CANCELADO");
+  const soma = (xs: Pedido[]) => round2(xs.reduce((s, p) => s + p.total, 0));
+  const recebidos = validos.filter((p) => p.situacao === "RECEBIDO");
+  const hoje = dia === diaSP(new Date());
 
   return (
     <div className="pb-10">
       <PageHeader
-        title="Balcão"
-        subtitle="O balcão emite o pedido, mesmo sem internet. O caixa recebe o pagamento."
-        breadcrumbs={[{ label: "PDV" }, { label: "Balcão" }]}
-        action={<Button asChild><a href="/balcao" target="_blank" rel="noopener"><Monitor /> Abrir o balcão</a></Button>}
+        title="Pedidos do dia"
+        subtitle={hoje ? "O que saiu do balcão hoje. Os pedidos feitos sem internet aparecem quando o aparelho reconecta." : "O que saiu do balcão no dia escolhido."}
+        breadcrumbs={[{ label: "PDV" }, { label: "Pedidos do dia" }]}
+        action={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <DatePicker value={dia} onChange={(v) => setDia(v || diaSP(new Date()))} className="w-40" />
+            {podeConfigurar && <Button variant="outline" onClick={() => setConfig(true)}><Settings className="mr-1 h-4 w-4" />Configurar</Button>}
+            <Button asChild><a href="/balcao" target="_blank" rel="noopener"><Monitor className="mr-1 h-4 w-4" />Abrir o balcão</a></Button>
+          </div>
+        }
       />
-      <div className="max-w-4xl space-y-6 px-8">
-        {msg && <p role="status" className={`rounded-lg px-4 py-3 text-sm ${msg.ok ? "bg-success/10 text-success" : "bg-danger/10 text-danger"}`}>{msg.texto}</p>}
-
-        <section className="space-y-3 rounded-xl border border-border bg-card p-5">
-          <h2 className="font-bold text-foreground">Instalar em um computador ou celular</h2>
-          <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-            <li>No aparelho, entre no ERP na empresa certa e abra o balcão, com internet.</li>
-            <li>Dê um nome ao aparelho e espere os produtos aparecerem.</li>
-            <li>Clique em &quot;Instalar neste aparelho&quot;, no alto do balcão. Se o botão não aparecer, use o menu do Chrome ou do Edge e escolha instalar, ou &quot;Adicionar à tela inicial&quot; no iPhone.</li>
-          </ol>
-        </section>
-
-        <section className="space-y-5 rounded-xl border border-border bg-card p-5">
-          <h2 className="font-bold text-foreground">Padrões dos pedidos</h2>
-          <div className="grid gap-5 md:grid-cols-2">
-            {campo("Natureza financeira", "naturezaFinanceiraId", d?.naturezas ?? [], "— Selecionar —", "Vai em todo pedido do balcão.")}
-            {campo("Tabela de preço", "tabelaPrecoId", d?.tabelas ?? [], "Preço do cadastro do produto", "Define os preços salvos nos aparelhos.")}
-            {campo("Condição à vista", "condicaoVistaId", d?.condicoes ?? [], "— Selecionar —", "Usada em dinheiro, Pix e cartão.")}
-            {campo("Condição a prazo", "condicaoPrazoId", d?.condicoes ?? [], "— Selecionar —", "Só para cliente cadastrado.")}
-          </div>
-          <label className="block max-w-sm space-y-1.5">
-            <span className="text-sm font-semibold text-foreground">Desconto máximo (%)</span>
-            <input inputMode="decimal" value={f.descontoMaxPct} onChange={(e) => setF({ ...f, descontoMaxPct: e.target.value.replace(/[^0-9.,]/g, "") })} className="h-10 w-28 rounded-lg border border-border bg-card px-3 text-right text-sm" />
-            <span className="block text-xs text-muted-foreground">Vale para vendedor e caixa. Quem tem a permissão &quot;Desconto acima do limite&quot; pode passar. Use 0 para não permitir.</span>
-          </label>
-          <div className="space-y-2">
-            <label className="flex min-h-9 items-center gap-3 text-sm"><input type="checkbox" className="h-4 w-4" checked={f.permitePrazo} onChange={(e) => setF({ ...f, permitePrazo: e.target.checked })} /> Permitir venda a prazo no balcão</label>
-            <label className="flex min-h-9 items-center gap-3 text-sm"><input type="checkbox" className="h-4 w-4" checked={f.permiteCredito} onChange={(e) => setF({ ...f, permiteCredito: e.target.checked })} /> Permitir crédito de clientes no PDV</label>
-          </div>
-          <Button onClick={salvar} disabled={salvando || !d}>{salvando ? "Salvando…" : "Salvar padrões"}</Button>
-        </section>
-
-        <section className="space-y-3 rounded-xl border border-border bg-card p-5">
-          <h2 className="font-bold text-foreground">Aparelhos</h2>
-          {d?.terminais.length === 0 && <p className="text-sm text-muted-foreground">Nenhum aparelho ainda. Ele aparece aqui quando alguém abre o balcão pela primeira vez.</p>}
-          <ul className="divide-y divide-border">
-            {d?.terminais.map((t) => (
-              <li key={t.id} className="flex items-center gap-4 py-3 text-sm">
-                <span className="w-10 font-mono font-bold">B{t.numero}</span>
-                <span className="flex-1">{t.nome}{!t.ativo && <span className="ml-2 text-danger">Desativado</span>}</span>
-                <span className="text-muted-foreground">{t.ultimoAcessoEm ? `Último acesso ${new Date(t.ultimoAcessoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "Nunca conectou"}</span>
-                <Button variant="outline" size="sm" onClick={() => alternar(t)}>{t.ativo ? "Desativar" : "Reativar"}</Button>
-              </li>
-            ))}
-          </ul>
-        </section>
+      <div className="space-y-5 px-8">
+        {erro && <p role="alert" className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
+        {d && !d.configurado && (
+          <p role="alert" className="rounded-lg bg-warning/10 px-4 py-3 text-sm text-foreground">
+            O balcão ainda não vende nesta empresa: faltam a natureza financeira e a condição à vista.{" "}
+            {podeConfigurar ? <button type="button" className="font-semibold text-info underline" onClick={() => setConfig(true)}>Configurar agora</button> : "Peça ao gerente para configurar."}
+          </p>
+        )}
+        {!d && !erro && <p className="text-muted-foreground">Carregando…</p>}
+        {d && d.pedidos.length === 0 && <p className="py-10 text-muted-foreground">Nenhum pedido do balcão {hoje ? "hoje" : "neste dia"}.</p>}
+        {d && d.pedidos.length > 0 && (
+          <>
+            <dl className="flex flex-wrap gap-x-10 gap-y-3">
+              {([["Pedidos", String(validos.length)], ["Vendido", formatBRL(soma(validos))], ["Recebido", formatBRL(soma(recebidos))], ["Falta receber", formatBRL(round2(soma(validos) - soma(recebidos)))]] as const).map(([r, v]) => (
+                <div key={r}><dt className="text-sm text-muted-foreground">{r}</dt><dd className="text-2xl font-bold tabular-nums">{v}</dd></div>
+              ))}
+            </dl>
+            <div className="overflow-x-auto rounded-xl border border-border bg-card">
+              <table className="w-full min-w-[860px] text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-muted-foreground">
+                    {["Hora", "Pedido", "Cliente", "Emitido por", "Pagamento", "Entrega"].map((t) => <th key={t} scope="col" className="px-4 py-3 font-medium">{t}</th>)}
+                    <th scope="col" className="px-4 py-3 text-right font-medium">Total</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Situação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {d.pedidos.map((p) => (
+                    <tr key={p.id} className={cn(p.situacao === "CANCELADO" && "text-muted-foreground")}>
+                      <td className="px-4 py-3 tabular-nums">{new Date(p.hora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</td>
+                      <td className="whitespace-nowrap px-4 py-3 font-semibold">
+                        {canAccess("comercial") ? <Link href={`/pedidos-venda/${p.id}`} className="text-info hover:underline">{p.numero}</Link> : p.numero}
+                        <span className="block font-normal text-muted-foreground">{p.pdvNumero}{p.whatsapp && ", WhatsApp"}</span>
+                      </td>
+                      <td className="px-4 py-3">{p.cliente}</td>
+                      <td className="px-4 py-3">{p.emitidoPor}</td>
+                      <td className="px-4 py-3">{p.forma ?? "A prazo"}</td>
+                      <td className="px-4 py-3">{p.entrega}</td>
+                      <td className={cn("whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums", p.situacao === "CANCELADO" && "line-through")}>{formatBRL(p.total)}</td>
+                      <td className="px-4 py-3"><span className={cn("whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold", SITUACAO[p.situacao][1])}>{SITUACAO[p.situacao][0]}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
+      <Dialog open={config} onOpenChange={setConfig}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto p-6 sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Configurar balcão</DialogTitle>
+            <DialogDescription>Padrões dos pedidos desta empresa, aparelhos e instalação.</DialogDescription>
+          </DialogHeader>
+          <ConfigurarBalcao aoSalvar={carregar} />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

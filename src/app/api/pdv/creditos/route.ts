@@ -1,5 +1,5 @@
 export const dynamic = "force-dynamic";
-// Crédito do cliente no PDV: busca de cliente, extrato e entrada de dinheiro
+// Crédito do cliente no PDV: extrato e entrada de dinheiro
 // (adiantamento/conta corrente). Troca e devolução nascem de uma venda, pela
 // rota de devoluções, porque também voltam o estoque.
 import { NextRequest, NextResponse } from "next/server";
@@ -23,36 +23,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const clienteId = searchParams.get("clienteId");
 
-  if (!clienteId) {
-    const q = (searchParams.get("q") ?? "").trim();
-    const digitos = q.replace(/\D/g, "");
-    const saldos = await db.creditoCliente.groupBy({
-      by: ["clienteId"], where: { empresaId, status: "ATIVO" }, _sum: { valor: true, valorUsado: true },
-    });
-    const saldoDe = new Map(saldos.map((s) => [s.clienteId, round2(n(s._sum.valor) - n(s._sum.valorUsado))]));
-    const clientes = await db.cliente.findMany({
-      where: {
-        AND: [
-          { status: "ATIVO", id: { not: CONSUMIDOR_FINAL_ID } },
-          whereClientesDasEmpresas([empresaId]),
-          // Sem busca: só quem tem saldo.
-          q ? {
-            OR: [
-              { razaoSocial: { contains: q, mode: "insensitive" } },
-              { nomeFantasia: { contains: q, mode: "insensitive" } },
-              { cpfCnpj: { contains: q } },
-              ...(digitos.length >= 3 ? [{ cpfCnpj: { contains: digitos } }] : []),
-            ],
-          } : { id: { in: Array.from(saldoDe.keys()) } },
-        ],
-      },
-      orderBy: { razaoSocial: "asc" }, take: 50,
-      select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true },
-    });
-    return NextResponse.json({
-      data: clientes.map((c) => ({ id: c.id, nome: c.nomeFantasia || c.razaoSocial, doc: c.cpfCnpj, saldo: saldoDe.get(c.id) ?? 0 })),
-    });
-  }
+  if (!clienteId) return erro("Informe o cliente.", 400);
 
   const [creditos, usos, vendas] = await Promise.all([
     db.creditoCliente.findMany({ where: { empresaId, clienteId }, orderBy: { createdAt: "desc" } }),
@@ -90,6 +61,7 @@ const schema = z.object({
   forma: z.string().min(1, "Escolha a forma de pagamento"),
   contaBancariaId: z.string().min(1, "Escolha a conta que recebeu o dinheiro"),
   observacoes: z.string().max(300).nullable().optional(),
+  pdvTurnoId: z.string().uuid().nullable().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -128,7 +100,7 @@ export async function POST(req: NextRequest) {
     await db.$transaction([
       db.creditoCliente.create({
         data: {
-          id: d.chave, empresaId, numero, clienteId: d.clienteId, origem: d.origem, forma: d.forma, valor,
+          id: d.chave, empresaId, numero, clienteId: d.clienteId, origem: d.origem, forma: d.forma, valor, pdvTurnoId: d.pdvTurnoId ?? null,
           observacoes: d.observacoes?.trim() || null, criadoPor: auth.session.nome,
         },
       }),

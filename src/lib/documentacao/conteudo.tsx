@@ -517,8 +517,10 @@ export const MODULOS: ModuloDoc[] = [
     resumo: "Venda de balcão em dois passos. O Balcão emite o pedido (funciona sem internet, instalado no computador ou celular) e o Caixa recebe o pagamento, baixa o estoque e imprime o cupom.",
     telas: [
       { label: "Caixa", href: "/pdv", descricao: "Receber pagamento e concluir as vendas do balcão." },
-      { label: "Crédito de Clientes", href: "/pdv/creditos", descricao: "Lançar adiantamento, conta corrente, troca ou devolução e ver o extrato." },
-      { label: "Balcão", href: "/pdv/balcao", descricao: "Abrir e instalar o balcão, definir os padrões e ver os aparelhos." },
+      { label: "Pedidos do dia", href: "/pdv/balcao", descricao: "Pedidos que saíram do balcão. Em Configurar: padrões, aparelhos e instalação." },
+      { label: "Clientes", href: "/pdv/clientes", descricao: "Cadastro rápido, histórico de compras e crédito (adiantamento, conta corrente, troca ou devolução)." },
+      { label: "Estoque", href: "/pdv/estoque", descricao: "Consultar saldo e preço. Entradas e ajustes são feitos em Suprimentos." },
+      { label: "Resumo da loja", href: "/pdv/resumo", descricao: "Vendas, recebimentos por forma e fechamentos de caixa do período." },
     ],
     processos: [{
       titulo: "Sem internet",

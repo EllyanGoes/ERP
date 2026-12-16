@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
   await db.pdvTerminal.update({ where: { id: t.terminal.id }, data: { ultimoAcessoEm: new Date() } });
 
   const recebe = auth.session.perfil === "ADMIN" || (await temPermissao(auth.session.sub, "pdv.caixa.inserir"));
-  const caixa: PdvCaixa | null = recebe ? await dadosDoCaixa(empresaId, formas) : null;
+  const caixa: PdvCaixa | null = recebe ? await dadosDoCaixa(empresaId, auth.session.nome, formas) : null;
 
   const condicao = (id: string | null | undefined) => condicoes.find((c) => c.id === id)?.nome ?? null;
   const data: PdvDados = {
@@ -62,6 +62,7 @@ export async function GET(req: NextRequest) {
     configurado: !!config?.naturezaFinanceiraId && !!condicao(config.condicaoVistaId),
     permitePrazo: !!config?.permitePrazo && !!condicao(config.condicaoPrazoId),
     permiteCredito,
+    podeCadastrar: auth.session.perfil === "ADMIN" || (await temPermissao(auth.session.sub, "pdv.clientes.inserir")),
     descontoMaxPct: await limiteDesconto(auth.session, config),
     condicaoVista: condicao(config?.condicaoVistaId),
     condicaoPrazo: condicao(config?.condicaoPrazoId),
@@ -89,7 +90,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ data });
 }
 
-async function dadosDoCaixa(empresaId: string, formas: { nome: string; tipo: string }[]): Promise<PdvCaixa> {
+async function dadosDoCaixa(empresaId: string, operador: string, formas: { nome: string; tipo: string }[]): Promise<PdvCaixa> {
   const [contas, maquinetas, locais] = await Promise.all([
     db.contaBancaria.findMany({ where: { empresaId, ativo: true, compensacao: false }, orderBy: { nome: "asc" }, select: { id: true, nome: true, tipo: true } }),
     db.maquineta.findMany({
@@ -99,6 +100,7 @@ async function dadosDoCaixa(empresaId: string, formas: { nome: string; tipo: str
     db.localEstoque.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
   ]);
   return {
+    empresaId, operador,
     formas: formas.map((f) => ({ nome: f.nome, tipo: f.tipo })), contas, locais,
     maquinetas: maquinetas.map((m) => ({ id: m.id, nome: m.nome, tipos: m.taxas.map((t) => String(t.tipoForma)) })),
   };
