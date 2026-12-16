@@ -10,6 +10,7 @@ import { useSession } from "@/lib/session-context";
 import { temChave } from "@/lib/nav-menu";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
 import { mudarTurno } from "@/lib/pdv/banco";
+import { lerPdv } from "@/lib/pdv/leitura";
 import { useTurno } from "@/components/pdv/CaixaDoTurno";
 import type { TurnoEntrada } from "@/lib/pdv/tipos";
 
@@ -29,9 +30,8 @@ export default function CreditoDoCliente({ clienteId, aoMudar }: { clienteId: st
   const [det, setDet] = useState<Detalhe | null>(null);
   const [erro, setErro] = useState("");
   const carregar = useCallback(async () => {
-    const res = await fetch(`/api/pdv/creditos?clienteId=${clienteId}`).catch(() => null);
-    const j = await res?.json().catch(() => null);
-    if (res?.ok) setDet(j.data); else setErro(j?.error ?? "Não foi possível abrir o extrato.");
+    const r = await lerPdv<Detalhe>(`/api/pdv/creditos?clienteId=${clienteId}`);
+    if (r.ok) setDet(r.data); else setErro(r.erro);
   }, [clienteId]);
   useEffect(() => { void carregar(); }, [carregar]);
   const mudou = () => { void carregar(); aoMudar(); };

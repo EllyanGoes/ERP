@@ -1,0 +1,5 @@
+# O .exe tem de sair igual em qualquer computador (central/gerar.sh).
+central/* text=auto eol=lf
+*.exe binary
+*.syso binary
+*.ico binary

@@ -28,15 +28,27 @@ Frete do PDV: receita reconhecida junto com a 1ª minuta de ENTREGA entregue (`c
 Documento: o caixa escolhe **Controle interno** (padrão, sem nota), **NFC-e** ou **NF-e** (`PedidoVenda.documentoFiscal`). NF-e: depois de receber, o botão "Emitir NF-e no Fiscal" abre Fiscal › Notas emitidas com o pedido escolhido (`?pedido=&numero=`). O rascunho nasce do pedido (com o CPF da nota), mas os itens se editam livremente (descrição, unidade, quantidade, preço, tirar item, frete) e **nada volta** para pedido, estoque ou financeiro: a nota às vezes precisa de valores diferentes para atender norma fiscal. NFC-e ainda não tem emissão no ERP (fica registrada no pedido).
 
 ## Partes
-- **Balcão** (`/balcao`, app instalável): emite o pedido, com ou sem internet.
-- **Caixa** (`/pdv`): recebe, baixa estoque, lança o financeiro. Exige internet.
+- **Programa do PDV** (`/balcao`): ver acima.
+- **Caixa** (`/pdv`, no ERP): a fila com desconto, crédito e venda à ordem. Exige internet.
 - **Receber no balcão**: quem tem `pdv.caixa.inserir` recebe no próprio aparelho, com ou sem internet.
 - **Clientes** (`/pdv/clientes`): cadastro rápido (CPF/CNPJ obrigatório, como no ERP), histórico e crédito.
 - **Estoque** (`/pdv/estoque`): consulta por local.
 - **Resumo da loja** (`/pdv/resumo`): vendas do PDV, recebido por forma, mais vendidos e fechamentos, por período e loja.
 - **Pedidos do dia** (`/pdv/balcao`): o que saiu do balcão no dia. O botão Configurar guarda padrões por empresa (`PdvConfig`) e aparelhos (`PdvTerminal`).
 
+## Programa do PDV (`/balcao`)
+- O módulo inteiro num app que se instala (Chrome, Edge, Android, iPhone) e abre sem internet: Vender, Caixa, Pedidos, Clientes, Estoque, Resumo da loja e Este aparelho (baixar e conferir se está pronto). WhatsApp e configuração continuam no ERP.
+- Clientes, Estoque, Pedidos do dia e Resumo são os mesmos componentes do ERP (`src/components/pdv/telas`). Elas leem por `lerPdv` (`src/lib/pdv/leitura.ts`): rede primeiro; sem ela, `responderLocal` (`local.ts`) devolve o mesmo formato a partir do IndexedDB e a tela avisa a hora dos dados.
+- Guardado: `GET /api/pdv/dados` (a cada 5 min) e `GET /api/pdv/historico` (31 dias, a cada 30 min), só com a aba visível. Cada usuário recebe apenas o que já vê no ERP. Do documento dos clientes fica só o final.
+- Entra quem tem `pdv.vendas.inserir` ou `pdv.caixa.inserir`.
+- Teclas: F2 vender, F3 caixa, F10 receber ou finalizar.
+- O aparelho é de uma empresa. Com outra ativa no ERP, as telas usam o que está guardado e um aviso oferece trocar.
+
 ## Regras do offline
+- Ordem de envio: caixas, clientes novos, vendas, pagamentos da fila.
+- Cliente novo sem internet tem id `novo:…` até o ERP responder; recusado, a venda vai como consumidor final com o nome nas observações. Ele não compra a prazo antes de chegar ao ERP.
+- Pagamento de pedido da fila: `POST /api/pdv/pedidos/[id]/receber`, idempotente por `chave`. Se outro caixa recebeu primeiro, não registra de novo: avisa o operador e anota no pedido.
+- Recusa 403 (quem entrou não pode enviar) deixa a venda esperando.
 - A venda é gravada no IndexedDB (`src/lib/pdv/banco.ts`) antes de qualquer chamada de rede.
 - Número provisório `B<aparelho>-<sequência>`; o `PV` nasce no envio.
 - `PedidoVenda.pdvChave` (única) torna o reenvio seguro: a mesma venda devolve o mesmo PV.
@@ -91,3 +103,15 @@ Documento: o caixa escolhe **Controle interno** (padrão, sem nota), **NFC-e** o
 
 ## Fora desta versão
 NFC-e, sincronização entre aparelhos sem internet, crédito pago em cartão e lançamento automático da diferença de caixa.
+
+## Central da loja (aparelhos ligados sem internet)
+
+Programa de Windows (`central/`, Go sem dependências) que um computador da loja roda. Quando a internet cai, os aparelhos na mesma rede continuam vendo os pedidos e pagamentos uns dos outros.
+
+- **O que ela é:** um quadro de recados. Guarda textos cifrados por até 3 dias e avisa quando chega um novo. Não conhece pedido, preço nem cliente, e nunca fala com o ERP: quem envia continua sendo cada aparelho (`src/lib/pdv/envio.ts`).
+- **Chaves:** `PdvCentral.chave` nasce no ERP e vai para os aparelhos em `/api/pdv/dados`. Dela saem duas: uma assina os pedidos (a central confere) e outra cifra o conteúdo (a central nunca recebe).
+- **O que circula** (`rede-dados.ts`): `p:<número>` é um pedido; `r:<número ou id>` é um pagamento. `pegar` reserva o pedido aberto no caixa por 5 minutos.
+- **Quem recebe leva ao ERP:** o caixa envia o pedido do outro aparelho (mesma `pdvChave`, então não duplica) e depois o pagamento. O pedido continua em nome de quem vendeu, com a observação de quem enviou.
+- **Sem a central**, cada aparelho trabalha sozinho, como antes.
+- **Navegador:** Chrome e Edge pedem permissão de rede local uma vez por aparelho. O iPhone não deixa um site seguro falar com a rede local.
+- **Gerar o .exe:** `central/gerar.sh`. O GitHub (`central.yml`) confere que o arquivo publicado é o do código e o instala num Windows de verdade.

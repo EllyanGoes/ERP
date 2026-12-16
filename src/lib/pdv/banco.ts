@@ -1,10 +1,13 @@
 // Banco local do balcão (IndexedDB). Sem dependência: "meta" (dados para vender,
-// sequência), "pedidos" (fila de envio) e "turnos" (caixa aberto e fechados).
+// sequência, histórico), "pedidos" (fila de envio), "turnos" (caixa aberto e
+// fechados), "clientes" (cadastrados sem internet) e "recebimentos" (pagamento
+// de pedidos que já estavam no ERP).
 import { numeroBalcao } from "./calculo";
-import type { PdvDados, PdvPedidoLocal, PdvTurnoLocal, TurnoEntrada } from "./tipos";
+import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
+import type { PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoLocal, PdvRecebimentoLocal, PdvTurnoLocal, TurnoEntrada } from "./tipos";
 
 const NOME = "erp-balcao";
-const VERSAO = 2;
+const VERSAO = 3;
 const GUARDAR_ENVIADOS_MS = 7 * 86_400_000;
 const GUARDAR_TURNOS_MS = 30 * 86_400_000;
 
@@ -19,6 +22,10 @@ function abrir(): Promise<IDBDatabase> {
         req.result.createObjectStore("pedidos", { keyPath: "chave" });
       }
       if (e.oldVersion < 2) req.result.createObjectStore("turnos", { keyPath: "chave" });
+      if (e.oldVersion < 3) {
+        req.result.createObjectStore("clientes", { keyPath: "id" });
+        req.result.createObjectStore("recebimentos", { keyPath: "pedidoId" });
+      }
     };
     req.onsuccess = () => {
       req.result.onversionchange = () => { req.result.close(); conexao = null; };
@@ -45,7 +52,22 @@ export async function lerDados(): Promise<PdvDados | null> {
 
 export async function gravarDados(dados: PdvDados): Promise<void> {
   const tx = (await abrir()).transaction("meta", "readwrite");
-  tx.objectStore("meta").put(dados, "dados");
+  const fim = concluir(tx);
+  const loja = tx.objectStore("meta");
+  // Os apelidos (cliente novo → id do ERP) são só do aparelho: não vêm do ERP.
+  const antes = (await pedir(loja.get("dados"))) as PdvDados | undefined;
+  loja.put({ ...dados, apelidos: { ...antes?.apelidos, ...dados.apelidos } }, "dados");
+  await fim;
+}
+
+export async function lerHistorico(): Promise<PdvHistorico | null> {
+  const db = await abrir();
+  return (await pedir(db.transaction("meta").objectStore("meta").get("historico"))) ?? null;
+}
+
+export async function gravarHistorico(h: PdvHistorico): Promise<void> {
+  const tx = (await abrir()).transaction("meta", "readwrite");
+  tx.objectStore("meta").put(h, "historico");
   await concluir(tx);
 }
 
@@ -83,6 +105,9 @@ export async function salvarVenda(
   const chaveSeq = `seq:${terminalNumero}`;
   const seq = ((await pedir(meta.get(chaveSeq))) ?? 0) + 1;
   const pedido = montar(numeroBalcao(terminalNumero, seq));
+  // O cliente novo pode ter ido para o ERP enquanto a venda era montada.
+  const apelidos = ((await pedir(meta.get("dados"))) as PdvDados | undefined)?.apelidos;
+  pedido.envio.clienteId = apelidos?.[pedido.envio.clienteId] ?? pedido.envio.clienteId;
   meta.put(seq, chaveSeq);
   tx.objectStore("pedidos").add(pedido);
   await fim;
@@ -109,6 +134,12 @@ export async function limparEnviados(): Promise<void> {
   const limite = Date.now() - GUARDAR_ENVIADOS_MS;
   for (const p of await listarPedidos()) {
     if (p.situacao === "ENVIADO" && p.enviadoEm && Date.parse(p.enviadoEm) < limite) await excluirPedido(p.chave);
+  }
+  const recebidos = (await listarRecebimentos()).filter((r) => r.situacao === "ENVIADO" && r.enviadoEm && Date.parse(r.enviadoEm) < limite);
+  if (recebidos.length > 0) {
+    const tx = (await abrir()).transaction("recebimentos", "readwrite");
+    for (const r of recebidos) tx.objectStore("recebimentos").delete(r.pedidoId);
+    await concluir(tx);
   }
   const antigos = (await listarTurnos()).filter((t) => t.fechamento && t.rev === t.revEnviada && Date.parse(t.fechamento.fechadoEm) < Date.now() - GUARDAR_TURNOS_MS);
   if (antigos.length === 0) return;
@@ -144,5 +175,78 @@ export async function mudarTurno(chave: string, mudar: (t: PdvTurnoLocal) => Pdv
   const atual = (await pedir(loja.get(chave))) as PdvTurnoLocal | undefined;
   const novo = atual ? mudar(atual) : null;
   if (novo) loja.put(novo);
+  await fim;
+}
+
+/** Cliente cadastrado sem internet tem id provisório até chegar ao ERP. */
+export const ehClienteNovo = (id: string) => id.startsWith("novo:");
+
+export async function listarClientesNovos(): Promise<PdvClienteNovo[]> {
+  const db = await abrir();
+  return (await pedir(db.transaction("clientes").objectStore("clientes").getAll())) as PdvClienteNovo[];
+}
+
+export async function salvarClienteNovo(dados: PdvClienteNovo["dados"]): Promise<PdvClienteNovo> {
+  const digitos = (v: string) => v.replace(/\D/g, "");
+  const tx = (await abrir()).transaction("clientes", "readwrite", { durability: "strict" });
+  const fim = concluir(tx);
+  const loja = tx.objectStore("clientes");
+  const igual = ((await pedir(loja.getAll())) as PdvClienteNovo[]).find((c) => digitos(c.dados.cpfCnpj) === digitos(dados.cpfCnpj));
+  const cliente = igual ?? { id: `novo:${crypto.randomUUID()}`, criadoEm: new Date().toISOString(), dados };
+  if (!igual) loja.add(cliente);
+  await fim;
+  return cliente;
+}
+
+/**
+ * O ERP respondeu sobre o cliente novo: as vendas dele passam a usar o cadastro
+ * de verdade. Recusado, viram consumidor final com o nome nas observações: a
+ * venda e o dinheiro não podem ficar presos por causa do cadastro.
+ */
+export async function resolverClienteNovo(c: PdvClienteNovo, r: { id: string; nome: string; doc: string | null } | { recusa: string }): Promise<void> {
+  const tx = (await abrir()).transaction(["meta", "pedidos", "clientes"], "readwrite", { durability: "strict" });
+  const fim = concluir(tx);
+  const destino = "id" in r ? r.id : CONSUMIDOR_FINAL_ID;
+  const nota = "id" in r ? "" : `Cliente: ${c.dados.nome}, ${c.dados.cpfCnpj}. Cadastro não aceito: ${r.recusa}`;
+  const pedidos = tx.objectStore("pedidos"), meta = tx.objectStore("meta");
+  for (const p of (await pedir(pedidos.getAll())) as PdvPedidoLocal[]) {
+    if (p.envio.clienteId !== c.id) continue;
+    pedidos.put({ ...p, envio: { ...p.envio, clienteId: destino, observacoes: [p.envio.observacoes, nota].filter(Boolean).join("\n").slice(0, 500) || null } });
+  }
+  const dados = (await pedir(meta.get("dados"))) as PdvDados | undefined;
+  if (dados) meta.put({
+    ...dados, apelidos: { ...dados.apelidos, [c.id]: destino },
+    clientes: "id" in r && !dados.clientes.some((x) => x.id === r.id) ? [...dados.clientes, { id: r.id, nome: r.nome, doc: r.doc, credito: 0 }] : dados.clientes,
+  }, "dados");
+  tx.objectStore("clientes").delete(c.id);
+  await fim;
+}
+
+export async function listarRecebimentos(): Promise<PdvRecebimentoLocal[]> {
+  const db = await abrir();
+  return (await pedir(db.transaction("recebimentos").objectStore("recebimentos").getAll())) as PdvRecebimentoLocal[];
+}
+
+/** Grava o pagamento e a entrada no caixa juntos. Um pedido só é recebido uma vez no aparelho. */
+export async function salvarRecebimento(novo: PdvRecebimentoLocal, turno: string, entradas: TurnoEntrada[]): Promise<void> {
+  const tx = (await abrir()).transaction(["recebimentos", "turnos"], "readwrite", { durability: "strict" });
+  const fim = concluir(tx);
+  const loja = tx.objectStore("recebimentos"), turnos = tx.objectStore("turnos");
+  const aberto = (await pedir(turnos.get(turno))) as PdvTurnoLocal | undefined;
+  // O mesmo pedido pode ter vindo da fila do ERP e da rede da loja: vale o número do balcão.
+  const ja = ((await pedir(loja.getAll())) as PdvRecebimentoLocal[]).some((r) => r.pedidoId === novo.pedidoId || (!!novo.pedido.pdvNumero && r.pedido.pdvNumero === novo.pedido.pdvNumero));
+  if (!aberto || aberto.fechamento || ja) { tx.abort(); await fim.catch(() => {}); throw ja ? new JaRecebidoError() : new CaixaFechadoError(); }
+  turnos.put({ ...aberto, entradas: [...aberto.entradas, ...entradas] });
+  loja.add(novo);
+  await fim;
+}
+export class JaRecebidoError extends Error {}
+
+export async function atualizarRecebimento(pedidoId: string, mudanca: Partial<PdvRecebimentoLocal>): Promise<void> {
+  const tx = (await abrir()).transaction("recebimentos", "readwrite");
+  const fim = concluir(tx);
+  const loja = tx.objectStore("recebimentos");
+  const atual = (await pedir(loja.get(pedidoId))) as PdvRecebimentoLocal | undefined;
+  if (atual) loja.put({ ...atual, ...mudanca });
   await fim;
 }

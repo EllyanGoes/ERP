@@ -524,7 +524,7 @@ export const MODULOS: ModuloDoc[] = [
     ],
     processos: [{
       titulo: "Sem internet",
-      texto: "O pedido fica salvo no aparelho com um número provisório (ex.: B1-0042) e vai sozinho para o ERP quando a conexão volta, onde recebe o número PV. Quem tem permissão de caixa também recebe o pagamento no próprio balcão, sem internet; o estoque e o financeiro são registrados no envio. A tela do Caixa precisa de internet.",
+      texto: "O pedido fica salvo no aparelho com um número provisório (ex.: B1-0042) e vai sozinho para o ERP quando a conexão volta, onde recebe o número PV. Quem tem permissão de caixa também recebe o pagamento no próprio balcão, sem internet; o estoque e o financeiro são registrados no envio. Clientes, estoque, pedidos e resumo também abrem sem internet, com os dados da última atualização. A tela Caixa do ERP precisa de internet; a do programa, não.",
       grafo: pdvFluxo,
     }],
   },

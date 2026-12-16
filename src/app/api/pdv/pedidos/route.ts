@@ -17,9 +17,9 @@ import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
 import { notifyPedidoVendaCriado } from "@/lib/notify-pedido-venda";
 import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
-import { POST as receberNoCaixa } from "@/app/api/pedidos-venda/[id]/balcao/route";
+import { recebimentoSchema, registrarRecebimento, type Recebimento } from "@/lib/pdv/registrar";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
-import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, terminalDaSessao, whereTabelasVigentes } from "@/lib/pdv/servidor";
+import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO, whereTabelasVigentes } from "@/lib/pdv/servidor";
 
 const schema = z.object({
   chave: z.string().uuid(),
@@ -39,17 +39,10 @@ const schema = z.object({
   vendedorId: z.string().min(1).nullable().optional(),
   comprador: z.string().trim().max(120).nullable().optional(),
   tabelaPrecoId: z.string().min(1).nullable().optional(),
-  recebimento: z.object({
-    recebidoEm: z.string().datetime(),
-    turnoId: z.string().uuid().optional(),
-    localEstoqueId: z.string().min(1),
-    pagamentos: z.array(z.object({
-      forma: z.string().min(1), valor: z.number().min(0).max(99_999_999), troco: z.boolean(),
-      contaBancariaId: z.string().nullable(), maquinetaId: z.string().nullable(),
-    })).max(10),
-    documentoFiscal: z.enum(["INTERNO", "NFCE", "NFE"]).optional(),
-  }).optional(),
+  recebimento: recebimentoSchema.optional(),
   waConversaId: z.string().min(1).max(64).nullable().optional(),
+  /** Pedido feito em outro aparelho e enviado por quem recebeu o pagamento (central da loja). */
+  emitidoPor: z.string().min(1).max(64).optional(),
   itens: z.array(z.object({
     itemId: z.string().min(1),
     quantidade: z.number().min(0.001).max(10_000_000),
@@ -61,44 +54,21 @@ const schema = z.object({
 });
 
 type Gravado = { id: string; numero: string; empresaId: string };
-type Recebimento = NonNullable<z.infer<typeof schema>["recebimento"]>;
-
-async function jaRecebido(pedidoId: string): Promise<boolean> {
-  const [pagos, abatidos] = await Promise.all([
-    db.contaReceber.count({ where: { pedidoVendaId: pedidoId, status: "PAGA" } }),
-    db.creditoClienteUso.count({ where: { pedidoVendaId: pedidoId } }),
-  ]);
-  return pagos + abatidos > 0;
-}
 
 /** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
 async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number) {
   const ok = (conferir: string | null = null) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir } }, { status });
-  if (!rec || (await jaRecebido(p.id))) return ok();
-  const r = await receberNoCaixa(
-    new NextRequest(new URL(`/api/pedidos-venda/${p.id}/balcao`, req.url), {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        localEstoqueId: rec.localEstoqueId, pagamentos: rec.pagamentos, creditoUsado: credito, documentoFiscal: rec.documentoFiscal,
-        dataRecebimento: diaSP(new Date(Math.min(Date.parse(rec.recebidoEm), Date.now()))),
-        permitirSaldoNegativo: true, // o material já saiu da loja
-      }),
-    }),
-    { params: { id: p.id } },
-  );
-  // Outro envio da mesma venda pode ter registrado enquanto este esperava.
-  if (r.ok || (await jaRecebido(p.id))) return ok();
-  if (r.status >= 500) return erro("O ERP não conseguiu registrar o recebimento.", 500); // o aparelho tenta de novo
-  const motivo: string = (await r.json().catch(() => null))?.error ?? "O ERP recusou o recebimento.";
-  await db.pedidoVenda.update({ where: { id: p.id }, data: { pdvRecebimento: { ...rec, credito, motivo } } });
-  return ok(`O dinheiro foi recebido aqui, mas falta registrar no ERP: ${motivo}`);
+  if (!rec) return ok();
+  const r = await registrarRecebimento(req, p.id, rec, credito);
+  if (r === "tentar") return erro("O ERP não conseguiu registrar o recebimento.", 500); // o aparelho tenta de novo
+  return ok(r && `O dinheiro foi recebido aqui, mas falta registrar no ERP: ${r.motivo}`);
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireModuloOuPermissao(null, "pdv.vendas.inserir");
-  if (!auth.ok) return auth.response;
-
   const parsed = schema.safeParse(await req.json().catch(() => null));
+  const deOutro = parsed.success && !!parsed.data.emitidoPor && !parsed.data.recebimento;
+  const auth = await (deOutro ? requireUmaDe(USA_O_APARELHO) : requireModuloOuPermissao(null, "pdv.vendas.inserir"));
+  if (!auth.ok) return auth.response;
   if (!parsed.success) return erro("Pedido do balcão com dados inválidos.", 400);
   const p = parsed.data;
 
@@ -121,6 +91,10 @@ export async function POST(req: NextRequest) {
   const existente = await jaGravado();
   if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito)) : erro("Pedido já enviado por outra empresa.", 409);
 
+  // O pedido continua sendo de quem vendeu, com o limite de desconto dele.
+  const emissor = deOutro ? await db.usuario.findUnique({ where: { id: p.emitidoPor }, select: { id: true, nome: true, perfil: true } }) : null;
+  const quem = emissor ? { ...auth.session, sub: emissor.id, nome: emissor.nome, perfil: emissor.perfil } : auth.session;
+
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
   // Condição escolhida na pré-venda: a à vista do balcão ou, com prazo ligado, outra ativa.
   if (p.condicaoId && p.condicaoId !== config?.condicaoVistaId) p.prazo = true;
@@ -138,7 +112,7 @@ export async function POST(req: NextRequest) {
     db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, descricao: true, precoVenda: true } }),
     // Vendedor escolhido no pedido; sem escolha (aparelho antigo), o do usuário.
     (p.vendedorId ? db.vendedor.findFirst({ where: { id: p.vendedorId, ativo: true }, select: { id: true } }) : Promise.resolve(null))
-      .then((v) => v ?? db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true } })),
+      .then((v) => v ?? db.vendedor.findUnique({ where: { usuarioId: quem.sub }, select: { id: true } })),
     precosDoBalcao(tabelaPrecoId, itemIds),
   ]);
   if (!config?.naturezaFinanceiraId || !condicao) {
@@ -193,7 +167,7 @@ export async function POST(req: NextRequest) {
   });
   // Idem para o desconto: o aparelho já trava no limite que conhecia. Se passou
   // do limite de agora, o pedido entra e o caixa vê o aviso antes de cobrar.
-  const limite = descontoTotal > 0 ? await limiteDesconto(auth.session, config) : 0;
+  const limite = descontoTotal > 0 ? await limiteDesconto(quem, config) : 0;
   const fora = foraDoLimite(porItem, desconto, limite);
   const pct = (onde: number | "pedido") => {
     const [d, base] = onde === "pedido" ? [descontoTotal, subtotal] : [porItem[onde].desconto, porItem[onde].valorTotal];
@@ -225,11 +199,11 @@ export async function POST(req: NextRequest) {
         naturezaFinanceiraId: config.naturezaFinanceiraId,
         // A prazo: a forma é só a prevista (boleto, Pix…); o título nasce no faturamento.
         formaPagamento: (p.prazo ? p.forma : pagamentos.map((x) => x.forma).join(" + ")) || null,
-        observacoes: [p.observacoes?.trim(), aviso].filter(Boolean).join("\n") || null,
+        observacoes: [p.observacoes?.trim(), aviso, quem.sub !== auth.session.sub && `Enviado ao ERP por ${auth.session.nome}, pela rede da loja.`].filter(Boolean).join("\n") || null,
         valorProdutos: valorItens,
         valorFrete: frete,
         valorTotal: valor,
-        criadoPor: auth.session.nome,
+        criadoPor: quem.nome,
         ...(p.recebimento ? { pdvRecebimento: { ...p.recebimento, credito }, pdvTurnoId: p.recebimento.turnoId ?? null } : {}),
         itens: {
           create: p.itens.map((l, i) => ({

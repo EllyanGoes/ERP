@@ -2,12 +2,11 @@ export const dynamic = "force-dynamic";
 // Registra este aparelho como balcão da empresa ativa e devolve o número dele.
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { requireModuloOuPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
-import { empresaDaSessao, erro } from "@/lib/pdv/servidor";
+import { empresaDaSessao, erro, requireUmaDe, USA_O_APARELHO } from "@/lib/pdv/servidor";
 
 export async function POST(req: NextRequest) {
-  const auth = await requireModuloOuPermissao(null, "pdv.vendas.inserir");
+  const auth = await requireUmaDe(USA_O_APARELHO);
   if (!auth.ok) return auth.response;
   const body = await req.json().catch(() => ({}));
   const nome = typeof body?.nome === "string" ? body.nome.trim().slice(0, 60) : "";

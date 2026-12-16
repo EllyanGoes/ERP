@@ -2,6 +2,7 @@
 
 // Fechamentos de caixa do período (PDV › Resumo da loja).
 import { Fragment, useEffect, useState } from "react";
+import { lerPdv } from "@/lib/pdv/leitura";
 import { cn, formatBRL } from "@/lib/utils";
 
 type Caixa = {
@@ -21,11 +22,10 @@ export default function Fechamentos({ periodo, multi }: { periodo: string; multi
   useEffect(() => {
     let vivo = true;
     setCaixas(null); setErro("");
-    fetch(`/api/pdv/turnos?${periodo}`).then(async (r) => {
-      const j = await r.json().catch(() => null);
+    void lerPdv<Caixa[]>(`/api/pdv/turnos?${periodo}`).then((r) => {
       if (!vivo) return;
-      if (r.ok) setCaixas(j.data); else setErro(j?.error ?? "Não foi possível carregar os caixas.");
-    }).catch(() => { if (vivo) setErro("Sem conexão. Recarregue a página."); });
+      if (r.ok) setCaixas(r.data); else setErro(r.erro);
+    });
     return () => { vivo = false; };
   }, [periodo]);
   const lista = caixas ?? [];
@@ -37,7 +37,7 @@ export default function Fechamentos({ periodo, multi }: { periodo: string; multi
       {!erro && !caixas && <p className="text-muted-foreground">Carregando…</p>}
       {caixas && lista.length === 0 && <p className="text-muted-foreground">Nenhum caixa neste período.</p>}
       {lista.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <div className="relative overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full min-w-[820px] text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
