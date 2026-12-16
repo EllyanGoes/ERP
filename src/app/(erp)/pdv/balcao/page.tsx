@@ -9,6 +9,7 @@ import DatePicker from "@/components/shared/DatePicker";
 import ConfigurarBalcao from "@/components/pdv/ConfigurarBalcao";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { temChave } from "@/lib/nav-menu";
 import { useSession } from "@/lib/session-context";
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
@@ -30,13 +31,13 @@ const SITUACAO: Record<Situacao, [string, string]> = {
 };
 
 export default function PedidosDoBalcaoPage() {
-  useTabTitle("Balcão");
+  useTabTitle("Pedidos do dia");
   const { user, canAccess } = useSession();
   const [dia, setDia] = useState(() => diaSP(new Date()));
   const [d, setD] = useState<{ configurado: boolean; pedidos: Pedido[] } | null>(null);
   const [erro, setErro] = useState("");
   const [config, setConfig] = useState(false);
-  const podeConfigurar = user?.perfil === "ADMIN" || !!user?.modulos.some((m) => m === "*" || m === "pdv.configuracao.ver" || "pdv.configuracao.ver".startsWith(m + "."));
+  const podeConfigurar = temChave(user, "pdv.configuracao.ver");
 
   const carregar = useCallback(async () => {
     const res = await fetch(`/api/pdv/pedidos?dia=${dia}`).catch(() => null);
@@ -54,9 +55,9 @@ export default function PedidosDoBalcaoPage() {
   return (
     <div className="pb-10">
       <PageHeader
-        title="Pedidos do balcão"
-        subtitle={hoje ? "Pedidos de hoje. Os feitos sem internet aparecem quando o aparelho reconecta." : "Pedidos do dia escolhido."}
-        breadcrumbs={[{ label: "PDV" }, { label: "Balcão" }]}
+        title="Pedidos do dia"
+        subtitle={hoje ? "O que saiu do balcão hoje. Os pedidos feitos sem internet aparecem quando o aparelho reconecta." : "O que saiu do balcão no dia escolhido."}
+        breadcrumbs={[{ label: "PDV" }, { label: "Pedidos do dia" }]}
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <DatePicker value={dia} onChange={(v) => setDia(v || diaSP(new Date()))} className="w-40" />

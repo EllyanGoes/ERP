@@ -5,7 +5,7 @@ import { useTheme } from "next-themes";
 import { ChevronDown, ExternalLink, LogOut, Monitor, Moon, Sun, SunMoon } from "lucide-react";
 import MobileHeader from "@/components/mobile/MobileHeader";
 import { useSession } from "@/lib/session-context";
-import { mainModules, configModule, type Module } from "@/lib/nav-menu";
+import { mainModules, configModule, itemVisivel, type Module } from "@/lib/nav-menu";
 import { corDoModulo } from "@/lib/modulo-cores";
 import { podeAcessarInvestimentos } from "@/lib/investimentos-acesso";
 import { abrirVersaoCompleta } from "@/lib/mobile";
@@ -83,7 +83,7 @@ export default function MaisMobile() {
                   {expandido && (
                     <div className="bg-muted/40 pb-2">
                       {m.sections.map((sec) => {
-                        const itens = sec.items.filter((i) => !i.soon);
+                        const itens = sec.items.filter((i) => !i.soon && itemVisivel(i, user));
                         if (itens.length === 0) return null;
                         return (
                           <div key={sec.kind} className="pt-2">

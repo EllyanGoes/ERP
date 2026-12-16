@@ -38,6 +38,8 @@ export type PdvDados = {
   configurado: boolean;
   permitePrazo: boolean;
   permiteCredito: boolean;
+  /** Pode cadastrar cliente pelo balcão (com internet). */
+  podeCadastrar?: boolean;
   /** Limite deste usuário: 100 para quem pode passar do limite da empresa. */
   descontoMaxPct: number;
   condicaoVista: string | null;

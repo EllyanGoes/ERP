@@ -1,11 +1,28 @@
 # PDV — balcão offline, caixa e crédito de clientes
 
+## PDV ou ERP?
+O PDV usa e mostra; o ERP cadastra e decide. Cada dado tem um dono só: o PDV lê o dado do ERP, sem segunda cópia para corrigir. Só para as empresas do grupo, então não há cadastro próprio de produto, preço ou entrada de estoque.
+
+| Assunto | PDV (loja) | ERP (escritório) |
+|---|---|---|
+| Vendas | vender, descontar até o limite, trocar | tabela de preço, limite, entregas |
+| Caixa | abrir, receber, sangria, fechar | contas, maquinetas, falta ou sobra |
+| Estoque | consultar saldo | entrada, inventário, ajuste, custo |
+| Financeiro | resumo da loja | plano de contas, contas a pagar, conciliação, DRE |
+| Clientes | cadastro rápido, crédito, histórico | cadastro completo, cobrança |
+| Fiscal | emitir a nota da venda (a fazer) | certificado, série, tributação |
+
+Tela nova no PDV: só se o operador precisa dela com o cliente na frente, ou o gerente para fechar o dia.
+
+O menu mostra só o que a pessoa pode usar (`NavItem.permissoes` em `src/lib/nav-menu.ts`).
+
 ## Partes
 - **Balcão** (`/balcao`, app instalável): emite o pedido, com ou sem internet.
 - **Caixa** (`/pdv`): recebe, baixa estoque, lança o financeiro. Exige internet.
 - **Receber no balcão**: quem tem `pdv.caixa.inserir` recebe no próprio aparelho, com ou sem internet.
-- **Fechamentos** (`/pdv/fechamentos`): caixas abertos e fechados, com a diferença.
-- **Crédito de Clientes** (`/pdv/creditos`): adiantamento, conta corrente, troca/devolução e extrato.
+- **Clientes** (`/pdv/clientes`): cadastro rápido (CPF/CNPJ obrigatório, como no ERP), histórico e crédito.
+- **Estoque** (`/pdv/estoque`): consulta por local.
+- **Resumo da loja** (`/pdv/resumo`): vendas do PDV, recebido por forma, mais vendidos e fechamentos, por período e loja.
 - **Pedidos do dia** (`/pdv/balcao`): o que saiu do balcão no dia. O botão Configurar guarda padrões por empresa (`PdvConfig`) e aparelhos (`PdvTerminal`).
 
 ## Regras do offline
@@ -33,11 +50,11 @@
 - Conta de destino desativada não perde o movimento: fica com `pendencia`.
 - Esperado = troco inicial + dinheiro recebido (sem o troco) + suprimentos - sangrias. O operador conta antes de ver o esperado; diferença exige explicação.
 - A diferença só é registrada. Não há lançamento automático de falta ou sobra.
-- `PedidoVenda.pdvTurnoId` e `CreditoCliente.pdvTurnoId` permitem comparar o dinheiro do aparelho com o do ERP em Fechamentos.
+- `PedidoVenda.pdvTurnoId` e `CreditoCliente.pdvTurnoId` permitem comparar o dinheiro do aparelho com o do ERP no Resumo da loja.
 
 ## Várias lojas
 - Loja com gestão própria = empresa do grupo. Aparelhos, caixas, preços, estoque, crédito e padrões já são por empresa.
-- Fechamentos mostra todas as empresas do usuário; quem tem acesso a uma só vê a dela.
+- Resumo da loja mostra todas as empresas do usuário; quem tem acesso a uma só vê a dela.
 - Filial da mesma empresa ainda não é diferenciada no PDV.
 
 ## Tela do balcão
@@ -59,7 +76,7 @@
 - Cancelar ou excluir a venda devolve o crédito ao cliente.
 
 ## Permissões
-`pdv.vendas.inserir`, `pdv.caixa.ver|inserir`, `pdv.fechamentos.ver`, `pdv.desconto.inserir`, `pdv.creditos.ver|inserir|excluir`, `pdv.configuracao.ver|editar`.
+`pdv.vendas.inserir`, `pdv.caixa.ver|inserir`, `pdv.fechamentos.ver` (resumo da loja), `pdv.clientes.ver|inserir`, `pdv.estoque.ver`, `pdv.desconto.inserir`, `pdv.creditos.ver|inserir|excluir`, `pdv.configuracao.ver|editar`.
 
 ## Fora desta versão
 NFC-e, sincronização entre aparelhos sem internet, crédito pago em cartão e lançamento automático da diferença de caixa.

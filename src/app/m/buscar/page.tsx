@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ClipboardList, FolderKanban, Loader2, Package, Search, ShoppingCart, ThumbsUp, Truck, Users, X, type LucideIcon } from "lucide-react";
 import MobileHeader from "@/components/mobile/MobileHeader";
 import { ROUTES, type RouteEntry } from "@/lib/route-registry";
-import { allModules } from "@/lib/nav-menu";
+import { allModules, itemVisivel, type NavItem } from "@/lib/nav-menu";
 import { useSession } from "@/lib/session-context";
 import { podeAcessarInvestimentos } from "@/lib/investimentos-acesso";
 
@@ -44,7 +44,8 @@ function hrefNoApp(r: Registro): string | null {
 
 // href → módulo dono (p/ filtrar pela permissão)
 const MODULO_DA_ROTA = new Map<string, string>();
-for (const m of allModules) for (const s of m.sections) for (const i of s.items) MODULO_DA_ROTA.set(i.href, m.id);
+const ITEM_DA_ROTA = new Map<string, NavItem>();
+for (const m of allModules) for (const s of m.sections) for (const i of s.items) { MODULO_DA_ROTA.set(i.href, m.id); ITEM_DA_ROTA.set(i.href, i); }
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 function pontuar(r: RouteEntry, q: string): number {
@@ -69,6 +70,8 @@ export default function BuscarMobile() {
     () => ROUTES.filter((r) => {
       const mod = MODULO_DA_ROTA.get(r.href);
       if (!mod) return true;
+      const item = ITEM_DA_ROTA.get(r.href);
+      if (item && !itemVisivel(item, user)) return false;
       if (mod === "investimentos" && !podeAcessarInvestimentos(user?.email)) return false;
       return mod === "configuracoes" || canAccess(mod);
     }),

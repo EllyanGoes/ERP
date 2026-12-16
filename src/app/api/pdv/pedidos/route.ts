@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
     precosDoBalcao(config?.tabelaPrecoId ?? null, itemIds),
   ]);
   if (!config?.naturezaFinanceiraId || !condicao) {
-    return erro("Faltam os padrões do balcão. O gerente define em PDV, Balcão.", 422);
+    return erro("Faltam os padrões do balcão. O gerente define em PDV, Pedidos do dia, Configurar.", 422);
   }
   if (!cliente) return erro("O cliente deste pedido não existe mais no ERP.", 422);
   // Conversa de outra empresa (ou apagada) não impede a venda: só fica sem o vínculo.

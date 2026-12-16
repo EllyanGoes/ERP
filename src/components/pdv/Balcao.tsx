@@ -15,6 +15,7 @@ import { entradasDaVenda } from "@/lib/pdv/turno";
 import type { PdvDados, PdvPedidoLocal, PdvProduto, PdvRecebimento } from "@/lib/pdv/tipos";
 import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 import Receber from "./Receber";
+import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import CaixaDoTurno, { useTurno } from "./CaixaDoTurno";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
@@ -135,6 +136,15 @@ export default function Balcao() {
     return () => { clearInterval(t); window.removeEventListener("online", agora); window.removeEventListener("offline", caiu); };
   }, [sincronizar]);
 
+  /** O cliente novo entra na lista guardada, sem esperar a próxima atualização. */
+  const clienteCriado = useCallback(async (c: ClienteCriado) => {
+    const d = dadosRef.current;
+    if (!d || d.clientes.some((x) => x.id === c.id)) return;
+    const novo = { ...d, clientes: [...d.clientes, { id: c.id, nome: c.nome, doc: c.doc, credito: 0 }] };
+    await gravarDados(novo).catch(() => {}); // se falhar, ainda vale nesta tela
+    setDados(novo);
+  }, []);
+
   const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length;
   // Estoque guardado menos o que este aparelho já entregou desde então.
   const dadosTela = useMemo(() => {
@@ -159,6 +169,7 @@ export default function Balcao() {
             dados={dadosTela}
             aviso={avisoDados}
             conectado={rede === "conectado"}
+            aoCriarCliente={clienteCriado}
             turnoId={turno?.chave ?? null}
             abrirCaixa={() => setTela({ t: "caixa" })}
             wa={wa}
@@ -308,8 +319,8 @@ function Estoque({ p, className }: { p: PdvProduto; className?: string }) {
   );
 }
 
-function Venda({ dados, aviso, conectado, wa, largarWa, turnoId, abrirCaixa, aoSalvar }: {
-  dados: PdvDados; aviso: string; conectado: boolean; wa: PedidoWa | null; largarWa: () => void;
+function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, abrirCaixa, aoSalvar }: {
+  dados: PdvDados; aviso: string; conectado: boolean; aoCriarCliente: (c: ClienteCriado) => Promise<void>; wa: PedidoWa | null; largarWa: () => void;
   turnoId: string | null; abrirCaixa: () => void; aoSalvar: (p: PdvPedidoLocal) => void;
 }) {
   const [busca, setBusca] = useState("");
@@ -361,7 +372,7 @@ function Venda({ dados, aviso, conectado, wa, largarWa, turnoId, abrirCaixa, aoS
   const resto = round2(total - credito);
   const formaResto = resto > 0 ? forma : "";
   const falta =
-    !dados.configurado ? "O gerente precisa definir os padrões em PDV, Balcão." :
+    !dados.configurado ? "O gerente precisa definir os padrões em PDV, Pedidos do dia, Configurar." :
     linhas.length === 0 ? "" :
     linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos." :
     avisoDesconto ? avisoDesconto :
@@ -465,7 +476,7 @@ function Venda({ dados, aviso, conectado, wa, largarWa, turnoId, abrirCaixa, aoS
             <button type="button" onClick={largarWa} className="shrink-0 rounded px-2 py-1 text-xs font-medium underline">Desvincular</button>
           </div>
         )}
-        <EscolherCliente dados={dados} valor={clienteId} mudar={(id) => { setClienteId(id); setUsaCredito(false); setCreditoTxt(""); }} />
+        <EscolherCliente dados={dados} conectado={conectado} aoCriar={aoCriarCliente} valor={clienteId} mudar={(id) => { setClienteId(id); setUsaCredito(false); setCreditoTxt(""); }} />
         {linhas.length > 0 && limitePct > 0 && (
           <div className="flex items-center justify-between gap-3">
             <label htmlFor="desconto" className="text-sm font-semibold">Desconto no pedido</label>
@@ -710,20 +721,30 @@ function TipoDesconto({ pct, mudar }: { pct: boolean; mudar: (pct: boolean) => v
   );
 }
 
-function EscolherCliente({ dados, valor, mudar }: { dados: PdvDados; valor: string; mudar: (id: string) => void }) {
+function EscolherCliente({ dados, conectado, aoCriar, valor, mudar }: { dados: PdvDados; conectado: boolean; aoCriar: (c: ClienteCriado) => Promise<void>; valor: string; mudar: (id: string) => void }) {
   const [aberto, setAberto] = useState(false);
+  const [novo, setNovo] = useState(false);
+  const [aviso, setAviso] = useState("");
   const [q, setQ] = useState("");
   const atual = dados.clientes.find((c) => c.id === valor);
   const lista = useMemo(() => {
     const t = semAcento(q.trim());
     return t ? dados.clientes.filter((c) => semAcento(c.nome).includes(t)).slice(0, 20) : [];
   }, [q, dados.clientes]);
-  const escolher = (id: string) => { mudar(id); setAberto(false); setQ(""); };
+  const escolher = (id: string) => { mudar(id); setAberto(false); setQ(""); setAviso(""); };
+  if (novo) return (
+    <div className="space-y-3">
+      <p className="font-semibold">Novo cliente</p>
+      <NovoCliente nomeInicial={q.trim()} terminalId={dados.terminal.id} cancelar={() => setNovo(false)}
+        aoCriar={async (c) => { await aoCriar(c); setNovo(false); escolher(c.id); setAviso(c.aviso ?? ""); }} />
+    </div>
+  );
   if (!aberto) return (
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
         <p className="text-sm font-semibold">Cliente</p>
         <p className="truncate text-lg">{atual?.nome ?? "Consumidor final"}</p>
+        {aviso && <p role="status" className="text-sm text-muted-foreground">{aviso}</p>}
       </div>
       <button type="button" className={SECUNDARIO} onClick={() => setAberto(true)}>Trocar</button>
     </div>
@@ -743,6 +764,9 @@ function EscolherCliente({ dados, valor, mudar }: { dados: PdvDados; valor: stri
         {q.trim() && lista.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">Nenhum cliente com esse nome.</li>}
         <li><button type="button" onClick={() => escolher(CONSUMIDOR_FINAL_ID)} className="min-h-11 w-full px-3 py-2 text-left font-semibold hover:bg-muted">Consumidor final</button></li>
       </ul>
+      {dados.podeCadastrar && (conectado
+        ? <button type="button" className={cn(SECUNDARIO, "w-full")} onClick={() => setNovo(true)}>Cadastrar cliente novo</button>
+        : <p className="text-sm text-muted-foreground">Cadastrar cliente novo precisa de internet.</p>)}
     </div>
   );
 }

@@ -6,8 +6,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Search, ThumbsUp } from "lucide-react";
-import { useSession } from "@/lib/session-context";
-import { mainModules, type Module } from "@/lib/nav-menu";
+import { useSession, type SessionUser } from "@/lib/session-context";
+import { itemVisivel, mainModules, type Module } from "@/lib/nav-menu";
 import { podeAcessarInvestimentos } from "@/lib/investimentos-acesso";
 import { useTabTitle } from "@/lib/tabs-context";
 import { corDoModulo } from "@/lib/modulo-cores";
@@ -20,8 +20,8 @@ function saudacao(h: number) {
 }
 
 /** Primeira tela de um módulo: o 1º item disponível do menu dele. */
-function hrefDoModulo(m: Module): string | null {
-  for (const sec of m.sections) for (const it of sec.items) if (!it.soon) return it.href;
+function hrefDoModulo(m: Module, user: SessionUser | null): string | null {
+  for (const sec of m.sections) for (const it of sec.items) if (!it.soon && !it.novaAba && itemVisivel(it, user)) return it.href;
   return null;
 }
 
@@ -44,7 +44,7 @@ export default function InicioPage() {
   const primeiroNome = user?.nome?.trim().split(/\s+/)[0] ?? "";
   const modulos = mainModules
     .filter((m) => (m.id === "investimentos" ? podeAcessarInvestimentos(user?.email) : canAccess(m.id)))
-    .map((m) => ({ m, href: hrefDoModulo(m) }))
+    .map((m) => ({ m, href: hrefDoModulo(m, user) }))
     .filter((x): x is { m: Module; href: string } => !!x.href);
 
   return (

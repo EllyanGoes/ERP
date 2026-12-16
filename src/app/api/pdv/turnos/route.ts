@@ -10,7 +10,7 @@ import { prismaSemEscopo as db } from "@/lib/prisma";
 import { contabilizarTransferencia } from "@/lib/contabilidade";
 import { decimalToNumber } from "@/lib/utils";
 import { diaSP, round2 } from "@/lib/pdv/calculo";
-import { empresaDaSessao, erro } from "@/lib/pdv/servidor";
+import { empresaDaSessao, erro, periodoDaUrl } from "@/lib/pdv/servidor";
 
 const valor = z.number().min(0).max(99_999_999);
 const schema = z.object({
@@ -128,15 +128,17 @@ async function gravarMovimento(turnoId: string, empresaId: string, caixaId: stri
   if (lancamentoId) await contabilizarTransferencia(lancamentoId).catch((e) => console.error("[pdv/turnos] contabilizar:", e));
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const auth = await requireModuloOuPermissao(null, "pdv.fechamentos.ver");
   if (!auth.ok) return auth.response;
-  const minhas = auth.session.empresaIds ?? [empresaDaSessao(auth.session)];
-  const empresaId = { in: minhas };
+  const p = periodoDaUrl(req, auth.session);
+  if (!p) return erro("Período inválido.", 400);
+  const empresaId = { in: p.lojas };
   const n = (v: unknown) => decimalToNumber(v ?? 0);
 
   const turnos = await db.pdvTurno.findMany({
-    where: { empresaId }, orderBy: { abertoEm: "desc" }, take: 200,
+    // Caixa ainda aberto aparece sempre: pode ter ficado de outro dia.
+    where: { empresaId, OR: [{ abertoEm: { gte: p.inicio, lt: p.fim } }, { fechadoEm: { gte: p.inicio, lt: p.fim } }, { fechadoEm: null }] }, orderBy: { abertoEm: "desc" }, take: 200,
     include: { empresa: { select: { razaoSocial: true, nomeFantasia: true } }, movimentos: { orderBy: { feitoEm: "asc" } } },
   });
   const ids = turnos.map((t) => t.id);

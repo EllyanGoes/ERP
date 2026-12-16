@@ -72,7 +72,9 @@ export const MODULOS: ModuloDef[] = [
     recursos: [
       { key: "vendas",       label: "Balcão (emitir pedido)",      acoes: ["inserir"] },
       { key: "caixa",        label: "Caixa (receber pagamento)",   acoes: ["ver", "inserir"] },
-      { key: "fechamentos",  label: "Fechamentos de caixa",        acoes: ["ver"] },
+      { key: "fechamentos",  label: "Resumo da loja e fechamentos", acoes: ["ver"] },
+      { key: "clientes",     label: "Clientes (ficha e cadastro rápido)", acoes: ["ver", "inserir"] },
+      { key: "estoque",      label: "Consulta de estoque",         acoes: ["ver"] },
       { key: "desconto",     label: "Desconto acima do limite",    acoes: ["inserir"] },
       { key: "creditos",     label: "Crédito de clientes",         acoes: ["ver", "inserir", "excluir"] },
       { key: "configuracao", label: "Padrões e aparelhos",         acoes: ["ver", "editar"] },
