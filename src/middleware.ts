@@ -124,6 +124,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     // manifest/ícones/service worker do PWA precisam abrir sem sessão
-    "/((?!_next/static|_next/image|favicon.ico|fonts|logos|globals.css|manifest.webmanifest|sw.js|icons/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|fonts|logos|globals.css|manifest.webmanifest|sw.js|sw-balcao.js|balcao.webmanifest|icons/).*)",
   ],
 };

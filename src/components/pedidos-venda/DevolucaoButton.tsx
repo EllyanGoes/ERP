@@ -16,8 +16,10 @@ type ContaOpt = { id: string; nome: string; tipo?: string; ativo?: boolean };
  * "Registrar devolução" — devolução parcial por item de um pedido. Fase B1: só
  * ESTORNO (dinheiro de volta). Crédito/Troca aparecem como "em breve".
  */
-export default function DevolucaoButton({ pedidoVendaId, pedidoNumero, onDone }: {
+export default function DevolucaoButton({ pedidoVendaId, pedidoNumero, onDone, soCredito }: {
   pedidoVendaId: string; pedidoNumero: string; onDone?: () => void;
+  /** PDV: sem dinheiro de volta, só crédito ou troca. */
+  soCredito?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -25,7 +27,7 @@ export default function DevolucaoButton({ pedidoVendaId, pedidoNumero, onDone }:
   const [qtd, setQtd] = useState<Record<string, string>>({});
   const [contas, setContas] = useState<ContaOpt[]>([]);
   const [contaId, setContaId] = useState("");
-  const [tipo, setTipo] = useState<"ESTORNO" | "CREDITO" | "TROCA">("ESTORNO");
+  const [tipo, setTipo] = useState<"ESTORNO" | "CREDITO" | "TROCA">(soCredito ? "CREDITO" : "ESTORNO");
   const [obs, setObs] = useState("");
   const [loading, setLoading] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -38,9 +40,10 @@ export default function DevolucaoButton({ pedidoVendaId, pedidoNumero, onDone }:
       fetch(`/api/pedidos-venda/${pedidoVendaId}`).then((r) => r.json()),
       fetch("/api/financeiro/contas").then((r) => r.json()),
     ]).then(([pj, cj]) => {
-      const lista = (pj.data?.itens ?? []).map((it: { id: string; quantidade: unknown; precoUnitario: unknown; item: { codigo: string; descricao: string } }) => ({
+      const lista = (pj.data?.itens ?? []).map((it: { id: string; quantidade: unknown; precoUnitario: unknown; valorTotal: unknown; item: { codigo: string; descricao: string } }) => ({
         id: it.id, descricao: it.item.descricao, codigo: it.item.codigo,
-        quantidade: decimalToNumber(it.quantidade), precoUnitario: decimalToNumber(it.precoUnitario),
+        quantidade: decimalToNumber(it.quantidade), // valor pago por unidade, já com o desconto da linha
+        precoUnitario: decimalToNumber(it.quantidade) > 0 ? decimalToNumber(it.valorTotal) / decimalToNumber(it.quantidade) : decimalToNumber(it.precoUnitario),
       }));
       setItens(lista);
       const cs: ContaOpt[] = Array.isArray(cj) ? cj : (cj.data ?? []);
@@ -108,7 +111,7 @@ export default function DevolucaoButton({ pedidoVendaId, pedidoNumero, onDone }:
                           ["ESTORNO", "Estorno", "Dinheiro de volta"],
                           ["CREDITO", "Crédito", "Vale do cliente"],
                           ["TROCA", "Troca", "Outro material"],
-                        ] as const).map(([val, label, desc]) => (
+                        ] as const).filter(([val]) => !soCredito || val !== "ESTORNO").map(([val, label, desc]) => (
                           <button
                             key={val} type="button" onClick={() => setTipo(val)}
                             className={`rounded-lg border px-2 py-2 text-left transition-colors ${tipo === val ? "border-orange-400 bg-warning/10 ring-1 ring-orange-200" : "border-border hover:border-border"}`}

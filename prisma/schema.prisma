@@ -1575,6 +1575,7 @@ enum OrigemLancamento {
   DEVOLUCAO // devolução de venda: estorno de receita + retorno do estoque ao custo
   TRANSFERENCIA_CAIXA // transferência entre contas (D conta destino / C conta origem)
   PROCESSO_DEPOSITO // depósito judicial convertido em pagamento: D despesa / C Depósitos Judiciais (origemId = ProcessoDepositoDestino)
+  CREDITO_CLIENTE // crédito do cliente: depósito (D Caixa / C Créditos) e uso em venda (D Créditos / C Clientes; origemId "uso:<pedidoId>")
   MANUAL
   ESTORNO
 }
@@ -2013,6 +2014,8 @@ model Empresa {
   manutSolicitacoes             ManutSolicitacao[]
   manutOrdens                   ManutOrdem[]
   manutPlanos                   ManutPlano[]
+  pdvConfig                     PdvConfig?
+  pdvTerminais                  PdvTerminal[]
 }
 
 model EnderecoEstoque {
@@ -2338,6 +2341,7 @@ model LancamentoFinanceiro {
   contaReceberId       String?
   contaPagarId         String?
   devolucaoId          String? // devolução de venda que gerou o estorno em dinheiro (sem FK — origem)
+  creditoClienteId     String? // entrada de dinheiro como crédito do cliente (sem FK — origem)
   maquinetaId          String? // venda no cartão: maquineta usada (rastro venda→repasse; sem FK — origem)
   conciliado           Boolean               @default(false)
   transferenciaParId   String?               @unique
@@ -2752,6 +2756,7 @@ model PedidoVenda {
   minutas                 Minuta[]
   movimentacoesVendaOrdem MovimentacaoEstoque[]  @relation("MovimentacoesVendaOrdem")
   leads                   Lead[]
+  creditosUsados          CreditoClienteUso[]
 
   empresa              Empresa       @relation("PedidoVendaEmpresa", fields: [empresaId], references: [id])
   estoqueOrigemEmpresa Empresa?      @relation("PedidoVendaEstoqueOrigem", fields: [estoqueOrigemEmpresaId], references: [id])
@@ -2759,6 +2764,10 @@ model PedidoVenda {
   entregasTriangular   PedidoVenda[] @relation("EntregaTriangular")
   criadoPor            String? // autoria: carimbado automaticamente pelo proxy de sessão
   atualizadoPor        String? // autoria: última edição manual (proxy de sessão)
+  // Balcão offline (docs/pdv-prd.md): chave gerada no aparelho (reenvio não
+  // duplica a venda) e o número provisório impresso no comprovante (B1-0042).
+  pdvChave             String?       @unique
+  pdvNumero            String?
 
   @@unique([empresaId, numero])
   @@index([clienteId])
@@ -2807,6 +2816,11 @@ model PedidoVendaItem {
   descontoPct            Decimal               @default(0) @db.Decimal(15, 4)
   desconto               Decimal               @default(0) @db.Decimal(15, 2)
   valorDesconto          Decimal               @default(0) @db.Decimal(15, 2)
+  // Parte do valorDesconto que veio do desconto do PDV no pedido (rateado entre
+  // as linhas). Guardada à parte para o caixa poder trocar ou tirar o desconto.
+  descontoPdv            Decimal               @default(0) @db.Decimal(15, 2)
+  // Idem, para o desconto dado só neste produto.
+  descontoPdvItem        Decimal               @default(0) @db.Decimal(15, 2)
   valorTotal             Decimal               @db.Decimal(15, 2)
   movimentacoes          MovimentacaoEstoque[]
   minutaItens            MinutaItem[]
@@ -2888,16 +2902,39 @@ model CreditoCliente {
   numero            String
   clienteId         String
   origemDevolucaoId String?
+  // DEVOLUCAO (troca/devolução, sem dinheiro) | ADIANTAMENTO | CONTA_CORRENTE
+  // (dinheiro deixado pelo cliente no PDV) | ESTORNO_USO (venda cancelada).
+  origem            String               @default("DEVOLUCAO")
+  forma             String?
   valor             Decimal              @db.Decimal(15, 2)
   valorUsado        Decimal              @default(0) @db.Decimal(15, 2)
   status            StatusCreditoCliente @default(ATIVO)
   observacoes       String?
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
+  criadoPor         String?
+  usos              CreditoClienteUso[]
 
   @@unique([empresaId, numero])
   @@index([clienteId])
   @@index([status])
+}
+
+// Cada abatimento de crédito em uma venda: base do extrato do cliente, do
+// faturamento (o crédito quita parte do pedido) e da devolução do saldo quando
+// a venda é cancelada. creditoId null = uso anterior a este registro.
+model CreditoClienteUso {
+  id            String          @id @default(cuid())
+  empresaId     String
+  creditoId     String?
+  pedidoVendaId String
+  valor         Decimal         @db.Decimal(15, 2)
+  createdAt     DateTime        @default(now())
+  credito       CreditoCliente? @relation(fields: [creditoId], references: [id])
+  pedidoVenda   PedidoVenda     @relation(fields: [pedidoVendaId], references: [id], onDelete: Cascade)
+
+  @@index([creditoId])
+  @@index([pedidoVendaId])
 }
 
 model PerfilAcesso {
@@ -8267,4 +8304,37 @@ model WaMensagem {
   conversa   WaConversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
 
   @@index([conversaId, enviadaEm])
+}
+
+// PDV — padrões do balcão por empresa (o vendedor não vê estes campos).
+model PdvConfig {
+  empresaId            String   @id
+  naturezaFinanceiraId String?
+  tabelaPrecoId        String?
+  condicaoVistaId      String?
+  condicaoPrazoId      String?
+  permitePrazo         Boolean  @default(false)
+  permiteCredito       Boolean  @default(true)
+  // Desconto que vendedor e caixa dão sozinhos (% do pedido); 0 = não dá.
+  descontoMaxPct       Decimal  @default(5) @db.Decimal(5, 2)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  atualizadoPor        String?
+  empresa              Empresa  @relation(fields: [empresaId], references: [id])
+}
+
+// PDV — aparelho que vende offline. O `numero` é o prefixo do pedido (B1, B2…):
+// cada aparelho numera sozinho sem colidir com os outros.
+model PdvTerminal {
+  id             String    @id @default(cuid())
+  empresaId      String
+  numero         Int
+  nome           String
+  ativo          Boolean   @default(true)
+  ultimoAcessoEm DateTime?
+  createdAt      DateTime  @default(now())
+  criadoPor      String?
+  empresa        Empresa   @relation(fields: [empresaId], references: [id])
+
+  @@unique([empresaId, numero])
 }

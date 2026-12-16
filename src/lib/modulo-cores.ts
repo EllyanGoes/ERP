@@ -16,7 +16,7 @@ const AREAS = {
 
 const AREA_DO_MODULO: Record<string, keyof typeof AREAS> = {
   empresa: "cadastros",
-  marketing: "comercial", comercial: "comercial",
+  marketing: "comercial", comercial: "comercial", pdv: "comercial",
   almoxarifado: "suprimentos", compras: "suprimentos",
   financeiro: "financeiro", contabilidade: "financeiro", fiscal: "financeiro",
   rh: "pessoas", sst: "pessoas",

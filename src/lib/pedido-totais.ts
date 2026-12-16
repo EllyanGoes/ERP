@@ -125,6 +125,7 @@ export async function recomputarStatusPedido(
         where: { status: { not: "CANCELADA" } },
         select: { valorOriginal: true, valorPago: true },
       },
+      creditosUsados: { select: { valor: true } },
     },
   });
   if (!pedido) return;
@@ -140,9 +141,11 @@ export async function recomputarStatusPedido(
   const statusEntrega = todosEntregues ? "ENTREGUE" : algumEntregue ? "PARCIAL" : "PENDENTE";
 
   // Financeiro
-  const titulos = pedido.contasReceber.length;
-  const total = pedido.contasReceber.reduce((s, c) => s + decimalToNumber(c.valorOriginal), 0);
-  const pago = pedido.contasReceber.reduce((s, c) => s + decimalToNumber(c.valorPago), 0);
+  // Crédito do cliente abatido na venda conta como parcela já recebida.
+  const credito = pedido.creditosUsados.reduce((s, u) => s + decimalToNumber(u.valor), 0);
+  const titulos = pedido.contasReceber.length + pedido.creditosUsados.length;
+  const total = credito + pedido.contasReceber.reduce((s, c) => s + decimalToNumber(c.valorOriginal), 0);
+  const pago = credito + pedido.contasReceber.reduce((s, c) => s + decimalToNumber(c.valorPago), 0);
   const statusFinanceiro =
     titulos === 0 ? "NAO_FATURADO"
     : pago >= total && total > 0 ? "RECEBIDO"

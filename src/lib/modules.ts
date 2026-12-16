@@ -65,12 +65,25 @@ export const MODULOS: ModuloDef[] = [
     ],
   },
   {
+    // Balcão (funciona sem internet) + Caixa — docs/pdv-prd.md. Não depende do
+    // módulo Faturamento.
+    key: "pdv",
+    label: "PDV",
+    group: "PDV",
+    recursos: [
+      { key: "vendas",       label: "Balcão (emitir pedido)",      acoes: ["inserir"] },
+      { key: "caixa",        label: "Caixa (receber pagamento)",   acoes: ["ver", "inserir"] },
+      { key: "desconto",     label: "Desconto acima do limite",    acoes: ["inserir"] },
+      { key: "creditos",     label: "Crédito de clientes",         acoes: ["ver", "inserir", "excluir"] },
+      { key: "configuracao", label: "Padrões e aparelhos",         acoes: ["ver", "editar"] },
+    ],
+  },
+  {
     key: "comercial",
     label: "Faturamento",
     group: "Faturamento",
     recursos: [
       { key: "pedidos-venda",   label: "Pedidos de Venda",    acoes: ["ver", "inserir", "editar", "excluir"] },
-      { key: "pdv",             label: "Caixa (PDV)",         acoes: ["ver", "inserir"] },
       { key: "minutas",         label: "Minutas",             acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "saldo-clientes",  label: "Saldos de Clientes",  acoes: ["ver"] },
       { key: "agenda-entregas", label: "Agenda de Entregas",  acoes: ["ver", "editar"] },
