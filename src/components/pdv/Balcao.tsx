@@ -333,7 +333,7 @@ function Venda({ dados, aviso, conectado, wa, largarWa, turnoId, abrirCaixa, aoS
 
   const achados = useMemo(() => {
     const q = semAcento(busca.trim());
-    return dados.produtos.filter((p) => semAcento(`${p.descricao} ${p.codigo}`).includes(q)).slice(0, 60);
+    return dados.produtos.filter((p) => semAcento(`${p.descricao} ${p.codigo}`).includes(q));
   }, [busca, dados.produtos]);
 
   const subtotal = totalDasLinhas(linhas.map(calculo));
@@ -572,18 +572,26 @@ function CampoDesconto({ l, mudar }: { l: Linha; mudar: Mudar }) {
 }
 
 /**
- * Formato de lista: busca, Enter adiciona e vai para a quantidade, Enter volta
- * para a busca. Dá para lançar o pedido inteiro sem tirar a mão do teclado.
+ * Clicar no campo abre todos os produtos; digitar filtra. Enter adiciona e vai
+ * para a quantidade, Enter volta para a busca (com a lista fechada, para não
+ * cobrir o pedido). Dá para lançar tudo sem tirar a mão do teclado.
  */
 function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover }: {
   achados: PdvProduto[]; busca: string; setBusca: (v: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
   linhas: Linha[]; podeDesconto: boolean; adicionar: (p: PdvProduto) => void; mudar: Mudar; remover: (id: string) => void;
 }) {
-  const [marcado, setMarcado] = useState(0);
+  const [marcado, setMarcado] = useState(-1);
+  const [aberta, setAberta] = useState(false);
   const [focar, setFocar] = useState<string | null>(null);
   const tabela = useRef<HTMLTableElement>(null);
-  const sugestoes = busca.trim() ? achados.slice(0, 8) : [];
-  const atual = Math.min(marcado, Math.max(0, sugestoes.length - 1));
+  const listaRef = useRef<HTMLUListElement>(null);
+  const sugestoes = aberta ? achados.slice(0, 200) : [];
+  // Sem texto, nada vem marcado: um Enter a mais não lança o primeiro produto.
+  const atual = Math.min(busca.trim() ? Math.max(0, marcado) : marcado, sugestoes.length - 1);
+  const marcar = (i: number) => {
+    setMarcado(i);
+    listaRef.current?.children[i]?.scrollIntoView({ block: "nearest" });
+  };
 
   useEffect(() => {
     if (!focar) return;
@@ -594,26 +602,28 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
   function escolher(p: PdvProduto | undefined) {
     if (!p || p.preco <= 0) return;
     adicionar(p);
-    setBusca(""); setMarcado(0); setFocar(p.id);
+    setBusca(""); setMarcado(-1); setAberta(false); setFocar(p.id);
   }
 
   return (
     <div className="space-y-4">
       <div className="relative">
         <input
-          id="busca" ref={buscaRef} type="search" autoComplete="off" value={busca} placeholder="Digite e aperte Enter"
-          role="combobox" aria-expanded={sugestoes.length > 0} aria-controls="sugestoes" aria-activedescendant={sugestoes.length ? `sug-${atual}` : undefined}
-          onChange={(e) => { setBusca(e.target.value); setMarcado(0); }}
+          id="busca" ref={buscaRef} type="search" autoComplete="off" value={busca} placeholder="Clique para ver os produtos ou digite para filtrar"
+          role="combobox" aria-expanded={aberta} aria-controls="sugestoes" aria-activedescendant={aberta && atual >= 0 ? `sug-${atual}` : undefined}
+          onClick={() => setAberta(true)} onBlur={() => setAberta(false)}
+          onChange={(e) => { setBusca(e.target.value); setMarcado(-1); setAberta(true); listaRef.current?.scrollTo({ top: 0 }); }}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown") { e.preventDefault(); setMarcado(Math.min(atual + 1, sugestoes.length - 1)); }
-            else if (e.key === "ArrowUp") { e.preventDefault(); setMarcado(Math.max(atual - 1, 0)); }
+            if (e.key === "ArrowDown") { e.preventDefault(); if (!aberta) setAberta(true); else marcar(Math.min(atual + 1, sugestoes.length - 1)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); marcar(Math.max(atual - 1, 0)); }
             else if (e.key === "Enter") { e.preventDefault(); escolher(sugestoes[atual]); }
-            else if (e.key === "Escape") setBusca("");
+            else if (e.key === "Escape") { setBusca(""); setAberta(false); }
           }}
           className={cn(CAMPO, "h-14 text-lg")}
         />
-        {busca.trim() && (
-          <ul id="sugestoes" role="listbox" aria-label="Produtos encontrados" className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-lg border border-border bg-card shadow-lg">
+        {aberta && (
+          <ul id="sugestoes" ref={listaRef} role="listbox" aria-label="Produtos" onMouseDown={(e) => e.preventDefault()}
+            className="absolute inset-x-0 top-full z-10 mt-1 max-h-[60vh] overflow-y-auto rounded-lg border border-border bg-card shadow-lg">
             {sugestoes.map((p, i) => (
               <li key={p.id} id={`sug-${i}`} role="option" aria-selected={i === atual} aria-disabled={p.preco <= 0}
                 onMouseEnter={() => setMarcado(i)} onMouseDown={(e) => { e.preventDefault(); escolher(p); }}
@@ -623,6 +633,7 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
                 <span className="w-24 text-right font-semibold tabular-nums">{p.preco > 0 ? formatBRL(p.preco) : "Sem preço"}</span>
               </li>
             ))}
+            {achados.length > sugestoes.length && <li className="px-3 py-3 text-sm text-muted-foreground">Mostrando {sugestoes.length} de {achados.length}. Digite para achar os outros.</li>}
             {sugestoes.length === 0 && <li className="px-3 py-3 text-muted-foreground">Nenhum produto com esse nome.</li>}
           </ul>
         )}

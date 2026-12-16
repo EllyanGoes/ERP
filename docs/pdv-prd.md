@@ -6,7 +6,7 @@
 - **Receber no balcão**: quem tem `pdv.caixa.inserir` recebe no próprio aparelho, com ou sem internet.
 - **Fechamentos** (`/pdv/fechamentos`): caixas abertos e fechados, com a diferença.
 - **Crédito de Clientes** (`/pdv/creditos`): adiantamento, conta corrente, troca/devolução e extrato.
-- **Configuração** (`/pdv/balcao`): padrões por empresa (`PdvConfig`) e aparelhos (`PdvTerminal`).
+- **Pedidos do dia** (`/pdv/balcao`): o que saiu do balcão no dia. O botão Configurar guarda padrões por empresa (`PdvConfig`) e aparelhos (`PdvTerminal`).
 
 ## Regras do offline
 - A venda é gravada no IndexedDB (`src/lib/pdv/banco.ts`) antes de qualquer chamada de rede.

@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { requireModuloOuPermissao } from "@/lib/permissions";
+import { requireSession } from "@/lib/auth";
+import { requireModuloOuPermissao, temPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { proximaSequenciaDaEmpresa } from "@/lib/empresa";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
@@ -226,4 +227,44 @@ export async function POST(req: NextRequest) {
     console.error("[POST /api/pdv/pedidos]", e);
     return erro("O ERP não conseguiu gravar o pedido.", 500);
   }
+}
+
+/** Pedidos do balcão num dia (?dia=YYYY-MM-DD). Quem só vende vê os que emitiu. */
+export async function GET(req: NextRequest) {
+  const auth = await requireSession();
+  if (!auth.ok) return auth.response;
+  const { session } = auth;
+  const pode = async (chave: string) => session.perfil === "ADMIN" || temPermissao(session.sub, chave);
+  const todos = (await pode("pdv.caixa.ver")) || (await pode("pdv.configuracao.ver"));
+  if (!todos && !(await pode("pdv.vendas.inserir"))) return erro("Sem permissão para esta ação", 403);
+  const dia = new URL(req.url).searchParams.get("dia") ?? "";
+  const data = new Date(`${/^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : diaSP(new Date())}T00:00:00.000Z`);
+  if (Number.isNaN(data.getTime())) return erro("Data inválida.", 400);
+  const empresaId = empresaDaSessao(session);
+  const [pedidos, config] = await Promise.all([
+    db.pedidoVenda.findMany({
+      where: { empresaId, pdvChave: { not: null }, dataEmissao: data, ...(todos ? {} : { criadoPor: session.nome }) },
+      orderBy: { createdAt: "desc" }, take: 500,
+      select: {
+        id: true, numero: true, pdvNumero: true, createdAt: true, valorTotal: true, formaPagamento: true, criadoPor: true, status: true,
+        statusFinanceiro: true, statusEntrega: true, necessidadeEntrega: true, necessidadePagamento: true, pdvRecebimento: true, waConversaId: true,
+        cliente: { select: { razaoSocial: true, nomeFantasia: true } },
+      },
+    }),
+    db.pdvConfig.findUnique({ where: { empresaId }, select: { naturezaFinanceiraId: true, condicaoVistaId: true } }),
+  ]);
+  return NextResponse.json({
+    data: {
+      configurado: !!config?.naturezaFinanceiraId && !!config.condicaoVistaId,
+      pedidos: pedidos.map((p) => {
+        const pago = p.statusFinanceiro === "RECEBIDO";
+        return {
+          id: p.id, numero: p.numero, pdvNumero: p.pdvNumero, hora: p.createdAt, total: decimalToNumber(p.valorTotal),
+          cliente: p.cliente.nomeFantasia || p.cliente.razaoSocial, forma: p.formaPagamento, emitidoPor: p.criadoPor, whatsapp: !!p.waConversaId,
+          entrega: p.necessidadeEntrega === "RETIRADA" ? "Retirada" : p.statusEntrega === "ENTREGUE" ? "Entregue" : "Entregar",
+          situacao: p.status === "CANCELADO" ? "CANCELADO" : pago ? "RECEBIDO" : p.pdvRecebimento ? "CONFERIR" : p.necessidadePagamento === "A_PRAZO" ? "A_PRAZO" : "A_RECEBER",
+        };
+      }),
+    },
+  });
 }
