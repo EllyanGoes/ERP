@@ -60,6 +60,13 @@ export async function listarPedidos(): Promise<PdvPedidoLocal[]> {
  * número, ou nada mudou. Duas abas abertas não repetem número. Se a venda foi
  * recebida, o dinheiro entra no caixa aberto na mesma transação.
  */
+/** Número que o próximo pedido deste aparelho vai receber (o salvarVenda é quem reserva). */
+export async function proximoNumero(terminalNumero: number): Promise<string> {
+  const tx = (await abrir()).transaction("meta", "readonly");
+  const seq = ((await pedir(tx.objectStore("meta").get(`seq:${terminalNumero}`))) ?? 0) + 1;
+  return numeroBalcao(terminalNumero, seq);
+}
+
 export async function salvarVenda(
   terminalNumero: number,
   montar: (numero: string) => PdvPedidoLocal,
