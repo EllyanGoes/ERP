@@ -83,6 +83,21 @@ export default function SelectMenu({
     return () => document.removeEventListener("mousedown", handle);
   }, [open]);
 
+  // ESC fecha só o menu (e devolve o foco ao gatilho). Captura na janela, antes
+  // de qualquer outro ouvinte: dentro de modal, o ESC não fecha o modal junto.
+  useEffect(() => {
+    if (!open) return;
+    function esc(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      ref.current?.querySelector("button")?.focus();
+    }
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [open]);
+
   const atual = options.find((o) => o.value === value);
 
   return (
