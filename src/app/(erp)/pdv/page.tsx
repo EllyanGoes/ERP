@@ -64,6 +64,8 @@ type PedidoCompleto = {
   observacoes?: string | null;
   documentoFiscal?: string | null;
   cpfNota?: string | null;
+  comprador?: string | null;
+  vendedor?: { nome: string } | null;
   valorFrete?: unknown;
   valorTotal: unknown;
   formaPagamento: string | null;
@@ -568,6 +570,8 @@ export default function PdvPage() {
                     {pedido.pdvNumero && `, balcão ${pedido.pdvNumero}`}
                     {!pedido.itens.some((i) => i.pdvSaida) && pedido.necessidadeEntrega && (pedido.necessidadeEntrega === "RETIRADA" ? ", retira agora" : ", entregar depois")}
                     {pedido.cpfNota && `, CPF na nota ${pedido.cpfNota}`}
+                    {pedido.vendedor && `, vendedor ${pedido.vendedor.nome}`}
+                    {pedido.comprador && `, comprador ${pedido.comprador}`}
                   </p>
                   {/* Informações de pagamento do pedido */}
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">

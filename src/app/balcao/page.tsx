@@ -4,7 +4,7 @@
 import type { Metadata, Viewport } from "next";
 import Balcao from "@/components/pdv/Balcao";
 
-export const metadata: Metadata = { title: "Balcão", manifest: "/balcao.webmanifest", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Pedido de Venda (PDV)", manifest: "/balcao.webmanifest", robots: { index: false, follow: false } };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1d4ed8" };
 
 export default function BalcaoPage() {

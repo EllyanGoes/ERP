@@ -215,7 +215,7 @@ export const mainModules: Module[] = [
     sections: [
       // As 4 etapas da venda de balcão, na ordem em que o pedido anda (docs/pdv-prd.md).
       { kind: "Venda no balcão", items: [
-        { href: "/balcao", label: "Pré-venda", icon: Monitor, novaAba: true, permissoes: ["pdv.vendas.inserir"] },
+        { href: "/balcao", label: "Pedido de Venda (PDV)", icon: Monitor, novaAba: true, permissoes: ["pdv.vendas.inserir"] },
         { href: "/pdv", label: "Frente de caixa", icon: Receipt, exact: true, permissoes: ["pdv.caixa.ver"] },
         { href: "/pdv/expedicao", label: "Expedição", icon: Truck, permissoes: ["pdv.expedicao.ver"] },
         { href: "/pdv/fechamento", label: "Fechamento", icon: Lock, permissoes: ["pdv.caixa.inserir", "pdv.fechamentos.ver"] },
