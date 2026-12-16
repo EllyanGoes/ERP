@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { PdvDados, PdvHistorico } from "@/lib/pdv/tipos";
+import CentralDaLoja from "./CentralDaLoja";
 import { PRIMARIO, SECUNDARIO } from "./estilos";
 
 type AvisoInstalar = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -99,6 +100,7 @@ export default function EsteAparelho({ dados, historico, pendentes, conectado, i
           </>
         )}
       </section>
+      <CentralDaLoja dados={dados} conectado={conectado} atualizar={atualizar} />
     </main>
   );
 }

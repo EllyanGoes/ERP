@@ -17,6 +17,7 @@ import {
 import { chamar, enviarPendentes } from "@/lib/pdv/envio";
 import { ligarLeituraLocal } from "@/lib/pdv/leitura";
 import { comSaidas, responderLocal } from "@/lib/pdv/local";
+import { compartilhar, ligarRede, redeAgora, useRede, type SituacaoRede } from "@/lib/pdv/rede";
 import { ehDinheiro, resumoDoDia, trocoDe } from "@/lib/pdv/recebimento";
 import { entradasDaVenda } from "@/lib/pdv/turno";
 import { temChave } from "@/lib/nav-menu";
@@ -80,6 +81,7 @@ export default function Balcao() {
   const [clientesNovos, setClientesNovos] = useState<PdvClienteNovo[]>([]);
   const [historico, setHistorico] = useState<PdvHistorico | null>(null);
   const instalacao = useInstalar();
+  const redeLoja = useRede();
   const daVenda = useRef(false); // abriu o caixa no meio de uma venda: volta para ela
   const [wa, setWa] = useState<PedidoWa | null>(null);
   const [waId, setWaId] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("wa") ?? ""));
@@ -108,11 +110,15 @@ export default function Balcao() {
         const dados = await lerDados();
         if (!dados) return null;
         const [h, p, r, t, c] = await Promise.all([lerHistorico(), listarPedidos(), listarRecebimentos(), listarTurnos(), listarClientesNovos()]);
-        return responderLocal(url, { dados, historico: h, pedidos: p, recebimentos: r, turnos: t, clientesNovos: c });
+        return responderLocal(url, { dados, historico: h, pedidos: p, recebimentos: r, turnos: t, clientesNovos: c, rede: redeAgora() });
       },
     });
     return () => ligarLeituraLocal(null);
   }, []);
+
+  // Central da loja: o que mudar aqui aparece nos outros aparelhos, com ou sem internet.
+  useEffect(() => { void ligarRede(dados); }, [dados]);
+  useEffect(() => { if (dados?.central) void compartilhar(dados, pedidos, recebimentos, clientesNovos); }, [dados, pedidos, recebimentos, clientesNovos]);
 
   const buscarHistorico = useCallback(async (terminalId: string) => {
     const res = await chamar(`/api/pdv/historico?terminalId=${encodeURIComponent(terminalId)}`);
@@ -242,9 +248,9 @@ export default function Balcao() {
   // O que a venda enxerga: estoque já sem o que saiu daqui e os clientes novos.
   const dadosTela = useMemo(() => {
     if (!dados) return null;
-    const d = comSaidas(dados, pedidos, recebimentos);
+    const d = comSaidas(dados, pedidos, recebimentos, redeLoja);
     return clientesNovos.length === 0 ? d : { ...d, clientes: [...d.clientes, ...clientesNovos.map((c) => ({ id: c.id, nome: c.dados.nome, doc: c.dados.cpfCnpj.replace(/\D/g, "").slice(-4), credito: 0 }))] };
-  }, [dados, pedidos, recebimentos, clientesNovos]);
+  }, [dados, pedidos, recebimentos, clientesNovos, redeLoja]);
 
   const usuario = useMemo<SessionUser | null>(() => (dados?.usuario ? { ...dados.usuario, email: "", activeEmpresaId: dados.empresaId } : null), [dados?.usuario, dados?.empresaId]);
   const sessao = useMemo(() => ({
@@ -298,7 +304,7 @@ export default function Balcao() {
         </div>
         {atual.t === "caixa" && cx && (
           <div className="grid flex-1 content-start gap-6 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
-            <FilaDoCaixa dados={dados} conectado={rede === "conectado" && dados.empresaAtiva !== false} turnoId={turno?.chave ?? null} recebimentos={recebimentos}
+            <FilaDoCaixa dados={dados} conectado={rede === "conectado" && dados.empresaAtiva !== false} turnoId={turno?.chave ?? null} pedidos={pedidos} clientesNovos={clientesNovos} recebimentos={recebimentos}
               abrirCaixa={() => document.getElementById("caixa-do-turno")?.querySelector("input")?.focus()}
               aoReceber={() => { void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }} />
             <section id="caixa-do-turno" aria-label="Caixa deste aparelho" className={cn("h-fit rounded-xl border border-border bg-card p-5", !turno && "order-first xl:order-none")}>
@@ -320,7 +326,7 @@ export default function Balcao() {
         {atual.t === "resumo" && <Resumo />}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
         {atual.t === "salvo" && (
-          <Salvo pedido={pedidos.find((p) => p.chave === atual.pedido.chave) ?? atual.pedido} nova={() => setTela({ t: "venda" })} />
+          <Salvo naRede={redeLoja.pedidos.some((p) => p.envio.numero === atual.pedido.envio.numero)} pedido={pedidos.find((p) => p.chave === atual.pedido.chave) ?? atual.pedido} nova={() => setTela({ t: "venda" })} />
         )}
       </>
     );
@@ -331,7 +337,8 @@ export default function Balcao() {
       <div data-balcao className="flex min-h-screen flex-col bg-slate-100 text-foreground dark:bg-background">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-2.5 sm:px-6">
           <p className="text-lg font-bold">{dados ? dados.terminal.nome : "PDV"}</p>
-          <SeloRede rede={rede} />
+          <SeloRede rede={rede} loja={redeLoja.situacao} />
+          {redeLoja.situacao === "permissao" && <button type="button" className={SECUNDARIO} onClick={() => void ligarRede(dados, true)}>Ligar à rede da loja</button>}
           <div className="flex-1" />
           {dados && pendentes > 0 && <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "pedidos" })}>{pendentes === 1 ? "1 para enviar" : `${pendentes} para enviar`}</button>}
           {dados && instalacao.pode && <button type="button" className={SECUNDARIO} onClick={() => void instalacao.instalar()}>Baixar neste aparelho</button>}
@@ -386,7 +393,7 @@ function Centro({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-1 items-center justify-center p-6">{children}</div>;
 }
 
-function SeloRede({ rede }: { rede: Rede }) {
+function SeloRede({ rede, loja }: { rede: Rede; loja: SituacaoRede }) {
   if (rede === "login") return (
     <a href="/login?next=/balcao" className="rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-800 underline dark:bg-red-500/20 dark:text-red-200">
       Entre de novo para enviar os pedidos
@@ -394,7 +401,7 @@ function SeloRede({ rede }: { rede: Rede }) {
   );
   const [texto, cor] =
     rede === "conectado" ? ["Conectado", "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200"] :
-    rede === "offline" ? ["Sem internet: trabalhando normal", "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200"] :
+    rede === "offline" ? [loja === "ligado" ? "Sem internet: ligado à rede da loja" : loja === "sem" ? "Sem internet: trabalhando normal" : "Sem internet: só este aparelho", "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200"] :
     ["Verificando conexão", "bg-muted text-muted-foreground"];
   return <span role="status" className={cn("rounded-lg px-3 py-2 text-sm font-semibold", cor)}>{texto}</span>;
 }
@@ -546,6 +553,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         situacao: "PENDENTE",
         clienteNome: cliente?.nome ?? "Consumidor final",
         total,
+        emitidoPor: dados.usuario && { id: dados.usuario.id, nome: dados.usuario.nome },
         envio: {
           chave, terminalId: dados.terminal.id, numero, vendidoEm: agora.toISOString(),
           clienteId, entrega, desconto, credito, forma: prazo ? null : formaResto || null, prazo, observacoes: obsFinal,
@@ -925,14 +933,14 @@ function formatarFone(t: string) {
   return `+${d}`;
 }
 
-function Salvo({ pedido, nova }: { pedido: PdvPedidoLocal; nova: () => void }) {
+function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros aparelhos da loja já veem */ naRede: boolean; nova: () => void }) {
   const enviado = pedido.situacao === "ENVIADO";
   const rec = pedido.envio.recebimento;
   const troco = rec ? trocoDe(rec, round2(pedido.total - pedido.envio.credito)) : 0;
   return (
     <Centro>
       <div className="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 sm:p-8">
-        <h2 className="text-2xl font-bold">{rec ? "Venda recebida" : enviado ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
+        <h2 className="text-2xl font-bold">{rec ? "Venda recebida" : enviado || naRede ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
         {troco > 0 && <p className="flex items-center justify-between rounded-lg bg-green-100 px-4 py-3 text-lg font-semibold text-green-800 dark:bg-green-500/20 dark:text-green-200"><span>Troco</span><span className="text-3xl tabular-nums">{formatBRL(troco)}</span></p>}
         <dl className="flex flex-wrap justify-between gap-4 border-y border-border py-4">
           <div><dt className="text-sm text-muted-foreground">Pedido</dt><dd className="text-2xl font-bold">{pedido.envio.numero}</dd></div>
@@ -940,7 +948,7 @@ function Salvo({ pedido, nova }: { pedido: PdvPedidoLocal; nova: () => void }) {
           <div><dt className="text-sm text-muted-foreground">Total</dt><dd className="text-2xl font-bold tabular-nums">{formatBRL(pedido.total)}</dd></div>
         </dl>
         <p aria-live="polite" className="text-muted-foreground">
-          {pedido.erro ?? pedido.conferir ?? (rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
+          {pedido.erro ?? pedido.conferir ?? (rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : naRede ? "Já aparece nos caixas pela rede da loja. Vai para o ERP sozinho quando a internet voltar." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
         </p>
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Nova venda</button>

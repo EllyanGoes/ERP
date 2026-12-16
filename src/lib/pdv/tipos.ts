@@ -42,6 +42,8 @@ export type PdvDados = {
   locais?: { id: string; nome: string }[];
   /** Pedidos esperando pagamento na última atualização. */
   fila?: PdvPedidoFila[];
+  /** Computador que liga os aparelhos da loja pela rede quando a internet cai. */
+  central?: PdvCentralDados | null;
   /** Cliente cadastrado sem internet (novo:…) → id dele no ERP depois do envio. */
   apelidos?: Record<string, string>;
   terminal: { id: string; numero: number; nome: string };
@@ -93,6 +95,8 @@ export type PdvPedidoLocal = {
   print: PedidoPrintData;
   clienteNome: string;
   total: number;
+  /** Quem vendeu: outro aparelho pode levar o pedido ao ERP. */
+  emitidoPor?: { id: string; nome: string };
   numeroErp?: string;
   aviso?: string;
   /** Enviado, mas o ERP não registrou o recebimento: o caixa confere. */
@@ -132,6 +136,8 @@ export type PdvPedidoFila = {
   entrega: "RETIRADA" | "ENTREGA"; observacoes: string | null;
   /** Já recebido num aparelho, mas o ERP recusou: só a tela Caixa do ERP resolve. */
   conferir: boolean;
+  /** Aparelho que fez o pedido, quando ele veio pela rede da loja. */
+  feitoEm?: string;
   itens: { itemId: string; codigo: string; descricao: string; un: string; quantidade: number; precoUnitario: number; valorDesconto: number; valorTotal: number }[];
 };
 
@@ -141,7 +147,13 @@ export type PdvRecebimentoLocal = {
   situacao: "PENDENTE" | "ENVIADO";
   pedido: PdvPedidoFila; recebimento: PdvRecebimento; credito: number; print: PedidoPrintData;
   conferir?: string; erro?: string; enviadoEm?: string;
+  /** Pedido que veio pela rede da loja: quem recebeu também o envia ao ERP. */
+  origem?: PdvOrigemRede;
 };
+
+export type PdvCentralDados = { lojaId: string; loja: string; chave: string; computador: string; enderecos: string[] };
+/** O que basta para pôr no ERP um pedido feito em outro aparelho. */
+export type PdvOrigemRede = { envio: PdvPedidoEnvio; clienteNovo: PdvClienteNovo["dados"] | null; emitidoPor: { id: string; nome: string } | null };
 
 export type PdvClienteNovo = {
   id: string; criadoEm: string;

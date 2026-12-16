@@ -57,14 +57,16 @@ export function resumoDoDia(
 export const trocoDe = (r: PdvRecebimento, aPagar: number) => Math.max(0, round2(r.pagamentos.reduce((s, x) => s + x.valor, 0) - aPagar));
 
 /**
- * O que já saiu da loja por este aparelho e o saldo guardado ainda não mostra:
+ * O que já saiu da loja por este aparelho (e pelos `outros` da rede) e o saldo guardado ainda não mostra:
  * retiradas recebidas que não foram enviadas, ou foram depois da atualização.
  */
-export function saidasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: string, recebimentos: PdvRecebimentoLocal[] = []): Map<string, number> {
+export function saidasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: string, recebimentos: PdvRecebimentoLocal[] = [],
+  outros: { itens: { itemId: string; quantidade: number }[]; situacao: string; enviadoEm?: string }[] = []): Map<string, number> {
   const m = new Map<string, number>();
   const refletida = (x: { situacao: string; enviadoEm?: string }) => x.situacao === "ENVIADO" && (x.enviadoEm ?? "") <= atualizadoEm;
   const somar = (itens: { itemId: string; quantidade: number }[]) => { for (const i of itens) m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade); };
   for (const p of pedidos) if (p.envio.recebimento && p.envio.entrega === "RETIRADA" && !refletida(p)) somar(p.envio.itens);
   for (const r of recebimentos) if (r.pedido.entrega === "RETIRADA" && !refletida(r)) somar(r.pedido.itens);
+  for (const o of outros) if (!refletida(o)) somar(o.itens);
   return m;
 }

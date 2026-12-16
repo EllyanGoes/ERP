@@ -6,7 +6,7 @@ import { prismaSemEscopo as db } from "@/lib/prisma";
 import { whereClientesDasEmpresas } from "@/lib/clientes-escopo";
 import { decimalToNumber } from "@/lib/utils";
 import { round2 } from "@/lib/pdv/calculo";
-import { empresaDaSessao, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO } from "@/lib/pdv/servidor";
+import { centralDaLoja, empresaDaSessao, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO } from "@/lib/pdv/servidor";
 import { filaDoCaixa } from "@/lib/pdv/fila";
 import type { PdvCaixa, PdvDados } from "@/lib/pdv/tipos";
 
@@ -60,6 +60,7 @@ export async function GET(req: NextRequest) {
     empresaId, empresaAtiva: empresaDaSessao(auth.session) === empresaId,
     locais,
     fila: caixa ? await filaDoCaixa(empresaId) : [],
+    central: await centralDaLoja(empresaId),
     terminal: { id: t.terminal.id, numero: t.terminal.numero, nome: t.terminal.nome },
     empresa: {
       razaoSocial: empresa.razaoSocial, nomeFantasia: empresa.nomeFantasia, cnpj: empresa.cnpj,

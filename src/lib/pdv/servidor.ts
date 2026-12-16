@@ -9,6 +9,7 @@ import { temPermissao } from "@/lib/permissions";
 import { EMPRESA_PADRAO_ID, prismaSemEscopo } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/utils";
 import { diaSP, round2 } from "./calculo";
+import type { PdvCentralDados } from "./tipos";
 
 export const erro = (msg: string, status: number) => NextResponse.json({ error: msg }, { status });
 
@@ -34,6 +35,11 @@ export async function terminalDaSessao(
   }
   if (!terminal.ativo) return { ok: false, response: erro("Este aparelho foi desativado pelo gerente.", 403) };
   return { ok: true, terminal };
+}
+
+export async function centralDaLoja(empresaId: string): Promise<PdvCentralDados | null> {
+  const c = await prismaSemEscopo.pdvCentral.findUnique({ where: { empresaId }, include: { empresa: { select: { razaoSocial: true, nomeFantasia: true } } } });
+  return c && { lojaId: empresaId, loja: c.empresa.nomeFantasia || c.empresa.razaoSocial, chave: c.chave, computador: c.computador, enderecos: c.enderecos };
 }
 
 /** Preço e desconto de cada item: tabela do balcão; fora dela, o preço do produto. */

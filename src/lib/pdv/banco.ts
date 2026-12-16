@@ -226,7 +226,8 @@ export async function salvarRecebimento(novo: PdvRecebimentoLocal, turno: string
   const fim = concluir(tx);
   const loja = tx.objectStore("recebimentos"), turnos = tx.objectStore("turnos");
   const aberto = (await pedir(turnos.get(turno))) as PdvTurnoLocal | undefined;
-  const ja = await pedir(loja.get(novo.pedidoId));
+  // O mesmo pedido pode ter vindo da fila do ERP e da rede da loja: vale o número do balcão.
+  const ja = ((await pedir(loja.getAll())) as PdvRecebimentoLocal[]).some((r) => r.pedidoId === novo.pedidoId || (!!novo.pedido.pdvNumero && r.pedido.pdvNumero === novo.pedido.pdvNumero));
   if (!aberto || aberto.fechamento || ja) { tx.abort(); await fim.catch(() => {}); throw ja ? new JaRecebidoError() : new CaixaFechadoError(); }
   turnos.put({ ...aberto, entradas: [...aberto.entradas, ...entradas] });
   loja.add(novo);

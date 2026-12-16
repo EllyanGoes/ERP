@@ -1,6 +1,8 @@
 // Envio da fila do balcão. Pode repetir à vontade: o servidor reconhece a chave
 // do pedido e devolve o mesmo PV em vez de criar outro.
 import { atualizarPedido, atualizarRecebimento, ehClienteNovo, listarClientesNovos, listarPedidos, listarRecebimentos, listarTurnos, lerDados, mudarTurno, resolverClienteNovo } from "./banco";
+import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
+import type { PdvOrigemRede } from "./tipos";
 
 export type ResultadoEnvio = "ok" | "offline" | "login";
 
@@ -96,11 +98,47 @@ async function enviarClientes(): Promise<ResultadoEnvio> {
   return "ok";
 }
 
+const postar = (url: string, corpo: unknown) => chamar(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+const recusou = (s: number) => s >= 400 && s < 500 && s !== 401 && s !== 408 && s !== 429;
+
+/**
+ * Pedido feito em outro aparelho e recebido aqui: vai para o ERP por este, sem
+ * esperar o outro ligar. Quem chegar depois recebe o mesmo PV (mesma chave).
+ */
+async function enviarDaRede(o: PdvOrigemRede, terminalId: string): Promise<{ id: string } | { erro: string } | "offline" | "login"> {
+  let envio = o.envio;
+  for (let tentativa = 0; ; tentativa++) {
+    const res = await postar("/api/pdv/pedidos", { ...envio, emitidoPor: o.emitidoPor?.id });
+    if (!res) return "offline";
+    if (res.status === 401) return "login";
+    const j = await res.json().catch(() => null);
+    if (res.ok && j?.data?.id) return { id: j.data.id };
+    if (!recusou(res.status)) return "offline";
+    const novo = tentativa === 0 && ehClienteNovo(envio.clienteId) ? o.clienteNovo : null;
+    if (!novo) return { erro: j?.error ?? "O ERP ainda não aceitou este pedido." };
+    // O aparelho do vendedor ainda não mandou o cliente novo: manda por ele.
+    const rc = await postar("/api/pdv/clientes", { ...novo, terminalId });
+    if (!rc) return "offline";
+    const c = await rc.json().catch(() => null);
+    if (rc.ok && c?.data?.id) envio = { ...envio, clienteId: c.data.id };
+    else if (rc.status === 403) return { erro: "O cliente é novo e você não pode cadastrar. Vai quando o aparelho que fez o pedido enviar, ou com outra pessoa no caixa." };
+    else if (recusou(rc.status)) envio = { ...envio, clienteId: CONSUMIDOR_FINAL_ID, observacoes: [envio.observacoes, `Cliente: ${novo.nome}, ${novo.cpfCnpj}. Cadastro não aceito: ${c?.error ?? ""}`].filter(Boolean).join("\n").slice(0, 500) };
+    else return "offline";
+  }
+}
+
 /** Dinheiro já recebido: recusa fica pendente e tenta de novo, nunca é descartada. */
 async function enviarRecebimentos(): Promise<ResultadoEnvio> {
   for (const r of await listarRecebimentos()) {
     if (r.situacao !== "PENDENTE") continue;
-    const res = await chamar(`/api/pdv/pedidos/${r.pedidoId}/receber`, {
+    let id = r.pedidoId;
+    if (r.origem) {
+      const p = await enviarDaRede(r.origem, r.terminalId);
+      if (typeof p === "string") return p;
+      if ("erro" in p) { await atualizarRecebimento(r.pedidoId, { erro: p.erro }); continue; }
+      id = p.id;
+    }
+    const res = await chamar(`/api/pdv/pedidos/${id}/receber`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chave: r.chave, terminalId: r.terminalId, credito: r.credito, recebimento: r.recebimento }),
     });

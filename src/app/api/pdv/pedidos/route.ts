@@ -18,7 +18,7 @@ import { notifyPedidoVendaCriado } from "@/lib/notify-pedido-venda";
 import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import { recebimentoSchema, registrarRecebimento, type Recebimento } from "@/lib/pdv/registrar";
-import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
+import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO } from "@/lib/pdv/servidor";
 
 const schema = z.object({
   chave: z.string().uuid(),
@@ -34,6 +34,8 @@ const schema = z.object({
   observacoes: z.string().max(500).nullable(),
   recebimento: recebimentoSchema.optional(),
   waConversaId: z.string().min(1).max(64).nullable().optional(),
+  /** Pedido feito em outro aparelho e enviado por quem recebeu o pagamento (central da loja). */
+  emitidoPor: z.string().min(1).max(64).optional(),
   itens: z.array(z.object({
     itemId: z.string().min(1),
     quantidade: z.number().min(0.001).max(10_000_000),
@@ -55,10 +57,10 @@ async function responder(req: NextRequest, p: Gravado, aviso: string | null, sta
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireModuloOuPermissao(null, "pdv.vendas.inserir");
-  if (!auth.ok) return auth.response;
-
   const parsed = schema.safeParse(await req.json().catch(() => null));
+  const deOutro = parsed.success && !!parsed.data.emitidoPor && !parsed.data.recebimento;
+  const auth = await (deOutro ? requireUmaDe(USA_O_APARELHO) : requireModuloOuPermissao(null, "pdv.vendas.inserir"));
+  if (!auth.ok) return auth.response;
   if (!parsed.success) return erro("Pedido do balcão com dados inválidos.", 400);
   const p = parsed.data;
 
@@ -81,6 +83,10 @@ export async function POST(req: NextRequest) {
   const existente = await jaGravado();
   if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito)) : erro("Pedido já enviado por outra empresa.", 409);
 
+  // O pedido continua sendo de quem vendeu, com o limite de desconto dele.
+  const emissor = deOutro ? await db.usuario.findUnique({ where: { id: p.emitidoPor }, select: { id: true, nome: true, perfil: true } }) : null;
+  const quem = emissor ? { ...auth.session, sub: emissor.id, nome: emissor.nome, perfil: emissor.perfil } : auth.session;
+
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
   const condicaoId = p.prazo ? config?.condicaoPrazoId : config?.condicaoVistaId;
   const itemIds = Array.from(new Set(p.itens.map((i) => i.itemId)));
@@ -88,7 +94,7 @@ export async function POST(req: NextRequest) {
     condicaoId ? db.condicaoPagamento.findUnique({ where: { id: condicaoId }, select: { id: true, nome: true } }) : null,
     db.cliente.findUnique({ where: { id: p.clienteId }, select: { id: true } }),
     db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, descricao: true, precoVenda: true } }),
-    db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true } }),
+    db.vendedor.findUnique({ where: { usuarioId: quem.sub }, select: { id: true } }),
     precosDoBalcao(config?.tabelaPrecoId ?? null, itemIds),
   ]);
   if (!config?.naturezaFinanceiraId || !condicao) {
@@ -134,7 +140,7 @@ export async function POST(req: NextRequest) {
   });
   // Idem para o desconto: o aparelho já trava no limite que conhecia. Se passou
   // do limite de agora, o pedido entra e o caixa vê o aviso antes de cobrar.
-  const limite = descontoTotal > 0 ? await limiteDesconto(auth.session, config) : 0;
+  const limite = descontoTotal > 0 ? await limiteDesconto(quem, config) : 0;
   const fora = foraDoLimite(porItem, desconto, limite);
   const pct = (onde: number | "pedido") => {
     const [d, base] = onde === "pedido" ? [descontoTotal, subtotal] : [porItem[onde].desconto, porItem[onde].valorTotal];
@@ -162,10 +168,10 @@ export async function POST(req: NextRequest) {
         condicaoPagamentoId: condicao.id,
         naturezaFinanceiraId: config.naturezaFinanceiraId,
         formaPagamento: pagamentos.map((x) => x.forma).join(" + ") || null,
-        observacoes: [p.observacoes?.trim(), aviso].filter(Boolean).join("\n") || null,
+        observacoes: [p.observacoes?.trim(), aviso, quem.sub !== auth.session.sub && `Enviado ao ERP por ${auth.session.nome}, pela rede da loja.`].filter(Boolean).join("\n") || null,
         valorProdutos: valor,
         valorTotal: valor,
-        criadoPor: auth.session.nome,
+        criadoPor: quem.nome,
         ...(p.recebimento ? { pdvRecebimento: { ...p.recebimento, credito }, pdvTurnoId: p.recebimento.turnoId ?? null } : {}),
         itens: {
           create: p.itens.map((l, i) => ({
