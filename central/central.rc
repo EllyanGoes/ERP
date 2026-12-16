@@ -1,0 +1,26 @@
+#pragma code_page(65001)
+1 ICON "central.ico"
+1 24 "central.manifest"
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041604B0"
+    BEGIN
+      VALUE "FileDescription", "Central da loja (PDV)"
+      VALUE "ProductName", "Central da loja"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "ProductVersion", "1.0.0"
+      VALUE "InternalName", "CentralPDV"
+      VALUE "OriginalFilename", "CentralPDV.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0416, 1200
+  END
+END

@@ -8,6 +8,8 @@ export type PdvProduto = {
   precoCadastro?: number;
   /** Saldo na unidade base, somando os locais; null = nunca teve estoque lançado. */
   estoque: number | null;
+  /** Saldo por local (id → quantidade) e mínimo, para a tela Estoque. */
+  locais?: Record<string, number>; minimo?: number | null;
   /** A primeira é a unidade base (fator 1). */
   unidades: { sigla: string; fator: number }[];
 };
@@ -44,6 +46,18 @@ export type PdvRecebimento = {
 
 /** Tudo que o aparelho guarda para vender sem internet. */
 export type PdvDados = {
+  /** Quem entrou por último com internet: define o menu quando não há rede. */
+  usuario?: { id: string; nome: string; perfil: "ADMIN" | "USUARIO"; modulos: string[] };
+  empresaId?: string;
+  /** false = o usuário está no ERP em outra empresa; o envio espera ele voltar. */
+  empresaAtiva?: boolean;
+  locais?: { id: string; nome: string }[];
+  /** Pedidos esperando pagamento na última atualização. */
+  fila?: PdvPedidoFila[];
+  /** Computador que liga os aparelhos da loja pela rede quando a internet cai. */
+  central?: PdvCentralDados | null;
+  /** Cliente cadastrado sem internet (novo:…) → id dele no ERP depois do envio. */
+  apelidos?: Record<string, string>;
   terminal: { id: string; numero: number; nome: string };
   empresa: NonNullable<PedidoPrintData["empresa"]>;
   vendedor: string | null;
@@ -121,6 +135,8 @@ export type PdvPedidoLocal = {
   print: PedidoPrintData;
   clienteNome: string;
   total: number;
+  /** Quem vendeu: outro aparelho pode levar o pedido ao ERP. */
+  emitidoPor?: { id: string; nome: string };
   numeroErp?: string;
   /** id do PedidoVenda no ERP (para emitir a nota no Fiscal). */
   idErp?: string;
@@ -155,4 +171,55 @@ export type PdvTurnoLocal = {
   entradas: TurnoEntrada[]; movimentos: TurnoMovimento[]; fechamento: TurnoFechamento | null;
   /** Sobe a cada mudança; diferente de `revEnviada` = falta enviar. */
   rev: number; revEnviada: number; erro?: string;
+};
+
+/** Pedido na fila do caixa, com o bastante para cobrar e imprimir. */
+export type PdvPedidoFila = {
+  id: string; numero: string; pdvNumero: string | null; emitidoEm: string;
+  /** ausente = guardado por uma versão anterior */ clienteId?: string; frete?: number; cpfNota?: string | null;
+  clienteNome: string; total: number; credito: number; forma: string | null; condicao: string | null; prazo: boolean;
+  entrega: "RETIRADA" | "ENTREGA"; observacoes: string | null;
+  /** Já recebido num aparelho, mas o ERP recusou: só a tela Caixa do ERP resolve. */
+  conferir: boolean;
+  /** Aparelho que fez o pedido, quando ele veio pela rede da loja. */
+  feitoEm?: string;
+  itens: { itemId: string; codigo: string; descricao: string; un: string; quantidade: number; precoUnitario: number; valorDesconto: number; valorTotal: number; saida?: PdvSaida }[];
+};
+
+/** Pagamento de um pedido que já estava no ERP, recebido neste aparelho. */
+export type PdvRecebimentoLocal = {
+  pedidoId: string; chave: string; terminalId: string;
+  situacao: "PENDENTE" | "ENVIADO";
+  pedido: PdvPedidoFila; recebimento: PdvRecebimento; credito: number; print: PedidoPrintData;
+  conferir?: string; erro?: string; enviadoEm?: string;
+  /** id do pedido no ERP, depois de enviado. */
+  idErp?: string;
+  /** Pedido que veio pela rede da loja: quem recebeu também o envia ao ERP. */
+  origem?: PdvOrigemRede;
+};
+
+export type PdvCentralDados = { lojaId: string; loja: string; chave: string; computador: string; enderecos: string[] };
+/** O que basta para pôr no ERP um pedido feito em outro aparelho. */
+export type PdvOrigemRede = { envio: PdvPedidoEnvio; clienteNovo: PdvClienteNovo["dados"] | null; emitidoPor: { id: string; nome: string } | null };
+
+export type PdvClienteNovo = {
+  id: string; criadoEm: string;
+  dados: { nome: string; cpfCnpj: string; telefone: string; logradouro: string; numero: string; bairro: string; cidade: string; estado: string };
+};
+
+export type PdvSituacao = "RECEBIDO" | "A_RECEBER" | "A_PRAZO" | "CONFERIR" | "CANCELADO";
+/** Pedido dos últimos dias, guardado para as telas funcionarem sem internet. */
+export type PdvPedidoHist = {
+  id: string; numero: string; pdvNumero: string | null; dia: string; hora: string; total: number;
+  clienteId: string; cliente: string; forma: string | null; vendedor: string | null;
+  entrega: "Retirada" | "Entregue" | "Entregar"; entregue: boolean; situacao: PdvSituacao; whatsapp: boolean;
+  /** Saiu do balcão ou foi recebido num caixa do PDV (conta no Resumo da loja). */
+  pdv: boolean; balcao: boolean;
+  pagoDia: string | null; pagos: [forma: string, valor: number][];
+  itens: [itemId: string, quantidade: number, valor: number][];
+};
+export type PdvHistorico = {
+  geradoEm: string; desde: string; pedidos: PdvPedidoHist[];
+  /** Totais de cada cliente que já comprou ou deve. */
+  clientes: Record<string, { compras: number; total: number; ultima: string | null; aberto: number; vencido: number }>;
 };

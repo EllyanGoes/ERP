@@ -2016,6 +2016,7 @@ model Empresa {
   manutPlanos                   ManutPlano[]
   pdvConfig                     PdvConfig?
   pdvTerminais                  PdvTerminal[]
+  pdvCentral                    PdvCentral?
   pdvTurnos                     PdvTurno[]
 }
 
@@ -8359,6 +8360,20 @@ model PdvTerminal {
   empresa        Empresa   @relation(fields: [empresaId], references: [id])
 
   @@unique([empresaId, numero])
+}
+
+// PDV: computador que liga os aparelhos da loja pela rede local quando a
+// internet cai (central/). `chave` vai para os aparelhos: assina e cifra o que
+// eles trocam; a central só recebe a parte que assina.
+model PdvCentral {
+  empresaId  String   @id
+  chave      String
+  computador String
+  enderecos  String[]
+  criadoPor  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  empresa    Empresa  @relation(fields: [empresaId], references: [id])
 }
 
 // PDV: um caixa aberto, da abertura ao fechamento. Nasce no aparelho (o id é a

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="15">
+<title>Central da loja</title><style>
+:root{color-scheme:light dark}body{font:16px/1.5 "Segoe UI",system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;background:#f1f5f9;color:#0f172a}
+h1{font-size:1.6rem;margin:0 0 .25rem}h2{font-size:1.1rem;margin:2rem 0 .5rem}.ok,.falta{padding:.8rem 1rem;border-radius:.5rem;font-weight:600}
+.ok{background:#dcfce7;color:#166534}.falta{background:#fef3c7;color:#78350f}ul{padding:0;margin:0;list-style:none}li{display:flex;justify-content:space-between;gap:1rem;padding:.6rem 0;border-top:1px solid #cbd5e1}
+.leve{color:#475569}form{display:inline}button{font:inherit;min-height:2.75rem;padding:0 1rem;border-radius:.5rem;border:1px solid #94a3b8;background:#fff;color:#0f172a;cursor:pointer}
+@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}.ok{background:#14532d;color:#dcfce7}.falta{background:#78350f;color:#fef3c7}.leve{color:#94a3b8}li{border-color:#334155}button{background:#1e293b;color:#e2e8f0;border-color:#475569}}
+</style></head><body>
+<h1>Central da loja</h1><p class="leve">{{Computador}}, versão {{Versao}}</p>
+{{Estado}}
+<h2>Aparelhos</h2>
+<ul>{{Vistos}}</ul>
+<h2>Endereços na rede</h2><ul>{{Enderecos}}</ul>
+<h2>Manutenção</h2>
+{{Desvincular}}<form method="post" action="/comando/desinstalar?senha={{Senha}}" onsubmit="return confirm('Desinstalar a central deste computador?')"><button>Desinstalar</button></form>
+</body></html>

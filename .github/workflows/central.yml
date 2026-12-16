@@ -1,0 +1,39 @@
+# Central da loja: instala o .exe publicado num Windows de verdade, confere que
+# funciona, atualiza e sai sem deixar resto. Só roda quando a central muda.
+name: Central da loja (Windows)
+
+on:
+  push:
+    paths: ['central/**', 'public/central/**', '.github/workflows/central.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CENTRAL_SEM_JANELA: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.7'
+          cache: false
+
+      - name: Testes do programa
+        working-directory: central
+        run: go test ./...
+
+      - name: O .exe publicado é exatamente este código
+        working-directory: central
+        shell: bash
+        run: |
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o /tmp/novo.exe .
+          sha256sum /tmp/novo.exe ../public/central/CentralPDV.exe
+          cmp /tmp/novo.exe ../public/central/CentralPDV.exe
+
+      - name: Instalar, usar, atualizar e desinstalar
+        shell: pwsh
+        run: ./central/testar-windows.ps1

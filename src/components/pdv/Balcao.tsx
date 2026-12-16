@@ -1,26 +1,44 @@
 "use client";
 
-// Balcão: monta o pedido, salva no aparelho e envia ao ERP quando há internet.
-// A venda NUNCA espera a rede: salvar é local; o envio corre por trás.
+// Programa do PDV: o módulo inteiro num app que abre sem internet. Vender e
+// receber gravam no aparelho e o envio corre por trás: nunca esperam a rede. As
+// outras telas são as mesmas do ERP, lendo do aparelho quando não há conexão.
 import EscClose from "@/components/shared/EscClose";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
 import { buildPedidoEscPos, printPedidoTermicaDialog, type PedidoPrintData } from "@/lib/print-pedido";
 import { printEscPosUSB } from "@/lib/webusb-print";
 import { calcularLinha, descontarItem, descontoMaximo, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
-import { gravarDados, lerDados, limparEnviados, listarPedidos, proximoNumero, salvarVenda, atualizarPedido, excluirPedido, CaixaFechadoError } from "@/lib/pdv/banco";
+import {
+  atualizarPedido, CaixaFechadoError, ehClienteNovo, excluirPedido, gravarDados, gravarHistorico, lerDados, lerHistorico, limparEnviados,
+  listarClientesNovos, listarPedidos, listarRecebimentos, listarTurnos, proximoNumero, salvarVenda,
+} from "@/lib/pdv/banco";
 import { chamar, enviarPendentes } from "@/lib/pdv/envio";
-import { ehDinheiro, resumoDoDia, saidasNaoRefletidas, trocoDe } from "@/lib/pdv/recebimento";
+import { ligarLeituraLocal } from "@/lib/pdv/leitura";
+import { comSaidas, responderLocal } from "@/lib/pdv/local";
+import { compartilhar, ligarRede, redeAgora, useRede, type SituacaoRede } from "@/lib/pdv/rede";
+import { ehDinheiro, resumoDoDia, trocoDe } from "@/lib/pdv/recebimento";
 import { entradasDaVenda } from "@/lib/pdv/turno";
+import { vale } from "@/lib/pdv/vale";
+import { temChave } from "@/lib/nav-menu";
+import { SessionContext, type SessionUser } from "@/lib/session-context";
+import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
 import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
-import type { DocumentoFiscal, PdvDados, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvSaida } from "@/lib/pdv/tipos";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
 import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 import Receber from "./Receber";
 import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import CaixaDoTurno, { useTurno } from "./CaixaDoTurno";
+import EsteAparelho, { useInstalar } from "./EsteAparelho";
+import FilaDoCaixa from "./FilaDoCaixa";
+import Clientes from "./telas/Clientes";
+import EstoqueTela from "./telas/Estoque";
+import PedidosDoDia from "./telas/PedidosDoDia";
+import Resumo from "./telas/Resumo";
+import { BarChart3, ClipboardList, Download, Monitor, PackageSearch, Receipt, Users, type LucideIcon } from "lucide-react";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
@@ -35,7 +53,17 @@ type Linha = {
 /** Venda aberta por PDV › WhatsApp › "Fazer pedido no Balcão" (/balcao?wa=<conversa>). */
 type PedidoWa = { conversaId: string; nome: string | null; telefone: string; clienteId: string | null };
 
-type Tela = { t: "venda" } | { t: "pedidos" } | { t: "caixa" } | { t: "salvo"; pedido: PdvPedidoLocal };
+type Nome = "venda" | "caixa" | "pedidos" | "clientes" | "estoque" | "resumo" | "aparelho";
+type Tela = { t: Nome } | { t: "salvo"; pedido: PdvPedidoLocal };
+const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permissoes?: string[] }[] = [
+  { t: "venda", rotulo: "Pedido de venda", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"] },
+  { t: "caixa", rotulo: "Caixa", icone: Receipt, tecla: "F3", permissoes: ["pdv.caixa.inserir"] },
+  { t: "pedidos", rotulo: "Pedidos", icone: ClipboardList },
+  { t: "clientes", rotulo: "Clientes", icone: Users, permissoes: ["pdv.clientes.ver"] },
+  { t: "estoque", rotulo: "Estoque", icone: PackageSearch, permissoes: ["pdv.estoque.ver"] },
+  { t: "resumo", rotulo: "Resumo da loja", icone: BarChart3, permissoes: ["pdv.fechamentos.ver"] },
+  { t: "aparelho", rotulo: "Este aparelho", icone: Download },
+];
 
 const SAIDAS: { value: PdvSaida; label: string }[] = [
   { value: "AGORA", label: "Leva agora" },
@@ -56,6 +84,7 @@ function condicoesDe(d: PdvDados): CondicaoPdv[] {
   ];
 }
 const DADOS_A_CADA_MS = 5 * 60_000;
+const HISTORICO_A_CADA_MS = 30 * 60_000;
 const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const hora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
@@ -70,7 +99,16 @@ export default function Balcao() {
   const [rede, setRede] = useState<Rede>("verificando");
   const [avisoDados, setAvisoDados] = useState("");
   const [pedidos, setPedidos] = useState<PdvPedidoLocal[]>([]);
-  const [tela, setTela] = useState<Tela>({ t: "venda" });
+  const [tela, setTela] = useState<Tela>(() => {
+    const pedida = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tela");
+    return { t: MENU.find((m) => m.t === pedida)?.t ?? "venda" };
+  });
+  const [recebimentos, setRecebimentos] = useState<PdvRecebimentoLocal[]>([]);
+  const [clientesNovos, setClientesNovos] = useState<PdvClienteNovo[]>([]);
+  const [historico, setHistorico] = useState<PdvHistorico | null>(null);
+  const instalacao = useInstalar();
+  const redeLoja = useRede();
+  const daVenda = useRef(false); // abriu o caixa no meio de uma venda: volta para ela
   const [wa, setWa] = useState<PedidoWa | null>(null);
   const [waId, setWaId] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("wa") ?? ""));
 
@@ -81,7 +119,38 @@ export default function Balcao() {
   dadosRef.current = dados;
   const ultimaCarga = useRef(0);
 
-  const recarregarPedidos = useCallback(async () => setPedidos(await listarPedidos()), []);
+  const redeRef = useRef(rede);
+  redeRef.current = rede;
+  const pendentesRef = useRef(0);
+
+  const recarregarPedidos = useCallback(async () => {
+    const [p, r, c] = await Promise.all([listarPedidos(), listarRecebimentos(), listarClientesNovos()]);
+    setPedidos(p); setRecebimentos(r); setClientesNovos(c);
+  }, []);
+
+  // As telas do ERP, aqui dentro, caem no aparelho quando não há internet.
+  useEffect(() => {
+    ligarLeituraLocal({
+      usarRede: () => redeRef.current !== "offline" && redeRef.current !== "login" && dadosRef.current?.empresaAtiva !== false,
+      responder: async (url) => {
+        const dados = await lerDados();
+        if (!dados) return null;
+        const [h, p, r, t, c] = await Promise.all([lerHistorico(), listarPedidos(), listarRecebimentos(), listarTurnos(), listarClientesNovos()]);
+        return responderLocal(url, { dados, historico: h, pedidos: p, recebimentos: r, turnos: t, clientesNovos: c, rede: redeAgora() });
+      },
+    });
+    return () => ligarLeituraLocal(null);
+  }, []);
+
+  // Central da loja: o que mudar aqui aparece nos outros aparelhos, com ou sem internet.
+  useEffect(() => { void ligarRede(dados); }, [dados]);
+  useEffect(() => { if (dados?.central) void compartilhar(dados, pedidos, recebimentos, clientesNovos); }, [dados, pedidos, recebimentos, clientesNovos]);
+
+  const buscarHistorico = useCallback(async (terminalId: string) => {
+    const res = await chamar(`/api/pdv/historico?terminalId=${encodeURIComponent(terminalId)}`);
+    const j = await res?.json().catch(() => null);
+    if (res?.ok && j?.data?.pedidos) { await gravarHistorico(j.data); setHistorico(j.data); }
+  }, []);
 
   const buscarDados = useCallback(async (terminalId: string): Promise<Rede> => {
     const res = await chamar(`/api/pdv/dados?terminalId=${encodeURIComponent(terminalId)}`);
@@ -90,7 +159,7 @@ export default function Balcao() {
     const j = await res.json().catch(() => null);
     if (res.ok && j?.data?.terminal) {
       await gravarDados(j.data);
-      setDados(j.data);
+      setDados((await lerDados()) ?? j.data);
       setAvisoDados("");
       ultimaCarga.current = Date.now();
       return "conectado";
@@ -106,16 +175,32 @@ export default function Balcao() {
     if (!terminal) return;
     const envio = await enviarPendentes(incluirErros);
     await Promise.all([recarregarPedidos(), recarregarTurno()]);
+    // Um cliente novo que chegou ao ERP muda os dados guardados.
+    const d = await lerDados();
+    if (d && JSON.stringify(d.apelidos) !== JSON.stringify(dadosRef.current?.apelidos)) setDados(d);
     if (envio !== "ok") { setRede(envio); return; }
     if (Date.now() - ultimaCarga.current > DADOS_A_CADA_MS) {
       const r = await buscarDados(terminal);
       setRede(r);
-      if (r === "conectado") void chamar("/api/auth/refresh", { method: "POST" });
+      if (r === "conectado") {
+        void chamar("/api/auth/refresh", { method: "POST" });
+        const h = await lerHistorico();
+        if (!h || Date.now() - Date.parse(h.geradoEm) > HISTORICO_A_CADA_MS) await buscarHistorico(terminal);
+      }
       return;
     }
     const ping = await chamar("/api/versao");
     setRede(!ping ? "offline" : ping.status === 401 ? "login" : ping.ok ? "conectado" : "offline");
-  }, [buscarDados, recarregarPedidos, recarregarTurno]);
+  }, [buscarDados, buscarHistorico, recarregarPedidos, recarregarTurno]);
+
+  /** "Atualizar agora": envia a fila e baixa tudo de novo. */
+  const atualizarTudo = useCallback(async () => {
+    const terminal = dadosRef.current?.terminal.id;
+    if (!terminal) return;
+    ultimaCarga.current = 0;
+    await sincronizar(true);
+    await buscarHistorico(terminal);
+  }, [sincronizar, buscarHistorico]);
 
   // Abertura: primeiro o que está no aparelho, depois a rede.
   useEffect(() => {
@@ -126,6 +211,7 @@ export default function Balcao() {
         const d = await lerDados();
         dadosRef.current = d;
         setDados(d);
+        setHistorico(await lerHistorico());
         await recarregarPedidos();
         await limparEnviados();
       } catch { setSemBanco(true); }
@@ -154,127 +240,186 @@ export default function Balcao() {
 
   useEffect(() => {
     const agora = () => { void sincronizar(); };
+    // Aba escondida e nada para enviar: não gasta rede nem servidor.
+    const deTempos = () => { if (document.visibilityState === "visible" || pendentesRef.current > 0) agora(); };
+    const voltou = () => { if (document.visibilityState === "visible") agora(); };
     const caiu = () => setRede("offline");
-    const t = setInterval(agora, 30_000);
+    const t = setInterval(deTempos, 30_000);
+    document.addEventListener("visibilitychange", voltou);
     window.addEventListener("online", agora);
     window.addEventListener("offline", caiu);
-    return () => { clearInterval(t); window.removeEventListener("online", agora); window.removeEventListener("offline", caiu); };
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", voltou); window.removeEventListener("online", agora); window.removeEventListener("offline", caiu); };
   }, [sincronizar]);
 
   /** O cliente novo entra na lista guardada, sem esperar a próxima atualização. */
   const clienteCriado = useCallback(async (c: ClienteCriado) => {
+    if (ehClienteNovo(c.id)) { await recarregarPedidos(); return; }
     const d = dadosRef.current;
     if (!d || d.clientes.some((x) => x.id === c.id)) return;
     const novo = { ...d, clientes: [...d.clientes, { id: c.id, nome: c.nome, doc: c.doc, credito: 0 }] };
     await gravarDados(novo).catch(() => {}); // se falhar, ainda vale nesta tela
     setDados(novo);
-  }, []);
+  }, [recarregarPedidos]);
 
-  const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length;
-  // Estoque guardado menos o que este aparelho já entregou desde então.
+  // Cadastro feito na tela Clientes também vale para a venda aberta.
+  useEffect(() => {
+    const criou = (e: Event) => { void clienteCriado((e as CustomEvent<ClienteCriado>).detail); };
+    window.addEventListener("pdv-cliente", criou);
+    return () => window.removeEventListener("pdv-cliente", criou);
+  }, [clienteCriado]);
+
+  const caixaPendente = turno && turno.rev !== turno.revEnviada ? 1 : 0;
+  const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length + recebimentos.filter((r) => r.situacao !== "ENVIADO").length + clientesNovos.length;
+  pendentesRef.current = pendentes + caixaPendente;
+  // O que a venda enxerga: estoque já sem o que saiu daqui e os clientes novos.
   const dadosTela = useMemo(() => {
     if (!dados) return null;
-    const saidas = saidasNaoRefletidas(pedidos, dados.atualizadoEm);
-    if (saidas.size === 0) return dados;
-    return { ...dados, produtos: dados.produtos.map((p) => (p.estoque != null && saidas.has(p.id) ? { ...p, estoque: Math.round((p.estoque - saidas.get(p.id)!) * 1000) / 1000 } : p)) };
-  }, [dados, pedidos]);
+    const d = comSaidas(dados, pedidos, recebimentos, redeLoja);
+    return clientesNovos.length === 0 ? d : { ...d, clientes: [...d.clientes, ...clientesNovos.map((c) => ({ id: c.id, nome: c.dados.nome, doc: c.dados.cpfCnpj.replace(/\D/g, "").slice(-4), credito: 0 }))] };
+  }, [dados, pedidos, recebimentos, clientesNovos, redeLoja]);
+
+  const usuario = useMemo<SessionUser | null>(() => (dados?.usuario ? { ...dados.usuario, email: "", activeEmpresaId: dados.empresaId } : null), [dados?.usuario, dados?.empresaId]);
+  const sessao = useMemo(() => ({
+    user: usuario, loading: false, refresh: () => {},
+    canAccess: (m: string) => !!usuario && (usuario.perfil === "ADMIN" || usuario.modulos.some((x) => x === "*" || x === m || x.startsWith(m + "."))),
+  }), [usuario]);
+  // Aparelho que ainda não atualizou não sabe quem é o usuário: só vende, como antes.
+  const menu = useMemo(() => MENU.filter((m) => !m.permissoes || (usuario ? m.permissoes.some((p) => temChave(usuario, p)) : m.t === "venda" || (m.t === "caixa" && !!cx))), [usuario, cx]);
+  // Quem não vende começa no caixa; quem perdeu uma permissão sai da tela dela.
+  const atual: Tela = tela.t === "salvo" || menu.some((m) => m.t === tela.t) ? tela : { t: menu[0].t };
+
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const item = menu.find((m) => m.tecla === e.key);
+      if (item && dadosRef.current) {
+        e.preventDefault();
+        flushSync(() => setTela({ t: item.t })); // focar já: quem digita rápido não perde tecla
+        document.getElementById(item.t === "venda" ? "busca" : "pedido")?.focus();
+      } else if (e.key === "F10") {
+        e.preventDefault();
+        Array.from(document.querySelectorAll<HTMLButtonElement>("[data-f10]")).find((b) => b.offsetParent && !b.disabled)?.click();
+      }
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [menu]);
 
   let corpo: React.ReactNode;
   if (!pronto) corpo = <Centro><p className="text-muted-foreground">Abrindo…</p></Centro>;
   else if (semBanco) corpo = (
     <Centro><p className="max-w-md text-center">Este navegador não deixa guardar pedidos no aparelho. Abra fora da janela anônima, no Chrome ou no Edge.</p></Centro>
   );
-  else if (!dados || !dadosTela) corpo = <Registrar aoRegistrar={async (id) => { const r = await buscarDados(id); setRede(r); return r; }} />;
+  else if (!dados || !dadosTela) corpo = <Registrar aoRegistrar={async (id) => { const r = await buscarDados(id); setRede(r); if (r === "conectado") void buscarHistorico(id); return r; }} />;
   else {
     corpo = (
       <>
         {/* A venda em andamento fica montada ao olhar os pedidos: nada se perde. */}
-        <div className={tela.t === "venda" ? "contents" : "hidden"}>
+        <div className={atual.t === "venda" ? "contents" : "hidden"}>
           <Venda
             dados={dadosTela}
             aviso={avisoDados}
             conectado={rede === "conectado"}
             aoCriarCliente={clienteCriado}
             turnoId={turno?.chave ?? null}
-            abrirCaixa={() => setTela({ t: "caixa" })}
+            abrirCaixa={() => { daVenda.current = true; setTela({ t: "caixa" }); }}
             wa={wa}
             largarWa={largarWa}
             aoSalvar={(p) => { largarWa(); setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }}
           />
         </div>
-        {tela.t === "pedidos" && (
+        {atual.t === "caixa" && cx && (
+          <div className="grid flex-1 content-start gap-6 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
+            <FilaDoCaixa dados={dados} conectado={rede === "conectado" && dados.empresaAtiva !== false} turnoId={turno?.chave ?? null} pedidos={pedidos} clientesNovos={clientesNovos} recebimentos={recebimentos}
+              abrirCaixa={() => document.getElementById("caixa-do-turno")?.querySelector("input")?.focus()}
+              aoReceber={() => { void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }} />
+            <section id="caixa-do-turno" aria-label="Caixa deste aparelho" className={cn("h-fit rounded-xl border border-border bg-card p-5", !turno && "order-first xl:order-none")}>
+              <CaixaDoTurno empresaId={cx.empresaId} aparelho={dados.terminal.nome} operador={cx.operador} contas={cx.contas} turno={turno} ultimo={ultimo}
+                aoMudar={async () => { await recarregarTurno(); void sincronizar(); }}
+                aoAbrir={() => { if (daVenda.current) setTela({ t: "venda" }); daVenda.current = false; }} />
+            </section>
+          </div>
+        )}
+        {atual.t === "pedidos" && (
           <Pedidos
-            pedidos={pedidos}
+            pedidos={pedidos} recebimentos={recebimentos} clientesNovos={clientesNovos.length}
             tentar={async () => { for (const p of pedidos) if (p.situacao === "ERRO") await atualizarPedido(p.chave, { situacao: "PENDENTE", erro: undefined }); await sincronizar(); }}
             excluir={async (p) => { await excluirPedido(p.chave); await recarregarPedidos(); }}
-            voltar={() => setTela({ t: "venda" })}
           />
         )}
-        {tela.t === "caixa" && cx && (
-          <main className="mx-auto w-full max-w-2xl flex-1 p-4 sm:p-6">
-            <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
-              <CaixaDoTurno empresaId={cx.empresaId} aparelho={dados.terminal.nome} operador={cx.operador} contas={cx.contas} turno={turno} ultimo={ultimo}
-                aoMudar={async () => { await recarregarTurno(); void sincronizar(); }} aoAbrir={() => setTela({ t: "venda" })} />
-            </div>
-          </main>
-        )}
-        {tela.t === "salvo" && (
-          <Salvo pedido={pedidos.find((p) => p.chave === tela.pedido.chave) ?? tela.pedido} nova={() => setTela({ t: "venda" })} />
+        {atual.t === "clientes" && <Clientes />}
+        {atual.t === "estoque" && <EstoqueTela />}
+        {atual.t === "resumo" && <Resumo />}
+        {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
+        {atual.t === "salvo" && (
+          <Salvo naRede={redeLoja.pedidos.some((p) => p.envio.numero === atual.pedido.envio.numero)} pedido={pedidos.find((p) => p.chave === atual.pedido.chave) ?? atual.pedido} nova={() => setTela({ t: "venda" })} />
         )}
       </>
     );
   }
 
   return (
-    <div data-balcao className="flex min-h-screen flex-col bg-slate-100 text-foreground dark:bg-background">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-2.5 sm:px-6">
-        <h1 className="text-lg font-bold">{dados ? dados.terminal.nome : "Pedido de Venda (PDV)"}</h1>
-        <SeloRede rede={rede} />
-        <div className="flex-1" />
-        {dados && <BotaoInstalar />}
-        {cx && tela.t !== "caixa" && <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "caixa" })}>{turno ? "Caixa aberto" : "Abrir caixa"}</button>}
-        {dados && (
-          <button type="button" className={SECUNDARIO} onClick={() => setTela(tela.t === "pedidos" || tela.t === "caixa" ? { t: "venda" } : { t: "pedidos" })}>
-            {tela.t === "pedidos" || tela.t === "caixa" ? "Voltar à venda" : pendentes === 0 ? "Pedidos" : pendentes === 1 ? "1 pedido para enviar" : `${pendentes} pedidos para enviar`}
-          </button>
-        )}
-      </header>
-      {corpo}
+    <SessionContext.Provider value={sessao}>
+      <div data-balcao className="flex min-h-screen flex-col bg-slate-100 text-foreground dark:bg-background">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-2.5 sm:px-6">
+          <p className="text-lg font-bold">{dados ? dados.terminal.nome : "PDV"}</p>
+          <SeloRede rede={rede} loja={redeLoja.situacao} />
+          {redeLoja.situacao === "permissao" && <button type="button" className={SECUNDARIO} onClick={() => void ligarRede(dados, true)}>Ligar à rede da loja</button>}
+          <div className="flex-1" />
+          {dados && pendentes > 0 && <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "pedidos" })}>{pendentes === 1 ? "1 para enviar" : `${pendentes} para enviar`}</button>}
+          {dados && instalacao.pode && <button type="button" className={SECUNDARIO} onClick={() => void instalacao.instalar()}>Baixar neste aparelho</button>}
+        </header>
+        {dados?.empresaAtiva === false && rede === "conectado" && <OutraEmpresa dados={dados} trocou={atualizarTudo} />}
+        {dados && pronto ? (
+          <div className="flex flex-1 flex-col lg:flex-row">
+            <nav aria-label="PDV" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-card p-2 lg:w-52 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:p-3">
+              {menu.map((m) => {
+                const on = atual.t === m.t || (atual.t === "salvo" && m.t === "venda");
+                return (
+                  <button key={m.t} type="button" aria-current={on ? "page" : undefined} onClick={() => { daVenda.current = false; setTela({ t: m.t }); }}
+                    className={cn("flex min-h-11 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      on ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "text-foreground hover:bg-muted")}>
+                    <m.icone aria-hidden className="h-4 w-4 shrink-0" />
+                    <span className="flex-1 text-left">{m.rotulo}</span>
+                    {m.t === "caixa" && turno && <span className="text-xs font-normal text-muted-foreground">aberto</span>}
+                    {m.tecla && <kbd className="hidden text-xs font-normal text-muted-foreground lg:inline">{m.tecla}</kbd>}
+                  </button>
+                );
+              })}
+            </nav>
+            <main className="flex min-w-0 flex-1 flex-col">{corpo}</main>
+          </div>
+        ) : <main className="flex flex-1 flex-col">{corpo}</main>}
+      </div>
+    </SessionContext.Provider>
+  );
+}
+
+/** O usuário está no ERP em outra empresa: o envio espera ele voltar para esta. */
+function OutraEmpresa({ dados, trocou }: { dados: PdvDados; trocou: () => Promise<void> }) {
+  const [indo, setIndo] = useState(false);
+  const [erro, setErro] = useState("");
+  const loja = dados.empresa.nomeFantasia || dados.empresa.razaoSocial;
+  async function trocar() {
+    setIndo(true); setErro("");
+    const res = await chamar("/api/auth/switch-empresa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ empresaId: dados.empresaId }) });
+    if (res?.ok) await trocou();
+    else setErro((await res?.json().catch(() => null))?.error ?? "Não foi possível trocar. Tente de novo.");
+    setIndo(false);
+  }
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200 sm:px-6">
+      <p className="min-w-0 flex-1">Você está no ERP em outra empresa. Este aparelho é de {loja}, e os recebimentos só são enviados com ela escolhida. {erro}</p>
+      <button type="button" disabled={indo} className={SECUNDARIO} onClick={trocar}>{indo ? "Trocando…" : `Usar ${loja}`}</button>
     </div>
   );
 }
 
-type AvisoInstalar = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
-type JanelaInstalavel = Window & { __instalarBalcao?: AvisoInstalar };
-
-/** Instala o balcão como programa do computador ou celular. Some depois de instalado. */
-function BotaoInstalar() {
-  const [pode, setPode] = useState(false);
-  useEffect(() => {
-    const ver = () => setPode(!!(window as JanelaInstalavel).__instalarBalcao);
-    const instalou = () => { (window as JanelaInstalavel).__instalarBalcao = undefined; setPode(false); };
-    ver();
-    window.addEventListener("balcao-instalavel", ver);
-    window.addEventListener("appinstalled", instalou);
-    return () => { window.removeEventListener("balcao-instalavel", ver); window.removeEventListener("appinstalled", instalou); };
-  }, []);
-  if (!pode) return null;
-  async function instalar() {
-    const w = window as JanelaInstalavel;
-    const aviso = w.__instalarBalcao;
-    if (!aviso) return;
-    w.__instalarBalcao = undefined; // o navegador só aceita usar cada aviso uma vez
-    setPode(false);
-    await aviso.prompt();
-  }
-  return <button type="button" className={SECUNDARIO} onClick={instalar}>Instalar neste aparelho</button>;
-}
-
 function Centro({ children }: { children: React.ReactNode }) {
-  return <main className="flex flex-1 items-center justify-center p-6">{children}</main>;
+  return <div className="flex flex-1 items-center justify-center p-6">{children}</div>;
 }
 
-function SeloRede({ rede }: { rede: Rede }) {
+function SeloRede({ rede, loja }: { rede: Rede; loja: SituacaoRede }) {
   if (rede === "login") return (
     <a href="/login?next=/balcao" className="rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-800 underline dark:bg-red-500/20 dark:text-red-200">
       Entre de novo para enviar os pedidos
@@ -282,7 +427,7 @@ function SeloRede({ rede }: { rede: Rede }) {
   );
   const [texto, cor] =
     rede === "conectado" ? ["Conectado", "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200"] :
-    rede === "offline" ? ["Sem internet: vendendo normal", "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200"] :
+    rede === "offline" ? [loja === "ligado" ? "Sem internet: ligado à rede da loja" : loja === "sem" ? "Sem internet: trabalhando normal" : "Sem internet: só este aparelho", "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200"] :
     ["Verificando conexão", "bg-muted text-muted-foreground"];
   return <span role="status" className={cn("rounded-lg px-3 py-2 text-sm font-semibold", cor)}>{texto}</span>;
 }
@@ -423,6 +568,9 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const totalItens = Math.max(0, round2(subtotal - descTotal));
   const total = round2(totalItens + frete);
   const cliente = dados.clientes.find((c) => c.id === clienteId);
+  // O cliente cadastrado sem internet chegou ao ERP no meio desta venda.
+  const apelido = dados.apelidos?.[clienteId];
+  useEffect(() => { if (apelido) setClienteId(apelido); }, [apelido]);
   const prazo = condicao?.prazo ?? false;
   const consumidor = clienteId === CONSUMIDOR_FINAL_ID;
   const cpfNota = consumidor ? soDigitos(cpfTxt) : "";
@@ -442,6 +590,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     avisoDesconto ? avisoDesconto :
     !prazo && resto > 0 && !forma ? (credito > 0 ? `Faltam ${formatBRL(resto)}. Escolha a outra forma de pagamento.` : "Escolha a forma de pagamento.") :
     prazo && consumidor ? "Para vender a prazo, escolha um cliente cadastrado." :
+    prazo && ehClienteNovo(clienteId) ? "Este cliente ainda não chegou ao ERP. A prazo, só depois que a internet voltar." :
     temEntrega && consumidor ? "Para entregar, escolha um cliente cadastrado (com endereço)." :
     cpfNota && !documentoValido(cpfNota) ? "CPF ou CNPJ da nota inválido." : "";
   const podeSalvar = linhas.length > 0 && !falta && !salvando;
@@ -462,7 +611,6 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const caixa = dados.caixa ?? null;
   const naoRecebe = !caixa || prazo ? "" : credito > 0 && !conectado ? "Sem internet, o crédito do cliente só pode ser usado no caixa. Tire o crédito para receber aqui." : "";
 
-  const deposito = new Set(linhas.filter((l) => l.saida === "DEPOSITO").map((l) => l.produto.descricao));
   async function finalizar(recebimento?: PdvRecebimento) {
     if (!podeSalvar) return;
     setSalvando(true); setErro("");
@@ -476,6 +624,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         situacao: "PENDENTE",
         clienteNome: cliente?.nome ?? "Consumidor final",
         total,
+        emitidoPor: dados.usuario && { id: dados.usuario.id, nome: dados.usuario.nome },
         envio: {
           chave, terminalId: dados.terminal.id, numero, vendidoEm: agora.toISOString(),
           clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
@@ -495,7 +644,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       aoSalvar(pedido);
       await imprimir(pedido.print);
       // Recebido aqui: o vale-retirada sai junto (o cliente apresenta no depósito).
-      if (recebimento && temDeposito) void imprimir(vale(pedido.print, pedido.envio.numero, deposito));
+      if (recebimento && temDeposito) void imprimir(vale(pedido.print, pedido.envio.numero, (i) => pedido.envio.itens[i].saida === "DEPOSITO"));
     } catch (e) {
       setErro(e instanceof CaixaFechadoError ? "O caixa foi fechado. Volte e abra o caixa para receber." : "O pedido não foi salvo. Confira se há espaço no aparelho e tente de novo.");
     } finally { setSalvando(false); }
@@ -529,12 +678,12 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   }
 
   if (recebendo && caixa && turnoId) return (
-    <Receber caixa={caixa} aPagar={resto} credito={credito} formaInicial={formaResto} salvando={salvando} erro={erro}
-      voltar={() => setRecebendo(false)} confirmar={(rec) => void finalizar({ ...rec, turnoId })} />
+    <div className="flex-1 p-4 sm:p-6"><Receber caixa={caixa} aPagar={resto} credito={credito} formaInicial={formaResto} salvando={salvando} erro={erro}
+      voltar={() => setRecebendo(false)} confirmar={(rec) => void finalizar({ ...rec, turnoId })} /></div>
   );
 
   return (
-    <main className="flex flex-1 flex-col gap-5 p-4 sm:p-6 lg:flex-row lg:items-start">
+    <div className="flex flex-1 flex-col gap-5 p-4 sm:p-6 xl:flex-row xl:items-start">
       <section className="min-w-0 flex-1 space-y-4">
         {aviso && <p role="alert" className="rounded-lg bg-red-100 p-3 text-sm text-red-800 dark:bg-red-500/20 dark:text-red-200">{aviso}</p>}
         <div className="space-y-4 rounded-xl border border-border bg-card p-4">
@@ -544,7 +693,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           </dl>
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <div className="min-w-0">
-              <EscolherCliente dados={dados} conectado={conectado} aoCriar={aoCriarCliente} valor={clienteId} mudar={(id) => { setClienteId(id); setUsaCredito(false); setCreditoTxt(""); }} />
+              <EscolherCliente dados={dados} aoCriar={aoCriarCliente} valor={clienteId} mudar={(id) => { setClienteId(id); setUsaCredito(false); setCreditoTxt(""); }} />
             </div>
             <div className="space-y-1.5">
               <p className="text-sm font-semibold">Vendedor</p>
@@ -570,7 +719,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         </div>
       </section>
 
-      <section aria-label="Pedido" className="w-full shrink-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5 lg:sticky lg:top-4 lg:w-[420px]">
+      <section aria-label="Pedido" className="w-full shrink-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5 xl:sticky xl:top-4 xl:w-[400px]">
         {wa && (
           <div className="flex items-start gap-3 rounded-lg bg-green-100 p-3 text-sm text-green-900 dark:bg-green-500/20 dark:text-green-100">
             <div className="min-w-0 flex-1">
@@ -664,13 +813,13 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
         {naoRecebe && <p className="text-sm text-muted-foreground">{naoRecebe}</p>}
         {caixa && !prazo && (
-          <button type="button" disabled={!podeSalvar || !!naoRecebe} onClick={() => { setErro(""); if (turnoId) setRecebendo(true); else abrirCaixa(); }} className={cn(PRIMARIO, "min-h-14 w-full text-lg")}>{turnoId ? "Receber agora" : "Abrir o caixa para receber"}</button>
+          <button type="button" data-f10 disabled={!podeSalvar || !!naoRecebe} onClick={() => { setErro(""); if (turnoId) setRecebendo(true); else abrirCaixa(); }} className={cn(PRIMARIO, "min-h-14 w-full text-lg")}>{turnoId ? "Receber agora" : "Abrir o caixa para receber"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd></button>
         )}
-        <button type="button" disabled={!podeSalvar} onClick={() => void finalizar()} className={cn(caixa && !prazo ? SECUNDARIO : PRIMARIO, "w-full", caixa && !prazo ? "min-h-12" : "min-h-14 text-lg")}>
+        <button type="button" data-f10={caixa && !prazo ? undefined : true} disabled={!podeSalvar} onClick={() => void finalizar()} className={cn(caixa && !prazo ? SECUNDARIO : PRIMARIO, "w-full", caixa && !prazo ? "min-h-12" : "min-h-14 text-lg")}>
           {salvando ? "Salvando…" : caixa && !prazo ? "Enviar para outro caixa receber" : "Finalizar e imprimir"}
         </button>
       </section>
-    </main>
+    </div>
   );
 }
 
@@ -909,7 +1058,7 @@ function TipoDesconto({ pct, mudar }: { pct: boolean; mudar: (pct: boolean) => v
   );
 }
 
-function EscolherCliente({ dados, conectado, aoCriar, valor, mudar }: { dados: PdvDados; conectado: boolean; aoCriar: (c: ClienteCriado) => Promise<void>; valor: string; mudar: (id: string) => void }) {
+function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; aoCriar: (c: ClienteCriado) => Promise<void>; valor: string; mudar: (id: string) => void }) {
   const [aberto, setAberto] = useState(false);
   const [novo, setNovo] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -961,17 +1110,9 @@ function EscolherCliente({ dados, conectado, aoCriar, valor, mudar }: { dados: P
         {!q.trim() && dados.clientes.length > 51 && <li className="px-3 py-2 text-xs text-muted-foreground">{dados.clientes.length - 1} clientes. Digite para achar os outros.</li>}
         <li><button type="button" onClick={() => escolher(CONSUMIDOR_FINAL_ID)} className="min-h-11 w-full px-3 py-2 text-left font-semibold hover:bg-muted">Consumidor final</button></li>
       </ul>
-      {dados.podeCadastrar && (conectado
-        ? <button type="button" className={cn(SECUNDARIO, "w-full")} onClick={() => setNovo(true)}>Cadastrar cliente novo</button>
-        : <p className="text-sm text-muted-foreground">Cadastrar cliente novo precisa de internet.</p>)}
+      {dados.podeCadastrar && <button type="button" className={cn(SECUNDARIO, "w-full")} onClick={() => setNovo(true)}>Cadastrar cliente novo</button>}
     </div>
   );
-}
-
-/** Vale-retirada: só os itens do depósito, com o código do pedido. */
-function vale(p: PedidoPrintData, codigo: string, descricoes: Set<string>): PedidoPrintData {
-  const itens = p.itens.filter((i) => descricoes.has(i.descricao));
-  return { ...p, itens, valorProdutos: 0, valorFrete: 0, valorTotal: 0, formaPagamento: "PAGO", observacoes: `VALE-RETIRADA ${codigo} — apresente no depósito` };
 }
 
 async function imprimir(p: PedidoPrintData) {
@@ -989,14 +1130,14 @@ function formatarFone(t: string) {
   return `+${d}`;
 }
 
-function Salvo({ pedido, nova }: { pedido: PdvPedidoLocal; nova: () => void }) {
+function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros aparelhos da loja já veem */ naRede: boolean; nova: () => void }) {
   const enviado = pedido.situacao === "ENVIADO";
   const rec = pedido.envio.recebimento;
   const troco = rec ? trocoDe(rec, round2(pedido.total - pedido.envio.credito)) : 0;
   return (
     <Centro>
       <div className="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 sm:p-8">
-        <h2 className="text-2xl font-bold">{rec ? "Venda recebida" : enviado ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
+        <h2 className="text-2xl font-bold">{rec ? "Venda recebida" : enviado || naRede ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
         {troco > 0 && <p className="flex items-center justify-between rounded-lg bg-green-100 px-4 py-3 text-lg font-semibold text-green-800 dark:bg-green-500/20 dark:text-green-200"><span>Troco</span><span className="text-3xl tabular-nums">{formatBRL(troco)}</span></p>}
         <dl className="flex flex-wrap justify-between gap-4 border-y border-border py-4">
           <div><dt className="text-sm text-muted-foreground">Pedido</dt><dd className="text-2xl font-bold">{pedido.envio.numero}</dd></div>
@@ -1004,7 +1145,7 @@ function Salvo({ pedido, nova }: { pedido: PdvPedidoLocal; nova: () => void }) {
           <div><dt className="text-sm text-muted-foreground">Total</dt><dd className="text-2xl font-bold tabular-nums">{formatBRL(pedido.total)}</dd></div>
         </dl>
         <p aria-live="polite" className="text-muted-foreground">
-          {pedido.erro ?? pedido.conferir ?? (rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
+          {pedido.erro ?? pedido.conferir ?? (rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : naRede ? "Já aparece nos caixas pela rede da loja. Vai para o ERP sozinho quando a internet voltar." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
         </p>
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Nova venda</button>
@@ -1020,21 +1161,34 @@ function Salvo({ pedido, nova }: { pedido: PdvPedidoLocal; nova: () => void }) {
   );
 }
 
-function Pedidos({ pedidos, tentar, excluir, voltar }: {
-  pedidos: PdvPedidoLocal[]; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void>; voltar: () => void;
+function Pedidos(p: { pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void> }) {
+  const [daLoja, setDaLoja] = useState(false);
+  return (
+    <div className="flex-1">
+      <div role="group" aria-label="Quais pedidos" className="flex flex-wrap gap-2 px-4 pt-4 sm:px-6 sm:pt-6">
+        <button type="button" aria-pressed={!daLoja} onClick={() => setDaLoja(false)} className={cn(opcao(!daLoja), "px-4")}>Deste aparelho</button>
+        <button type="button" aria-pressed={daLoja} onClick={() => setDaLoja(true)} className={cn(opcao(daLoja), "px-4")}>Da loja no dia</button>
+      </div>
+      {daLoja ? <PedidosDoDia noPrograma /> : <PedidosDoAparelho {...p} />}
+    </div>
+  );
+}
+
+function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, excluir }: {
+  pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void>;
 }) {
   const [indo, setIndo] = useState(false);
-  const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length;
-  const recebidoHoje = resumoDoDia(pedidos, diaSP(new Date()), (iso) => diaSP(new Date(iso)));
+  const faltam = recebimentos.filter((r) => r.situacao !== "ENVIADO").length;
+  const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length + faltam + clientesNovos;
+  const recebidoHoje = resumoDoDia(pedidos, diaSP(new Date()), (iso) => diaSP(new Date(iso)), recebimentos);
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 p-4 sm:p-6">
+    <div className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold">{pendentes === 0 ? "Tudo enviado" : pendentes === 1 ? "1 pedido para enviar" : `${pendentes} pedidos para enviar`}</h2>
-          <p className="text-muted-foreground">{pendentes === 0 ? "Pedidos dos últimos 7 dias neste aparelho." : "Não limpe os dados do navegador antes do envio."}</p>
+          <h2 className="text-2xl font-bold">{pendentes === 0 ? "Tudo enviado" : pendentes === 1 ? "1 para enviar" : `${pendentes} para enviar`}</h2>
+          <p className="text-muted-foreground">{pendentes === 0 ? "Pedidos dos últimos 7 dias neste aparelho." : `${clientesNovos > 0 ? `${clientesNovos === 1 ? "Inclui 1 cliente novo" : `Inclui ${clientesNovos} clientes novos`}. ` : ""}Não limpe os dados do navegador antes do envio.`}</p>
         </div>
         <div className="flex gap-3">
-          <button type="button" className={SECUNDARIO} onClick={voltar}>Voltar à venda</button>
           {pendentes > 0 && <button type="button" disabled={indo} className={PRIMARIO} onClick={async () => { setIndo(true); try { await tentar(); } finally { setIndo(false); } }}>{indo ? "Enviando…" : "Enviar agora"}</button>}
         </div>
       </div>
@@ -1044,6 +1198,22 @@ function Pedidos({ pedidos, tentar, excluir, voltar }: {
             <div key={x.forma}><dt className="text-sm text-muted-foreground">{x.forma}</dt><dd className="text-lg font-bold tabular-nums">{formatBRL(x.valor)}</dd></div>
           ))}
         </dl>
+      )}
+      {recebimentos.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="font-semibold">Pagamentos de pedidos da fila</h3>
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+            {recebimentos.map((r) => (
+              <li key={r.pedidoId} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-4">
+                <span className="font-bold">{r.pedido.numero}</span><span className="text-sm text-muted-foreground">{hora(r.recebimento.recebidoEm)}</span>
+                <span className="min-w-0 flex-1 truncate">{r.pedido.clienteNome}</span><span className="font-bold tabular-nums">{formatBRL(r.pedido.total)}</span>
+                <span className={cn("rounded-md px-2.5 py-1 text-sm font-semibold", r.conferir ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" : r.situacao === "ENVIADO" ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" : "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>{r.conferir ? "Conferir" : r.situacao === "ENVIADO" ? "Enviado" : "Para enviar"}</span>
+                <button type="button" className={SECUNDARIO} onClick={() => imprimir(r.print)}>Imprimir</button>
+                {(r.conferir || r.erro) && <p className="w-full text-sm text-muted-foreground">{r.conferir ?? r.erro}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {pedidos.length === 0 && <p className="text-muted-foreground">Nenhuma venda neste aparelho ainda.</p>}
       <ul className="space-y-3">
@@ -1077,6 +1247,6 @@ function Pedidos({ pedidos, tentar, excluir, voltar }: {
           </li>
         ))}
       </ul>
-    </main>
+    </div>
   );
 }

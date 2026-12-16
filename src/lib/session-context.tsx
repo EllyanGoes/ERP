@@ -20,7 +20,8 @@ type SessionContextType = {
   refresh: () => void;
 };
 
-const SessionContext = createContext<SessionContextType>({
+/** Exportado para o programa do PDV, que põe aqui o usuário guardado no aparelho. */
+export const SessionContext = createContext<SessionContextType>({
   user: null,
   loading: true,
   canAccess: () => false,
