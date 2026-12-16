@@ -16,6 +16,17 @@ Tela nova no PDV: só se o operador precisa dela com o cliente na frente, ou o g
 
 O menu mostra só o que a pessoa pode usar (`NavItem.permissoes` em `src/lib/nav-menu.ts`).
 
+## As 4 etapas da venda de balcão
+O menu do PDV segue a ordem em que o pedido anda. Cada perfil vê só a sua etapa (permissões), e as telas com internet se atualizam a cada 5 s.
+
+1. **Pré-venda** (`/balcao`, `pdv.vendas.inserir`): busca produto, monta o carrinho e escolhe **por item** como sai (`PedidoVendaItem.pdvSaida`): `AGORA` (leva na hora), `DEPOSITO` (retira no depósito) ou `ENTREGA` (com frete em `valorFrete`). Escolhe cliente ou só o **CPF na nota** (`cpfNota`, consumidor final), condição e forma de pagamento (droplists) e manda ao caixa com o código curto `B1-0042`. Entrega e prazo exigem cliente cadastrado.
+2. **Frente de caixa** (`/pdv`, `pdv.caixa.*`): abre o caixa com troco, puxa o pedido pelo código (Enter; aceita `1-42`), recebe pagamento misto, escolhe **NFC-e ou NF-e** (`documentoFiscal`; NF-e só com cliente) e imprime cupom + **vale-retirada** (itens do depósito). Itens `AGORA` saem na hora; `DEPOSITO` vira minuta RETIRADA pendente e `ENTREGA` vira minuta ENTREGA pendente (aparece também na Agenda de Entregas). O pedido fica CONFIRMADO até tudo sair.
+3. **Expedição** (`/pdv/expedicao`, `pdv.expedicao.ver|editar`): só pedidos pagos com saída pendente. O estoquista confere item a item e dá a saída pela regra das minutas (`PATCH /api/comercial/minutas/[id]`, que aceita `pdv.expedicao.editar` só para mudar status de minuta do PDV). Retirada: PENDENTE→SAIU→ENTREGUE de uma vez; entrega: carregou (SAIU, baixa o estoque) e depois "cliente recebeu" (ENTREGUE, receita).
+4. **Fechamento** (`/pdv/fechamento`): sangria, suprimento e fechamento cego (`CaixaDoTurno`) e **estorno** (`pdv.estorno.inserir`) das vendas recebidas neste caixa: usa a devolução ESTORNO do ERP, devolve em dinheiro da gaveta (`turno.contaId`) só o que já saiu da loja, e a saída entra no caixa do aparelho como entrada negativa (o esperado cai junto).
+
+Frete do PDV: receita reconhecida junto com a 1ª minuta de ENTREGA entregue (`contabilizarReceitaMinuta`), só para pedidos do PDV.
+Documento: o caixa escolhe **Controle interno** (padrão, sem nota), **NFC-e** ou **NF-e** (`PedidoVenda.documentoFiscal`). NF-e: depois de receber, o botão "Emitir NF-e no Fiscal" abre Fiscal › Notas emitidas com o pedido escolhido (`?pedido=&numero=`). O rascunho nasce do pedido (com o CPF da nota), mas os itens se editam livremente (descrição, unidade, quantidade, preço, tirar item, frete) e **nada volta** para pedido, estoque ou financeiro: a nota às vezes precisa de valores diferentes para atender norma fiscal. NFC-e ainda não tem emissão no ERP (fica registrada no pedido).
+
 ## Partes
 - **Programa do PDV** (`/balcao`): ver acima.
 - **Caixa** (`/pdv`, no ERP): a fila com desconto, crédito e venda à ordem. Exige internet.
@@ -92,3 +103,15 @@ O menu mostra só o que a pessoa pode usar (`NavItem.permissoes` em `src/lib/nav
 
 ## Fora desta versão
 NFC-e, sincronização entre aparelhos sem internet, crédito pago em cartão e lançamento automático da diferença de caixa.
+
+## Central da loja (aparelhos ligados sem internet)
+
+Programa de Windows (`central/`, Go sem dependências) que um computador da loja roda. Quando a internet cai, os aparelhos na mesma rede continuam vendo os pedidos e pagamentos uns dos outros.
+
+- **O que ela é:** um quadro de recados. Guarda textos cifrados por até 3 dias e avisa quando chega um novo. Não conhece pedido, preço nem cliente, e nunca fala com o ERP: quem envia continua sendo cada aparelho (`src/lib/pdv/envio.ts`).
+- **Chaves:** `PdvCentral.chave` nasce no ERP e vai para os aparelhos em `/api/pdv/dados`. Dela saem duas: uma assina os pedidos (a central confere) e outra cifra o conteúdo (a central nunca recebe).
+- **O que circula** (`rede-dados.ts`): `p:<número>` é um pedido; `r:<número ou id>` é um pagamento. `pegar` reserva o pedido aberto no caixa por 5 minutos.
+- **Quem recebe leva ao ERP:** o caixa envia o pedido do outro aparelho (mesma `pdvChave`, então não duplica) e depois o pagamento. O pedido continua em nome de quem vendeu, com a observação de quem enviou.
+- **Sem a central**, cada aparelho trabalha sozinho, como antes.
+- **Navegador:** Chrome e Edge pedem permissão de rede local uma vez por aparelho. O iPhone não deixa um site seguro falar com a rede local.
+- **Gerar o .exe:** `central/gerar.sh`. O GitHub (`central.yml`) confere que o arquivo publicado é o do código e o instala num Windows de verdade.

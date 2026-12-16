@@ -197,6 +197,8 @@ const kindStyle: Record<SubSection["kind"], string> = {
   "Conciliação":       "text-emerald-600 dark:text-emerald-400",
   Cadastros:          "text-violet-500 dark:text-violet-400",
   Processos:          "text-blue-500 dark:text-blue-400",
+  "Venda no balcão":  "text-blue-500 dark:text-blue-400",
+  Consultas:          "text-emerald-500 dark:text-emerald-400",
   Estoque:            "text-emerald-500 dark:text-emerald-400",
   "Fluxo de Compras": "text-amber-500 dark:text-amber-400",
   Almoxarifado:       "text-emerald-500 dark:text-emerald-400",

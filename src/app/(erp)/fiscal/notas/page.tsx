@@ -19,7 +19,7 @@ import DocumentoViewer from "@/components/fiscal/DocumentoViewer";
 import ArquivoViewer, { type ArquivoVisualizavel } from "@/components/shared/ArquivoViewer";
 import { AcaoLinhaBtn, AcoesLinha, AjudaBotao, Atualizando, BarraSelecao, useListaCache, BuscaConteudo, EtiquetasChips, TotalCompacto, cnpjFmt, useSelecao } from "@/components/fiscal/arquivo";
 import FiltroPeriodo from "@/components/shared/FiltroPeriodo";
-import { cn } from "@/lib/utils";
+import { cn, parseDecimal } from "@/lib/utils";
 import { Download, Eye, FileSearch, FileText, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 
 type Nota = {
@@ -59,6 +59,13 @@ export default function NotasEmitidasPage() {
   const [busca, setBusca] = usePersistedState("fiscal-notas:busca", "");
   const [etiqueta, setEtiqueta] = usePersistedState("fiscal-notas:etiqueta", "");
   const [nova, setNova] = useState(false);
+  // Vindo do PDV (?pedido=<id>&numero=PV-…): abre a nova NF-e com o pedido escolhido.
+  const [doPdv, setDoPdv] = useState<{ pedidoId: string; numero: string } | null>(null);
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const pedidoId = sp.get("pedido");
+    if (pedidoId) setDoPdv({ pedidoId, numero: sp.get("numero") ?? "" });
+  }, []);
   const [aberta, setAberta] = useState<string | null>(null); // emissão pelo ERP (rascunho/acompanhamento)
   const [visual, setVisual] = useState<number | null>(null); // visualizador (DANFE)
   const [faltantes, setFaltantes] = useState(false);
@@ -76,6 +83,12 @@ export default function NotasEmitidasPage() {
     (j) => { setErro(""); setNotas(j.data); setOperacoes(j.operacoes ?? []); setConfig(j.config ?? null); setPeriodo(j.periodo ?? null); },
     (e) => { setErro(e); setNotas((n) => n ?? []); }), [buscar, urlLista]);
   useEffect(() => { const t = setTimeout(carregar, temCache(urlLista) ? 0 : 250); return () => clearTimeout(t); }, [carregar, temCache, urlLista]);
+
+  useEffect(() => {
+    if (!doPdv || operacoes.length === 0) return;
+    setNova(true);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [doPdv, operacoes.length]);
 
   const lista = notas ?? [];
   const comXml = lista.filter((n) => n.temXml && n.modelo !== "NFSE");
@@ -98,6 +111,9 @@ export default function NotasEmitidasPage() {
           <p className="text-sm rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-foreground">Ambiente de <b>homologação</b>: notas emitidas pelo ERP são de teste, sem valor fiscal.</p>
         )}
         {erro && <p className="text-sm text-danger">{erro}</p>}
+        {doPdv && notas !== null && operacoes.length === 0 && (
+          <p className="text-sm rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-foreground">Para emitir a nota do pedido {doPdv.numero}, cadastre antes uma operação fiscal em Fiscal → Operações Fiscais.</p>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <BuscaConteudo campo={campo} onCampo={setCampo} q={busca} onQ={setBusca} placeholderPrincipal="Número, destinatário ou chave…" />
           <SelectMenu value={status} onChange={setStatus} className="w-48" options={[{ value: "", label: "Todas as situações" }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
@@ -152,7 +168,7 @@ export default function NotasEmitidasPage() {
       </div>
       {pdf && <ArquivoViewer arquivo={pdf} onClose={() => setPdf(null)} />}
       <DocumentoViewer tipo="emitida" ids={comXml.map((n) => n.id)} indice={visual} onIndice={setVisual} onFechar={() => setVisual(null)} onAlterado={carregar} />
-      <NovaNotaDialog open={nova} operacoes={operacoes} onFechar={() => setNova(false)} onCriada={(id) => { setNova(false); carregar(); setAberta(id); }} />
+      <NovaNotaDialog open={nova} operacoes={operacoes} inicial={doPdv} onFechar={() => { setNova(false); setDoPdv(null); }} onCriada={(id) => { setNova(false); setDoPdv(null); carregar(); setAberta(id); }} />
       <NotaDialog id={aberta} onFechar={() => { setAberta(null); carregar(); }} />
       <FaltantesDialog open={faltantes} onFechar={() => setFaltantes(false)} />
     </div>
@@ -189,14 +205,14 @@ function FaltantesDialog({ open, onFechar }: { open: boolean; onFechar: () => vo
 
 type PedidoOpcao = { id: string; numero: string; valorTotal: number; dataEmissao: string; cliente: { razaoSocial: string; nomeFantasia: string | null }; notas: { numero: number | null; status: string }[] };
 
-function NovaNotaDialog({ open, operacoes, onFechar, onCriada }: { open: boolean; operacoes: Operacao[]; onFechar: () => void; onCriada: (id: string) => void }) {
+function NovaNotaDialog({ open, operacoes, inicial, onFechar, onCriada }: { open: boolean; operacoes: Operacao[]; inicial?: { pedidoId: string; numero: string } | null; onFechar: () => void; onCriada: (id: string) => void }) {
   const [busca, setBusca] = usePersistedState("fiscal-notas:busca", "");
   const [pedidos, setPedidos] = useState<PedidoOpcao[]>([]);
   const [pedidoId, setPedidoId] = useState("");
   const [operacaoId, setOperacaoId] = useState("");
   const [erro, setErro] = useState("");
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (open) { setBusca(""); setPedidoId(""); setErro(""); setOperacaoId(operacoes.find((o) => o.codigo === "VENDA")?.id ?? operacoes[0]?.id ?? ""); } }, [open, operacoes]);
+  useEffect(() => { if (open) { setBusca(inicial?.numero ?? ""); setPedidoId(inicial?.pedidoId ?? ""); setErro(""); setOperacaoId(operacoes.find((o) => o.codigo === "VENDA")?.id ?? operacoes[0]?.id ?? ""); } }, [open, operacoes, inicial]);
   useEffect(() => {
     if (!open) return;
     const t = setTimeout(() => { fetch(`/api/fiscal/notas?buscarPedidos=${encodeURIComponent(busca)}`).then((r) => r.json()).then((j) => setPedidos(j.data ?? [])).catch(() => {}); }, 250);
@@ -236,6 +252,9 @@ function NovaNotaDialog({ open, operacoes, onFechar, onCriada }: { open: boolean
   );
 }
 
+type LinhaEdit = { id: string; codigo: string; descricao: string; unidade: string; qtd: string; unit: string; desconto: number; vDesconto: number };
+const num4 = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 10, useGrouping: false });
+
 type Detalhe = {
   id: string; serie: number; numero: number | null; status: string; ambiente: string; naturezaOperacao: string; chave: string | null; protocolo: string | null;
   motivoRejeicao: string | null; codigoRejeicao: string | null; observacoes: string | null; dataAutorizacao: string | null;
@@ -253,12 +272,15 @@ function NotaDialog({ id, onFechar }: { id: string | null; onFechar: () => void 
   const [evento, setEvento] = useState<"cancelar" | "cce" | null>(null);
   const [texto, setTexto] = useState("");
   const [obs, setObs] = useState("");
+  // Itens em edição (texto, como digitado). Valores da nota são só fiscais.
+  const [linhas, setLinhas] = useState<LinhaEdit[] | null>(null);
+  const [freteTxt, setFreteTxt] = useState("");
 
   const carregar = useCallback(async () => {
     if (!id) return;
     const r = await api(`/api/fiscal/notas/${id}`);
     if (!r.ok) { setErro(r.error ?? "Falha ao carregar."); return; }
-    setN(r.data); setObs(r.data.observacoes ?? "");
+    setN(r.data); setObs(r.data.observacoes ?? ""); setLinhas(null);
   }, [id]);
   useEffect(() => { setN(null); setErro(""); setEvento(null); carregar(); }, [carregar]);
   // Enquanto "Enviando…", consulta a cada 4 s.
@@ -285,6 +307,20 @@ function NotaDialog({ id, onFechar }: { id: string | null; onFechar: () => void 
   }
 
   const editavel = n && ["EM_DIGITACAO", "REJEITADA", "ERRO"].includes(n.status);
+  const podeEditarItens = !!n && ["EM_DIGITACAO", "REJEITADA"].includes(n.status);
+  const editarItens = () => {
+    if (!n) return;
+    setLinhas(n.itens.map((i) => ({ id: i.id, codigo: i.codigo, descricao: i.descricao, unidade: i.unidade, qtd: num4(i.quantidade), unit: num4(i.vUnitario), desconto: i.vDesconto, vDesconto: i.vDesconto })));
+    setFreteTxt(n.totais.vFrete ? String(n.totais.vFrete).replace(".", ",") : "");
+  };
+  const mudarLinha = (k: number, campo: keyof LinhaEdit, v: string) => setLinhas((ls) => ls && ls.map((l, j) => (j === k ? { ...l, [campo]: v } : l)));
+  async function salvarItens() {
+    if (!linhas) return;
+    await acao("itens", {
+      itens: linhas.map((l) => ({ id: l.id, descricao: l.descricao, unidade: l.unidade, quantidade: parseDecimal(l.qtd), vUnitario: parseDecimal(l.unit), vDesconto: l.vDesconto })),
+      vFrete: parseDecimal(freteTxt) || 0,
+    });
+  }
   const s = n ? STATUS[n.status] ?? STATUS.EM_DIGITACAO : null;
   const d = n?.destSnapshot;
   return (
@@ -322,6 +358,42 @@ function NotaDialog({ id, onFechar }: { id: string | null; onFechar: () => void 
                 {n.chave && <p className="text-[11px] text-muted-foreground font-mono break-all mt-1">{n.chave}</p>}
               </div>
             </div>
+            {linhas ? (
+              <div className="space-y-2 rounded-lg border border-info/40 bg-info/5 p-3">
+                <p className="text-xs text-muted-foreground">Os valores da nota são só fiscais: mudar unidade, quantidade ou preço aqui <b className="text-foreground">não altera</b> o pedido, o estoque nem o financeiro. Os tributos são recalculados ao salvar.</p>
+                <div className="overflow-auto">
+                  <table className="w-full text-xs">
+                    <thead className="text-muted-foreground"><tr>
+                      <th className="text-left px-1 py-1">#</th><th className="text-left px-1 py-1">Descrição na nota</th><th className="text-left px-1 py-1 w-20">Unidade</th>
+                      <th className="text-right px-1 py-1 w-28">Quantidade</th><th className="text-right px-1 py-1 w-32">Valor unitário</th><th className="text-right px-1 py-1 w-28">Total</th><th className="w-8" />
+                    </tr></thead>
+                    <tbody>
+                      {linhas.map((l, k) => {
+                        const tot = parseDecimal(l.qtd) * parseDecimal(l.unit);
+                        return (
+                          <tr key={l.id}>
+                            <td className="px-1 py-1 text-muted-foreground">{k + 1}</td>
+                            <td className="px-1 py-1"><Input className="h-8 text-xs" value={l.descricao} onChange={(e) => mudarLinha(k, "descricao", e.target.value)} maxLength={120} /></td>
+                            <td className="px-1 py-1"><Input className="h-8 text-xs uppercase" value={l.unidade} onChange={(e) => mudarLinha(k, "unidade", e.target.value)} maxLength={6} /></td>
+                            <td className="px-1 py-1"><Input className="h-8 text-xs text-right tabular-nums" inputMode="decimal" value={l.qtd} onChange={(e) => mudarLinha(k, "qtd", e.target.value)} /></td>
+                            <td className="px-1 py-1"><Input className="h-8 text-xs text-right tabular-nums" inputMode="decimal" value={l.unit} onChange={(e) => mudarLinha(k, "unit", e.target.value)} /></td>
+                            <td className="px-1 py-1 text-right tabular-nums">{fmt(Math.round(tot * 100) / 100)}</td>
+                            <td className="px-1 py-1">{linhas.length > 1 && <button type="button" title="Tirar da nota" className="text-muted-foreground hover:text-danger" onClick={() => setLinhas((ls) => ls && ls.filter((_, j) => j !== k))}><Trash2 className="w-3.5 h-3.5" /></button>}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  <Label className="text-xs">Frete na nota</Label>
+                  <Input className="h-8 w-28 text-xs text-right" inputMode="decimal" value={freteTxt} onChange={(e) => setFreteTxt(e.target.value)} placeholder="0,00" />
+                  <span className="text-sm font-semibold">Total {fmt(Math.round((linhas.reduce((t, l) => t + parseDecimal(l.qtd) * parseDecimal(l.unit) - l.vDesconto, 0) + (parseDecimal(freteTxt) || 0)) * 100) / 100)}</span>
+                  <Button variant="outline" size="sm" onClick={() => setLinhas(null)} disabled={!!busy}>Descartar</Button>
+                  <Button size="sm" onClick={salvarItens} disabled={!!busy}>{busy === "itens" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null} Salvar itens</Button>
+                </div>
+              </div>
+            ) : (
             <div className="border border-border rounded-lg overflow-auto">
               <table className="w-full text-xs">
                 <thead className="bg-muted text-muted-foreground"><tr>
@@ -347,6 +419,10 @@ function NotaDialog({ id, onFechar }: { id: string | null; onFechar: () => void 
                 </tbody>
               </table>
             </div>
+            )}
+            {podeEditarItens && !linhas && (
+              <div className="flex justify-end"><Button variant="outline" size="sm" onClick={editarItens}>Editar itens da nota</Button></div>
+            )}
             <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 text-xs text-muted-foreground">
               <span>Produtos {fmt(n.totais.vProdutos)}</span>{n.totais.vDesconto > 0 && <span>Desconto {fmt(n.totais.vDesconto)}</span>}{n.totais.vFrete > 0 && <span>Frete {fmt(n.totais.vFrete)}</span>}
               <span>ICMS {fmt(n.totais.vIcms)}</span><span>IPI {fmt(n.totais.vIpi)}</span><span>PIS {fmt(n.totais.vPis)}</span><span>COFINS {fmt(n.totais.vCofins)}</span>
@@ -390,7 +466,7 @@ function NotaDialog({ id, onFechar }: { id: string | null; onFechar: () => void 
                 <Button variant="outline" size="sm" onClick={() => { setEvento("cce"); setTexto(""); }}>Carta de correção</Button>
                 <Button variant="outline" size="sm" className="text-danger" onClick={() => { setEvento("cancelar"); setTexto(""); }}>Cancelar nota</Button>
               </>}
-              {editavel && <Button size="sm" disabled={!!busy || n.pendencias.length > 0} onClick={() => acao("emitir")}>{busy === "emitir" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Send className="w-3.5 h-3.5 mr-1" />} {n.status === "EM_DIGITACAO" ? "Emitir NF-e" : "Reenviar"}</Button>}
+              {editavel && <Button size="sm" disabled={!!busy || n.pendencias.length > 0 || !!linhas} title={linhas ? "Salve ou descarte a edição dos itens antes" : undefined} onClick={() => acao("emitir")}>{busy === "emitir" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Send className="w-3.5 h-3.5 mr-1" />} {n.status === "EM_DIGITACAO" ? "Emitir NF-e" : "Reenviar"}</Button>}
             </div>
           </DialogFooter>
         )}

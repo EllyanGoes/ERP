@@ -1,7 +1,7 @@
 // Responde às telas do PDV com o que está no aparelho, no mesmo formato das
 // rotas /api/pdv. Puro: recebe tudo pronto, para dar para testar.
 import { diaSP, FORMA_CREDITO, round2 } from "./calculo";
-import { saidasNaoRefletidas } from "./recebimento";
+import { levaTudo, saidasNaoRefletidas } from "./recebimento";
 import { chaveDoPedido, chaveDoRecebimento, histDaRede, pagosDe, saidasDaRede, type RedeDaLoja } from "./rede-dados";
 import { totaisDoTurno } from "./turno";
 import type { PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoHist, PdvPedidoLocal, PdvRecebimentoLocal, PdvTurnoLocal } from "./tipos";
@@ -22,15 +22,15 @@ export function pedidosDoAparelho(g: Guardado): PdvPedidoHist[] {
   const { dados } = g;
   const doErp = g.historico?.pedidos ?? [];
   // Pagamento que o ERP ainda não mostra: deste aparelho ou de outro caixa da rede.
-  const pagos = new Map(Array.from(g.rede?.pagos ?? [], ([k, r]) => [k, { dia: diaSP(new Date(r.recebidoEm)), entrega: r.entrega, pagos: r.pagos }]));
+  const pagos = new Map(Array.from(g.rede?.pagos ?? [], ([k, r]) => [k, { dia: diaSP(new Date(r.recebidoEm)), levou: levaTudo(r), pagos: r.pagos }]));
   for (const r of g.recebimentos) if (!r.conferir) pagos.set(chaveDoRecebimento(r), {
-    dia: diaSP(new Date(r.recebimento.recebidoEm)), entrega: r.pedido.entrega,
+    dia: diaSP(new Date(r.recebimento.recebidoEm)), levou: levaTudo(r.pedido),
     pagos: pagosDe(dados, r.chave, r.recebimento.pagamentos, round2(r.pedido.total - r.credito), r.credito),
   });
   const comPagamento = (p: PdvPedidoHist): PdvPedidoHist => {
     const r = pagos.get(chaveDoPedido(p));
     if (!r || p.situacao === "RECEBIDO" || p.situacao === "CANCELADO") return p;
-    return { ...p, pdv: true, situacao: "RECEBIDO", pagoDia: r.dia, entregue: p.entregue || r.entrega === "RETIRADA", pagos: r.pagos };
+    return { ...p, pdv: true, situacao: "RECEBIDO", pagoDia: r.dia, entregue: p.entregue || r.levou, pagos: r.pagos };
   };
   const lista = doErp.map(comPagamento);
   const numeros = new Set(doErp.map((p) => p.pdvNumero).filter(Boolean));
@@ -41,7 +41,7 @@ export function pedidosDoAparelho(g: Guardado): PdvPedidoHist[] {
     lista.push(comPagamento({
       id: `local:${p.chave}`, numero: p.numeroErp ?? p.envio.numero, pdvNumero: p.envio.numero, dia: diaSP(new Date(p.envio.vendidoEm)), hora: p.envio.vendidoEm, total: p.total,
       clienteId: dados.apelidos?.[p.envio.clienteId] ?? p.envio.clienteId, cliente: p.clienteNome, forma: p.print.formaPagamento, vendedor: dados.usuario?.nome ?? null,
-      entrega: p.envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: !!rec && p.envio.entrega === "RETIRADA",
+      entrega: p.envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: !!rec && levaTudo(p.envio),
       situacao: p.conferir || p.situacao === "ERRO" ? "CONFERIR" : rec ? "RECEBIDO" : p.envio.prazo ? "A_PRAZO" : "A_RECEBER",
       whatsapp: !!p.envio.waConversaId, balcao: true, pdv: true, pagoDia: rec ? diaSP(new Date(rec.recebidoEm)) : null,
       pagos: rec ? pagosDe(dados, p.chave, rec.pagamentos, round2(p.total - p.envio.credito), p.envio.credito) : [],

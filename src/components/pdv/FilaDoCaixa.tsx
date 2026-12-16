@@ -16,17 +16,26 @@ import { ehDinheiro, trocoDe } from "@/lib/pdv/recebimento";
 import { pegarPedido, soltarPedido, useRede } from "@/lib/pdv/rede";
 import { chaveDoPedido, juntarFila, type NaFila } from "@/lib/pdv/rede-dados";
 import { entradasDaVenda } from "@/lib/pdv/turno";
-import type { PdvClienteNovo, PdvDados, PdvPedidoFila, PdvPedidoLocal, PdvRecebimento, PdvRecebimentoLocal } from "@/lib/pdv/tipos";
+import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
+import { saidaDe } from "@/lib/pdv/recebimento";
+import { vale } from "@/lib/pdv/vale";
+import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
+import SelectMenu from "@/components/shared/SelectMenu";
+import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvPedidoFila, PdvPedidoLocal, PdvRecebimento, PdvRecebimentoLocal } from "@/lib/pdv/tipos";
 import Guardado from "./Guardado";
 import Receber from "./Receber";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 
+const SAIDA = { AGORA: "", DEPOSITO: "Retira no depósito", ENTREGA: "Entrega" } as const;
 const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 async function imprimir(p: PedidoPrintData) {
   try { await printEscPosUSB(buildPedidoEscPos(p, 48)); }
   catch { try { printPedidoTermicaDialog(p); } catch { /* "Imprimir de novo" continua na tela */ } }
 }
+
+const temVale = (r: PdvRecebimentoLocal) => r.pedido.itens.some((i) => saidaDe(i, r.pedido.entrega) === "DEPOSITO");
+const valeDe = (r: PdvRecebimentoLocal) => vale(r.print, r.pedido.pdvNumero ?? r.pedido.numero, (i) => saidaDe(r.pedido.itens[i], r.pedido.entrega) === "DEPOSITO");
 
 export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, clientesNovos, recebimentos, abrirCaixa, aoReceber }: {
   dados: PdvDados; conectado: boolean; turnoId: string | null; pedidos: PdvPedidoLocal[]; clientesNovos: PdvClienteNovo[]; recebimentos: PdvRecebimentoLocal[]; abrirCaixa: () => void; aoReceber: () => void;
@@ -39,6 +48,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<NaFila | null>(null);
   const [abrindo, setAbrindo] = useState("");
+  const [nota, setNota] = useState<DocumentoFiscal>(DOCUMENTO_PADRAO);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [pronto, setPronto] = useState<PdvRecebimentoLocal | null>(null);
@@ -69,7 +79,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
     const vez = await pegarPedido(chaveDoPedido(p));
     setAbrindo("");
     if (!vez.ok) { setErro(vez.motivo); return; }
-    setSel(x); setQ("");
+    setSel(x); setNota(DOCUMENTO_PADRAO); setQ("");
   }
   const voltar = () => { if (sel) soltarPedido(chaveDoPedido(sel.pedido)); setSel(null); setErro(""); buscaRef.current?.focus(); };
 
@@ -83,17 +93,18 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
     const print: PedidoPrintData = {
       numero: p.numero, status: "CONFIRMADO", dataEmissao: `${diaSP(new Date())}T00:00:00.000Z`, condicaoPagamento: p.condicao,
       formaPagamento: [p.credito > 0 ? `${FORMA_CREDITO} ${formatBRL(p.credito)}` : "", ...rec.pagamentos.map((x) => (rec.pagamentos.length > 1 ? `${x.forma} ${formatBRL(x.valor)}` : x.forma))].filter(Boolean).join(" + "),
-      vendedor: null, observacoes: [p.observacoes, `RECEBIDO${troco > 0 ? ` - troco ${formatBRL(troco)}` : ""}`].filter(Boolean).join("\n"),
-      valorProdutos: p.total, valorDesconto: 0, valorFrete: 0, valorTotal: p.total, empresa: dados.empresa,
-      cliente: { razaoSocial: p.clienteNome, nomeFantasia: null, cpfCnpj: null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: null },
+      vendedor: null, observacoes: [p.observacoes, ...p.itens.filter((i) => saidaDe(i, p.entrega) !== "AGORA").map((i) => `${SAIDA[saidaDe(i, p.entrega)]}: ${i.descricao}`), `RECEBIDO${troco > 0 ? ` - troco ${formatBRL(troco)}` : ""}`].filter(Boolean).join("\n"),
+      valorProdutos: round2(p.total - (p.frete ?? 0)), valorDesconto: 0, valorFrete: p.frete ?? 0, valorTotal: p.total, empresa: dados.empresa,
+      cliente: { razaoSocial: p.clienteNome, nomeFantasia: null, cpfCnpj: p.cpfNota ?? null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: null },
       itens: p.itens.map((i) => ({ codigo: i.codigo, descricao: i.descricao, un: i.un, quantidade: i.quantidade, precoUnitario: i.precoUnitario, valorDesconto: i.valorDesconto, valorTotal: i.valorTotal })),
     };
-    const novo: PdvRecebimentoLocal = { pedidoId: p.id, chave, terminalId: dados.terminal.id, situacao: "PENDENTE", pedido: p, recebimento: { ...rec, turnoId }, credito: p.credito, print, origem };
+    const novo: PdvRecebimentoLocal = { pedidoId: p.id, chave, terminalId: dados.terminal.id, situacao: "PENDENTE", pedido: p, recebimento: { ...rec, turnoId, documentoFiscal: nota }, credito: p.credito, print, origem };
     try {
       await salvarRecebimento(novo, turnoId, entradasDaVenda(chave, rec.pagamentos, aPagar, (f) => ehDinheiro(f, caixa)));
       setPronto(novo); setSel(null);
       aoReceber();
-      void imprimir(print);
+      await imprimir(print);
+      if (temVale(novo)) void imprimir(valeDe(novo));
     } catch (e) {
       setErro(e instanceof JaRecebidoError ? "Este pedido já foi recebido neste aparelho." : e instanceof CaixaFechadoError ? "O caixa foi fechado. Volte e abra o caixa para receber." : "Não foi possível gravar neste aparelho. Tente de novo.");
     } finally { setSalvando(false); }
@@ -112,6 +123,10 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={() => { setPronto(null); void carregar(); }} className={cn(PRIMARIO, "min-h-12 flex-1")}>Próximo cliente</button>
           <button type="button" onClick={() => void imprimir(atual.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
+          {temVale(atual) && <button type="button" onClick={() => void imprimir(valeDe(atual))} className={cn(SECUNDARIO, "min-h-12")}>Vale-retirada</button>}
+          {emiteNoFiscal(atual.recebimento.documentoFiscal) && atual.idErp && !atual.conferir && (
+            <a href={linkEmitirNota(atual.idErp, atual.pedido.numero)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12")}>Emitir NF-e no Fiscal</a>
+          )}
         </div>
       </section>
     );
@@ -127,12 +142,12 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
           <ul className="mt-3 divide-y divide-border border-y border-border">
             {pedido.itens.map((i, n) => (
               <li key={n} className="flex items-baseline gap-4 py-2">
-                <span className="min-w-0 flex-1">{i.descricao}</span><span className="text-muted-foreground">{i.quantidade.toLocaleString("pt-BR")} {i.un}</span>
+                <span className="min-w-0 flex-1">{i.descricao}{SAIDA[saidaDe(i, pedido.entrega)] && <span className="block text-sm font-semibold text-amber-800 dark:text-amber-200">{SAIDA[saidaDe(i, pedido.entrega)]}</span>}</span><span className="text-muted-foreground">{i.quantidade.toLocaleString("pt-BR")} {i.un}</span>
                 <span className="w-28 text-right font-semibold tabular-nums">{formatBRL(i.valorTotal)}</span>
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-sm text-muted-foreground">{pedido.entrega === "RETIRADA" ? "Retira agora." : "Entregar depois."}{pedido.observacoes && <span className="block whitespace-pre-line">{pedido.observacoes}</span>}</p>
+          <p className="mt-3 text-sm text-muted-foreground">{pedido.itens.every((i) => saidaDe(i, pedido.entrega) === "AGORA") ? "Leva tudo agora." : "O que não sai agora vai para a Expedição."}{(pedido.frete ?? 0) > 0 && ` Frete: ${formatBRL(pedido.frete!)}.`}{pedido.cpfNota && ` CPF na nota: ${pedido.cpfNota}.`}{pedido.observacoes && <span className="block whitespace-pre-line">{pedido.observacoes}</span>}</p>
         </div>
         {semCredito ? (
           <div className="space-y-3 rounded-xl border border-border bg-card p-5">
@@ -142,8 +157,16 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
         ) : !turnoId ? (
           <button type="button" className={cn(PRIMARIO, "min-h-14 w-full text-lg")} onClick={abrirCaixa}>Abrir o caixa para receber</button>
         ) : (
-          <Receber key={pedido.id} caixa={caixa} aPagar={round2(pedido.total - pedido.credito)} credito={pedido.credito} formaInicial={caixa.formas.some((f) => f.nome === pedido.forma) ? pedido.forma! : ""}
-            salvando={salvando} erro={erro} voltar={voltar} confirmar={(r) => void confirmar(sel, r)} />
+          <>
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-5">
+              <span className="font-semibold">Documento</span>
+              <SelectMenu title="Documento" value={nota} onChange={(v) => setNota(v as DocumentoFiscal)} triggerClassName="h-11 w-72 rounded-lg"
+                options={opcoesDocumento(!pedido.clienteId || pedido.clienteId === CONSUMIDOR_FINAL_ID)} />
+              <span className="text-sm text-muted-foreground">{avisoDocumento(nota)}</span>
+            </div>
+            <Receber key={pedido.id} caixa={caixa} aPagar={round2(pedido.total - pedido.credito)} credito={pedido.credito} formaInicial={caixa.formas.some((f) => f.nome === pedido.forma) ? pedido.forma! : ""}
+              salvando={salvando} erro={erro} voltar={voltar} confirmar={(r) => void confirmar(sel, r)} />
+          </>
         )}
       </section>
     );

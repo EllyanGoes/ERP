@@ -23,7 +23,11 @@ export async function GET(req: NextRequest) {
   const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques, locais] = await Promise.all([
     db.empresa.findUniqueOrThrow({ where: { id: empresaId } }),
     db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { nome: true } }),
-    db.condicaoPagamento.findMany({ where: { id: { in: condIds } }, select: { id: true, nome: true } }),
+    // À vista do balcão + (se permitido) as condições a prazo ativas do ERP.
+    db.condicaoPagamento.findMany({
+      where: config?.permitePrazo ? { OR: [{ id: { in: condIds } }, { ativo: true, pagamentoAntecipado: false }] } : { id: { in: condIds } },
+      orderBy: { nome: "asc" }, select: { id: true, nome: true },
+    }),
     db.formaPagamento.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { nome: true, tipo: true } }),
     db.item.findMany({
       where: { ativo: true, vendavel: true },
@@ -76,6 +80,13 @@ export async function GET(req: NextRequest) {
     condicaoVista: condicao(config?.condicaoVistaId),
     condicaoPrazo: condicao(config?.condicaoPrazoId),
     formas: formas.map((f) => f.nome),
+    formasInfo: formas.map((f) => ({ nome: f.nome, tipo: f.tipo })),
+    condicoes: [
+      ...condicoes.filter((c) => c.id === config?.condicaoVistaId).map((c) => ({ ...c, prazo: false })),
+      ...(config?.permitePrazo ? condicoes.filter((c) => c.id !== config?.condicaoVistaId)
+        .sort((a, b) => Number(b.id === config?.condicaoPrazoId) - Number(a.id === config?.condicaoPrazoId))
+        .map((c) => ({ ...c, prazo: true })) : []),
+    ],
     caixa,
     produtos: itens.map((i) => ({
       id: i.id, codigo: i.codigo, descricao: i.descricao,
@@ -92,6 +103,7 @@ export async function GET(req: NextRequest) {
     clientes: clientes.map((c) => ({
       id: c.id, nome: c.nomeFantasia || c.razaoSocial,
       doc: c.cpfCnpj ? c.cpfCnpj.replace(/\D/g, "").slice(-4) || null : null,
+      busca: [c.razaoSocial, c.nomeFantasia, c.cpfCnpj?.replace(/\D/g, "")].filter(Boolean).join(" "),
       credito: saldoDe.get(c.id) ?? 0,
     })),
     atualizadoEm: new Date().toISOString(),

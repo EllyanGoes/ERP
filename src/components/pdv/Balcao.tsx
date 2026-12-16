@@ -3,6 +3,7 @@
 // Programa do PDV: o módulo inteiro num app que abre sem internet. Vender e
 // receber gravam no aparelho e o envio corre por trás: nunca esperam a rede. As
 // outras telas são as mesmas do ERP, lendo do aparelho quando não há conexão.
+import EscClose from "@/components/shared/EscClose";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
@@ -20,9 +21,13 @@ import { comSaidas, responderLocal } from "@/lib/pdv/local";
 import { compartilhar, ligarRede, redeAgora, useRede, type SituacaoRede } from "@/lib/pdv/rede";
 import { ehDinheiro, resumoDoDia, trocoDe } from "@/lib/pdv/recebimento";
 import { entradasDaVenda } from "@/lib/pdv/turno";
+import { vale } from "@/lib/pdv/vale";
 import { temChave } from "@/lib/nav-menu";
 import { SessionContext, type SessionUser } from "@/lib/session-context";
-import type { PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal } from "@/lib/pdv/tipos";
+import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
+import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
+import SelectMenu from "@/components/shared/SelectMenu";
+import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
 import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 import Receber from "./Receber";
 import NovoCliente, { type ClienteCriado } from "./NovoCliente";
@@ -40,6 +45,8 @@ type Linha = {
   produto: PdvProduto; qtd: string; unidade: number;
   /** Desconto só neste produto. O campo fica escondido até abrir no "⋯". */
   desc?: string; descPct?: boolean; descAberto?: boolean;
+  /** Como o item sai: leva na hora, retira no depósito ou entrega. */
+  saida: PdvSaida;
 };
 /** Venda aberta por PDV › WhatsApp › "Fazer pedido no Balcão" (/balcao?wa=<conversa>). */
 type PedidoWa = { conversaId: string; nome: string | null; telefone: string; clienteId: string | null };
@@ -47,7 +54,7 @@ type PedidoWa = { conversaId: string; nome: string | null; telefone: string; cli
 type Nome = "venda" | "caixa" | "pedidos" | "clientes" | "estoque" | "resumo" | "aparelho";
 type Tela = { t: Nome } | { t: "salvo"; pedido: PdvPedidoLocal };
 const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permissoes?: string[] }[] = [
-  { t: "venda", rotulo: "Vender", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"] },
+  { t: "venda", rotulo: "Pré-venda", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"] },
   { t: "caixa", rotulo: "Caixa", icone: Receipt, tecla: "F3", permissoes: ["pdv.caixa.inserir"] },
   { t: "pedidos", rotulo: "Pedidos", icone: ClipboardList },
   { t: "clientes", rotulo: "Clientes", icone: Users, permissoes: ["pdv.clientes.ver"] },
@@ -56,7 +63,23 @@ const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permis
   { t: "aparelho", rotulo: "Este aparelho", icone: Download },
 ];
 
-const A_PRAZO = "A prazo";
+const SAIDAS: { value: PdvSaida; label: string }[] = [
+  { value: "AGORA", label: "Leva agora" },
+  { value: "DEPOSITO", label: "Retira no depósito" },
+  { value: "ENTREGA", label: "Entrega" },
+];
+// À vista recebe na hora; a prazo só prevê a forma (o título nasce no faturamento).
+const TIPOS_VISTA = ["DINHEIRO", "PIX", "TRANSFERENCIA", "CARTAO_CREDITO", "CARTAO_DEBITO", "CHEQUE", "OUTROS"];
+const TIPOS_PRAZO = ["BOLETO", "PIX", "TRANSFERENCIA", "CHEQUE", "OUTROS"];
+type CondicaoPdv = { id: string | null; nome: string; prazo: boolean };
+/** Condições do aparelho; pacote antigo (sem `condicoes`) cai nas duas padrão. */
+function condicoesDe(d: PdvDados): CondicaoPdv[] {
+  if (d.condicoes?.length) return d.condicoes;
+  return [
+    { id: null, nome: d.condicaoVista ?? "À vista", prazo: false },
+    ...(d.permitePrazo ? [{ id: null, nome: d.condicaoPrazo ?? "A prazo", prazo: true }] : []),
+  ];
+}
 const DADOS_A_CADA_MS = 5 * 60_000;
 const HISTORICO_A_CADA_MS = 30 * 60_000;
 const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -471,8 +494,13 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const buscaRef = useRef<HTMLInputElement>(null);
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [clienteId, setClienteId] = useState(CONSUMIDOR_FINAL_ID);
-  const [entrega, setEntrega] = useState<"RETIRADA" | "ENTREGA">("RETIRADA");
+  const condicoes = condicoesDe(dados);
+  const [condicaoIdx, setCondicaoIdx] = useState(0);
+  const condicao = condicoes[Math.min(condicaoIdx, condicoes.length - 1)];
   const [forma, setForma] = useState("");
+  const [freteTxt, setFreteTxt] = useState("");
+  const [cpfTxt, setCpfTxt] = useState("");
+  const [nota, setNota] = useState<DocumentoFiscal>(DOCUMENTO_PADRAO);
   const [usaCredito, setUsaCredito] = useState(false);
   const [creditoTxt, setCreditoTxt] = useState(""); // vazio = o máximo possível
   const [descTxt, setDescTxt] = useState("");
@@ -506,12 +534,20 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     `Seu limite de desconto é ${limitePct.toLocaleString("pt-BR")}%: até ${fora === "pedido"
       ? `${formatBRL(descontoMaximo(subtotal, limitePct))} neste pedido, somando todos os descontos`
       : `${formatBRL(descontoMaximo(porItem[fora].valorTotal, limitePct))} em ${linhas[fora].produto.descricao}`}. Para passar disso, peça ao gerente no caixa.`;
-  const total = Math.max(0, round2(subtotal - descTotal));
+  const temEntrega = linhas.some((l) => l.saida === "ENTREGA");
+  const temDeposito = linhas.some((l) => l.saida === "DEPOSITO");
+  const frete = temEntrega ? round2(Math.max(0, parseDecimal(freteTxt) || 0)) : 0;
+  const totalItens = Math.max(0, round2(subtotal - descTotal));
+  const total = round2(totalItens + frete);
   const cliente = dados.clientes.find((c) => c.id === clienteId);
   // O cliente cadastrado sem internet chegou ao ERP no meio desta venda.
   const apelido = dados.apelidos?.[clienteId];
   useEffect(() => { if (apelido) setClienteId(apelido); }, [apelido]);
-  const prazo = forma === A_PRAZO;
+  const prazo = condicao?.prazo ?? false;
+  const consumidor = clienteId === CONSUMIDOR_FINAL_ID;
+  const cpfNota = consumidor ? soDigitos(cpfTxt) : "";
+  const tipos = prazo ? TIPOS_PRAZO : TIPOS_VISTA;
+  const formasDaCondicao = dados.formasInfo ? dados.formasInfo.filter((f) => tipos.includes(f.tipo)).map((f) => f.nome) : dados.formas;
   // Crédito é uma forma de pagamento: cobre tudo ou parte; o resto vai em outra.
   const saldo = dados.permiteCredito ? cliente?.credito ?? 0 : 0;
   const maximo = Math.min(saldo, total);
@@ -523,9 +559,11 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     linhas.length === 0 ? "" :
     linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos." :
     avisoDesconto ? avisoDesconto :
-    resto > 0 && !forma ? (credito > 0 ? `Faltam ${formatBRL(resto)}. Escolha a outra forma de pagamento.` : "Escolha como o cliente vai pagar.") :
-    prazo && clienteId === CONSUMIDOR_FINAL_ID ? "Para vender a prazo, escolha um cliente cadastrado." :
-    prazo && ehClienteNovo(clienteId) ? "Este cliente ainda não chegou ao ERP. A prazo, só depois que a internet voltar." : "";
+    !prazo && resto > 0 && !forma ? (credito > 0 ? `Faltam ${formatBRL(resto)}. Escolha a outra forma de pagamento.` : "Escolha a forma de pagamento.") :
+    prazo && consumidor ? "Para vender a prazo, escolha um cliente cadastrado." :
+    prazo && ehClienteNovo(clienteId) ? "Este cliente ainda não chegou ao ERP. A prazo, só depois que a internet voltar." :
+    temEntrega && consumidor ? "Para entregar, escolha um cliente cadastrado (com endereço)." :
+    cpfNota && !documentoValido(cpfNota) ? "CPF ou CNPJ da nota inválido." : "";
   const podeSalvar = linhas.length > 0 && !falta && !salvando;
 
   const mudar = (id: string, m: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.produto.id === id ? { ...l, ...m } : l)));
@@ -533,7 +571,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   function adicionar(p: PdvProduto) {
     const ja = linhas.find((l) => l.produto.id === p.id);
     if (ja) mudar(p.id, { qtd: String(Math.round(((parseDecimal(ja.qtd) || 0) + 1) * 1000) / 1000).replace(".", ",") });
-    else setLinhas((ls) => [...ls, { produto: p, qtd: "1", unidade: 0 }]);
+    else setLinhas((ls) => [...ls, { produto: p, qtd: "1", unidade: 0, saida: "AGORA" }]);
   }
 
   // Crédito sem internet poderia ser gasto duas vezes (aqui e em outro lugar).
@@ -556,24 +594,31 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         emitidoPor: dados.usuario && { id: dados.usuario.id, nome: dados.usuario.nome },
         envio: {
           chave, terminalId: dados.terminal.id, numero, vendidoEm: agora.toISOString(),
-          clienteId, entrega, desconto, credito, forma: prazo ? null : formaResto || null, prazo, observacoes: obsFinal,
+          clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
+          desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, observacoes: obsFinal,
           waConversaId: wa?.conversaId ?? null,
-          itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto })),
-          ...(recebimento ? { recebimento } : {}),
+          itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida })),
+          ...(recebimento ? { recebimento: { ...recebimento, documentoFiscal: nota } } : {}),
         },
         print: comprovante(numero),
       }), recebimento?.turnoId && caixa ? {
         turno: recebimento.turnoId, entradas: entradasDaVenda(chave, recebimento.pagamentos, resto, (f) => ehDinheiro(f, caixa)),
       } : undefined);
       setRecebendo(false);
-      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setEntrega("RETIRADA"); setForma(""); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca("");
+      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(0); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca("");
       aoSalvar(pedido);
-      void imprimir(pedido.print);
+      await imprimir(pedido.print);
+      // Recebido aqui: o vale-retirada sai junto (o cliente apresenta no depósito).
+      if (recebimento && temDeposito) void imprimir(vale(pedido.print, pedido.envio.numero, (i) => pedido.envio.itens[i].saida === "DEPOSITO"));
     } catch (e) {
       setErro(e instanceof CaixaFechadoError ? "O caixa foi fechado. Volte e abra o caixa para receber." : "O pedido não foi salvo. Confira se há espaço no aparelho e tente de novo.");
     } finally { setSalvando(false); }
 
     function comprovante(numero: string): PedidoPrintData {
+      const p = comprovanteBase(numero);
+      return { ...p, observacoes: [p.observacoes, ...linhas.filter((l) => l.saida !== "AGORA").map((l) => `${SAIDAS.find((x) => x.value === l.saida)!.label}: ${l.produto.descricao}`)].filter(Boolean).join("\n") || null };
+    }
+    function comprovanteBase(numero: string): PedidoPrintData {
       const liquidas = ratearDesconto(linhas.map((l, i) => descontarItem(calcularLinha(calculo(l)), porItem[i].desconto)), desconto);
       return {
         numero, status: "CONFIRMADO", dataEmissao: `${diaSP(agora)}T00:00:00.000Z`,
@@ -583,9 +628,9 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         ].filter(Boolean).join(" + "),
         vendedor: dados.vendedor,
         observacoes: [obsFinal, recebimento ? `RECEBIDO${trocoDe(recebimento, resto) > 0 ? ` - troco ${formatBRL(trocoDe(recebimento, resto))}` : ""}` : ""].filter(Boolean).join("\n") || null,
-        valorProdutos: total, valorDesconto: 0, valorFrete: 0, valorTotal: total,
+        valorProdutos: totalItens, valorDesconto: 0, valorFrete: frete, valorTotal: total,
         cliente: {
-          razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: null,
+          razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null,
           logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: null,
         },
         empresa: dados.empresa,
@@ -637,41 +682,67 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
             </div>
           </div>
         )}
-        <div role="group" aria-label="Entrega" className="grid grid-cols-2 gap-2">
-          <button type="button" aria-pressed={entrega === "RETIRADA"} onClick={() => setEntrega("RETIRADA")} className={opcao(entrega === "RETIRADA")}>Retira agora</button>
-          <button type="button" aria-pressed={entrega === "ENTREGA"} onClick={() => setEntrega("ENTREGA")} className={opcao(entrega === "ENTREGA")}>Entregar depois</button>
-        </div>
-        <div className="space-y-2">
-          <p className="text-sm font-semibold">Como vai pagar</p>
-          {saldo > 0 && (
+        {consumidor && (
+          <label className="block space-y-1.5">
+            <span className="text-sm font-semibold">CPF na nota (opcional)</span>
+            <input inputMode="numeric" value={cpfTxt} maxLength={18} placeholder="Só se o cliente pedir"
+              onChange={(e) => setCpfTxt(e.target.value.replace(/[^0-9./-]/g, ""))} className={cn(CAMPO, "h-11")} />
+          </label>
+        )}
+        {temEntrega && (
+          <label className="flex items-center justify-between gap-3">
+            <span className="text-sm font-semibold">Frete da entrega (R$)</span>
+            <input inputMode="decimal" value={freteTxt} placeholder="0,00"
+              onChange={(e) => setFreteTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-11 w-36 text-right text-lg font-semibold")} />
+          </label>
+        )}
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold">Condição de pagamento</p>
+              <SelectMenu value={String(Math.min(condicaoIdx, condicoes.length - 1))} triggerClassName="h-12 w-full rounded-lg text-base"
+                options={condicoes.map((c, i) => ({ value: String(i), label: c.nome }))}
+                onChange={(v) => { setCondicaoIdx(Number(v)); setForma(""); setUsaCredito(false); setCreditoTxt(""); }} />
+            </div>
+            <div className={cn("space-y-1.5", credito > 0 && resto <= 0 && "invisible")}>
+              <p className="text-sm font-semibold">{prazo ? "Forma prevista" : "Forma de pagamento"}</p>
+              <SelectMenu value={forma} placeholder="Escolher…" triggerClassName="h-12 w-full rounded-lg text-base"
+                options={formasDaCondicao.map((f) => ({ value: f, label: f }))} onChange={setForma} />
+            </div>
+          </div>
+          {saldo > 0 && !prazo && (
             <div className="space-y-2">
-              <button type="button" aria-pressed={usaCredito} disabled={prazo} onClick={() => { setUsaCredito(!usaCredito); setCreditoTxt(""); }} className={cn(opcao(usaCredito), "w-full justify-between px-4")}>
-                <span>Crédito do cliente</span><span className="tabular-nums">saldo {formatBRL(saldo)}</span>
+              <button type="button" aria-pressed={usaCredito} onClick={() => { setUsaCredito(!usaCredito); setCreditoTxt(""); }} className={cn(opcao(usaCredito), "w-full justify-between px-4")}>
+                <span>Usar crédito do cliente</span><span className="tabular-nums">saldo {formatBRL(saldo)}</span>
               </button>
-              {usaCredito && !prazo && (
+              {usaCredito && (
                 <label className="flex items-center justify-between gap-3 text-sm">
                   <span>Valor a abater (R$)</span>
                   <input inputMode="decimal" value={creditoTxt} placeholder={maximo.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                     onChange={(e) => setCreditoTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-11 w-36 text-right text-lg font-semibold")} />
                 </label>
               )}
-              {credito > 0 && <p className="text-sm text-muted-foreground">{resto > 0 ? `Faltam ${formatBRL(resto)} em outra forma:` : "O crédito cobre todo o pedido."}</p>}
+              {credito > 0 && <p className="text-sm text-muted-foreground">{resto > 0 ? `Faltam ${formatBRL(resto)} na forma escolhida.` : "O crédito cobre todo o pedido."}</p>}
             </div>
           )}
-          <div role="group" aria-label="Como vai pagar" className={cn("grid grid-cols-2 gap-2 sm:grid-cols-3", credito > 0 && resto <= 0 && "hidden")}>
-            {[...dados.formas, ...(dados.permitePrazo ? [A_PRAZO] : [])].map((f) => (
-              <button key={f} type="button" aria-pressed={forma === f} onClick={() => setForma(f)} className={opcao(forma === f)}>{f}</button>
-            ))}
-          </div>
+          {caixa && !prazo && (
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold">Documento</p>
+              <SelectMenu value={nota} triggerClassName="h-12 w-full rounded-lg text-base" onChange={(v) => setNota(v as DocumentoFiscal)}
+                options={opcoesDocumento(consumidor)} />
+              <p className="text-sm text-muted-foreground">{avisoDocumento(nota)}</p>
+            </div>
+          )}
         </div>
         <label className="block space-y-1.5">
           <span className="text-sm font-semibold">Observação (opcional)</span>
           <input value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} className={cn(CAMPO, "h-11")} />
         </label>
-        {descTotal > 0 && (
+        {(descTotal > 0 || frete > 0) && (
           <dl className="space-y-1 text-sm text-muted-foreground">
             <div className="flex justify-between"><dt>Subtotal</dt><dd className="tabular-nums">{formatBRL(subtotal)}</dd></div>
-            <div className="flex justify-between"><dt>Desconto</dt><dd className="tabular-nums">− {formatBRL(descTotal)}</dd></div>
+            {descTotal > 0 && <div className="flex justify-between"><dt>Desconto</dt><dd className="tabular-nums">− {formatBRL(descTotal)}</dd></div>}
+            {frete > 0 && <div className="flex justify-between"><dt>Frete</dt><dd className="tabular-nums">+ {formatBRL(frete)}</dd></div>}
           </dl>
         )}
         <div className="flex items-baseline justify-between">
@@ -800,19 +871,20 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
       </div>
 
       <div className="relative overflow-x-auto rounded-xl border border-border bg-card">
-        <table ref={tabela} className="w-full min-w-[680px] text-left">
+        <table ref={tabela} className="w-full min-w-[860px] text-left">
           <thead>
             <tr className="border-b border-border bg-muted text-sm text-muted-foreground">
               <th scope="col" className="px-3 py-2.5 font-semibold">Produto</th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">Estoque</th>
               <th scope="col" className="px-3 py-2.5 font-semibold">Quantidade</th>
+              <th scope="col" className="px-3 py-2.5 font-semibold">Saída</th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">Preço</th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">Total</th>
               <th scope="col" className="w-24 px-1 py-2.5"><span className="sr-only">Ações</span></th>
             </tr>
           </thead>
           {linhas.length === 0 && (
-            <tbody><tr><td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">Busque um produto acima para começar o pedido.</td></tr></tbody>
+            <tbody><tr><td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">Busque um produto acima para começar o pedido.</td></tr></tbody>
           )}
           {linhas.map((l) => {
             const p = l.produto;
@@ -831,11 +903,14 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
                         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); buscaRef.current?.focus(); } }}
                         className={cn(CAMPO, "h-11 w-20 text-center text-lg font-semibold")} />
                       {p.unidades.length > 1 ? (
-                        <select aria-label={`Unidade de ${p.descricao}`} value={l.unidade} onChange={(e) => mudar(p.id, { unidade: Number(e.target.value) })} className={cn(CAMPO, "h-11 w-auto")}>
-                          {p.unidades.map((u, i) => <option key={i} value={i}>{u.sigla}</option>)}
-                        </select>
+                        <SelectMenu value={String(l.unidade)} title={`Unidade de ${p.descricao}`} triggerClassName="h-11 rounded-lg"
+                          options={p.unidades.map((u, i) => ({ value: String(i), label: u.sigla }))} onChange={(v) => mudar(p.id, { unidade: Number(v) })} />
                       ) : <span className="text-sm text-muted-foreground">{p.unidades[0].sigla}</span>}
                     </div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <SelectMenu value={l.saida} triggerClassName="h-11 w-44 rounded-lg" title={`Saída de ${p.descricao}`}
+                      options={SAIDAS} onChange={(v) => mudar(p.id, { saida: v as PdvSaida })} />
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatBRL(round2(p.preco * fatorDe(l)))}</td>
                   <td className="px-3 py-2 text-right"><ValorLinha l={l} empilhar /></td>
@@ -847,7 +922,7 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
                   </td>
                 </tr>
                 {(l.descAberto || passaDoEstoque(l)) && (
-                  <tr><td colSpan={6} className="space-y-2 px-3 pb-3">
+                  <tr><td colSpan={7} className="space-y-2 px-3 pb-3">
                     {passaDoEstoque(l) && <AvisoEstoque l={l} />}
                     {l.descAberto && <CampoDesconto l={l} mudar={mudar} />}
                   </td></tr>
@@ -878,11 +953,17 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
   const atual = dados.clientes.find((c) => c.id === valor);
   const lista = useMemo(() => {
     const t = semAcento(q.trim());
-    return t ? dados.clientes.filter((c) => semAcento(c.nome).includes(t)).slice(0, 20) : [];
+    const dig = q.replace(/\D/g, "");
+    if (!t) return dados.clientes.filter((c) => c.id !== CONSUMIDOR_FINAL_ID).slice(0, 50);
+    return dados.clientes.filter((c) => {
+      const b = semAcento(c.busca ?? c.nome);
+      return b.includes(t) || (dig.length >= 3 && b.includes(dig));
+    }).slice(0, 50);
   }, [q, dados.clientes]);
   const escolher = (id: string) => { mudar(id); setAberto(false); setQ(""); setAviso(""); };
   if (novo) return (
     <div className="space-y-3">
+      <EscClose onClose={() => setNovo(false)} />
       <p className="font-semibold">Novo cliente</p>
       <NovoCliente nomeInicial={q.trim()} terminalId={dados.terminal.id} cancelar={() => setNovo(false)}
         aoCriar={async (c) => { await aoCriar(c); setNovo(false); escolher(c.id); setAviso(c.aviso ?? ""); }} />
@@ -900,9 +981,10 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
   );
   return (
     <div className="space-y-2">
+      <EscClose onClose={() => { setAberto(false); setQ(""); }} />
       <label className="block space-y-1.5">
         <span className="text-sm font-semibold">Cliente</span>
-        <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome do cliente" className={cn(CAMPO, "h-12")} />
+        <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, fantasia ou CPF/CNPJ" className={cn(CAMPO, "h-12")} />
       </label>
       <ul className="max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border">
         {lista.map((c) => (
@@ -910,7 +992,8 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
             <span>{c.nome}</span>{c.doc && <span className="whitespace-nowrap text-sm text-muted-foreground">final {c.doc}</span>}
           </button></li>
         ))}
-        {q.trim() && lista.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">Nenhum cliente com esse nome.</li>}
+        {q.trim() && lista.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</li>}
+        {!q.trim() && dados.clientes.length > 51 && <li className="px-3 py-2 text-xs text-muted-foreground">{dados.clientes.length - 1} clientes. Digite para achar os outros.</li>}
         <li><button type="button" onClick={() => escolher(CONSUMIDOR_FINAL_ID)} className="min-h-11 w-full px-3 py-2 text-left font-semibold hover:bg-muted">Consumidor final</button></li>
       </ul>
       {dados.podeCadastrar && <button type="button" className={cn(SECUNDARIO, "w-full")} onClick={() => setNovo(true)}>Cadastrar cliente novo</button>}
@@ -953,6 +1036,11 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Nova venda</button>
           <button type="button" onClick={() => imprimir(pedido.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
+          {rec && emiteNoFiscal(rec.documentoFiscal) && enviado && pedido.idErp && pedido.numeroErp && (
+            <a href={linkEmitirNota(pedido.idErp, pedido.numeroErp)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12 inline-flex items-center")}>
+              Emitir NF-e no Fiscal
+            </a>
+          )}
         </div>
       </div>
     </Centro>

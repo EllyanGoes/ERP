@@ -2778,6 +2778,10 @@ model PedidoVenda {
   pdvTurnoId           String?
   // Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp › Fazer pedido no Balcão).
   waConversaId         String?
+  // PDV: CPF informado só para a nota (consumidor final, sem cadastro) e o
+  // documento escolhido no caixa (NFCE | NFE). A emissão é do módulo Fiscal.
+  cpfNota              String?
+  documentoFiscal      String?
 
   @@unique([empresaId, numero])
   @@index([pdvTurnoId])
@@ -2842,6 +2846,9 @@ model PedidoVendaItem {
 
   empresa Empresa @relation(fields: [empresaId], references: [id])
 
+  // PDV: como o item sai (AGORA = leva na hora; DEPOSITO = retira no depósito;
+  // ENTREGA = entrega). null = pedido de fora do PDV (segue necessidadeEntrega).
+  pdvSaida            String?
   @@index([itemId])
   @@index([pedidoVendaId])
   @@index([empresaId])

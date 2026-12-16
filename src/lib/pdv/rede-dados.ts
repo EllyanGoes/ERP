@@ -1,9 +1,9 @@
 // O que os aparelhos trocam pela rede da loja (central/) e como isso se junta ao
 // que cada um já tem. Puro, para dar para testar; a conexão fica em rede.ts.
 import { diaSP, FORMA_CREDITO, round2 } from "./calculo";
-import { ehDinheiro } from "./recebimento";
+import { ehDinheiro, levaTudo, type SaidaDeOutro } from "./recebimento";
 import { entradasDaVenda } from "./turno";
-import type { PdvClienteNovo, PdvDados, PdvOrigemRede, PdvPedidoFila, PdvPedidoHist, PdvPedidoLocal, PdvRecebimentoLocal } from "./tipos";
+import type { PdvClienteNovo, PdvDados, PdvOrigemRede, PdvPedidoFila, PdvPedidoHist, PdvPedidoLocal, PdvRecebimentoLocal, PdvSaida } from "./tipos";
 
 /** `p:<número>`: pedido feito num aparelho. */
 export type PedidoRede = PdvOrigemRede & {
@@ -13,7 +13,7 @@ export type PedidoRede = PdvOrigemRede & {
 /** `r:<chave>`: pagamento de um pedido da fila, para ninguém cobrar de novo. */
 export type PagoRede = {
   tipo: "pago"; terminalId: string; aparelho: string; chave: string; recebidoEm: string; enviadoEm: string | null;
-  entrega: "RETIRADA" | "ENTREGA"; itens: { itemId: string; quantidade: number }[]; pagos: [forma: string, valor: number][];
+  entrega: "RETIRADA" | "ENTREGA"; itens: { itemId: string; quantidade: number; saida?: PdvSaida }[]; pagos: [forma: string, valor: number][];
 };
 export type ItemRede = PedidoRede | PagoRede;
 export type RedeDaLoja = { pedidos: PedidoRede[]; pagos: Map<string, PagoRede> };
@@ -42,7 +42,7 @@ export function itensDoAparelho(dados: PdvDados, pedidos: PdvPedidoLocal[], rece
     if (r.situacao === "ENVIADO" && r.recebimento.recebidoEm < desde) continue;
     m.set(`r:${chaveDoRecebimento(r)}`, {
       tipo: "pago", terminalId, aparelho, chave: r.chave, recebidoEm: r.recebimento.recebidoEm, enviadoEm: r.enviadoEm ?? null,
-      entrega: r.pedido.entrega, itens: r.pedido.itens.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade })),
+      entrega: r.pedido.entrega, itens: r.pedido.itens.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade, saida: i.saida })),
       pagos: pagosDe(dados, r.chave, r.recebimento.pagamentos, round2(r.pedido.total - r.credito), r.credito),
     });
   }
@@ -61,11 +61,11 @@ export function pagosDe(dados: PdvDados, chave: string, pagamentos: { forma: str
 export function naFila(p: Pick<PedidoRede, "envio" | "print" | "clienteNome" | "total" | "numeroErp">, feitoEm?: string): PdvPedidoFila {
   const { envio, print } = p;
   return {
-    id: `rede:${envio.numero}`, numero: p.numeroErp ?? envio.numero, pdvNumero: envio.numero, emitidoEm: envio.vendidoEm, clienteNome: p.clienteNome, total: p.total,
+    id: `rede:${envio.numero}`, numero: p.numeroErp ?? envio.numero, pdvNumero: envio.numero, emitidoEm: envio.vendidoEm, clienteId: envio.clienteId, frete: envio.frete, cpfNota: envio.cpfNota, clienteNome: p.clienteNome, total: p.total,
     credito: envio.credito, forma: envio.forma, condicao: print.condicaoPagamento ?? null, prazo: envio.prazo, entrega: envio.entrega, observacoes: envio.observacoes, conferir: false, feitoEm,
     itens: print.itens.map((i, n) => ({
       itemId: envio.itens[n].itemId, codigo: i.codigo, descricao: i.descricao, un: i.un, quantidade: envio.itens[n].quantidade, precoUnitario: i.precoUnitario,
-      valorDesconto: i.valorDesconto, valorTotal: i.valorTotal,
+      valorDesconto: i.valorDesconto, valorTotal: i.valorTotal, saida: envio.itens[n].saida,
     })),
   };
 }
@@ -104,13 +104,13 @@ export function juntarFila(a: {
   return lista.filter((x) => !pago(x.pedido)).sort((x, y) => y.pedido.emitidoEm.localeCompare(x.pedido.emitidoEm));
 }
 
-/** Retiradas feitas nos outros aparelhos, para descontar do estoque guardado. */
-export function saidasDaRede(rede: RedeDaLoja, terminalId: string): { itens: { itemId: string; quantidade: number }[]; situacao: string; enviadoEm?: string }[] {
-  const saidas = [
-    ...rede.pedidos.filter((p) => p.envio.recebimento && p.envio.entrega === "RETIRADA").map((p) => ({ ...p, itens: p.envio.itens })),
-    ...Array.from(rede.pagos.values()).filter((p) => p.entrega === "RETIRADA"),
-  ];
-  return saidas.filter((x) => x.terminalId !== terminalId).map((x) => ({ itens: x.itens, situacao: x.enviadoEm ? "ENVIADO" : "PENDENTE", enviadoEm: x.enviadoEm ?? undefined }));
+/** O que saiu pelos outros aparelhos, para descontar do estoque guardado. */
+export function saidasDaRede(rede: RedeDaLoja, terminalId: string): SaidaDeOutro[] {
+  return [
+    ...rede.pedidos.filter((p) => p.envio.recebimento).map((p) => ({ ...p, itens: p.envio.itens, entrega: p.envio.entrega })),
+    ...Array.from(rede.pagos.values()),
+  ].filter((x) => x.terminalId !== terminalId)
+    .map((x) => ({ itens: x.itens, entrega: x.entrega, situacao: x.enviadoEm ? "ENVIADO" : "PENDENTE", enviadoEm: x.enviadoEm ?? undefined }));
 }
 
 /** Pedido de outro aparelho no formato das telas (Da loja no dia, Resumo). */
@@ -119,7 +119,7 @@ export function histDaRede(p: PedidoRede, dados: PdvDados): PdvPedidoHist {
   return {
     id: `rede:${envio.numero}`, numero: p.numeroErp ?? envio.numero, pdvNumero: envio.numero, dia: diaSP(new Date(envio.vendidoEm)), hora: envio.vendidoEm, total: p.total,
     clienteId: envio.clienteId, cliente: p.clienteNome, forma: p.print.formaPagamento, vendedor: p.emitidoPor?.nome ?? null,
-    entrega: envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: !!rec && envio.entrega === "RETIRADA",
+    entrega: envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: !!rec && levaTudo(envio),
     situacao: p.situacao === "ERRO" ? "CONFERIR" : rec ? "RECEBIDO" : envio.prazo ? "A_PRAZO" : "A_RECEBER", whatsapp: !!envio.waConversaId, balcao: true, pdv: true,
     pagoDia: rec ? diaSP(new Date(rec.recebidoEm)) : null, pagos: rec ? pagosDe(dados, envio.chave, rec.pagamentos, round2(p.total - envio.credito), envio.credito) : [],
     itens: envio.itens.map((i, n) => [i.itemId, i.quantidade, p.print.itens[n]?.valorTotal ?? 0]),

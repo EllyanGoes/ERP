@@ -68,7 +68,7 @@ async function enviar(incluirErros: boolean): Promise<ResultadoEnvio> {
     const j = await res.json().catch(() => null);
     if (res.ok && j?.data?.numero) {
       await atualizarPedido(p.chave, {
-        situacao: "ENVIADO", numeroErp: j.data.numero, aviso: j.data.aviso ?? undefined, conferir: j.data.conferir ?? undefined,
+        situacao: "ENVIADO", numeroErp: j.data.numero, idErp: j.data.id, aviso: j.data.aviso ?? undefined, conferir: j.data.conferir ?? undefined,
         erro: undefined, enviadoEm: new Date().toISOString(),
       });
     } else if (res.status === 403) {
@@ -145,7 +145,7 @@ async function enviarRecebimentos(): Promise<ResultadoEnvio> {
     if (!res) return "offline";
     if (res.status === 401) return "login";
     const j = await res.json().catch(() => null);
-    if (res.ok && j?.data?.ok) await atualizarRecebimento(r.pedidoId, { situacao: "ENVIADO", conferir: j.data.conferir ?? undefined, erro: undefined, enviadoEm: new Date().toISOString() });
+    if (res.ok && j?.data?.ok) await atualizarRecebimento(r.pedidoId, { situacao: "ENVIADO", idErp: id, conferir: j.data.conferir ?? undefined, erro: undefined, enviadoEm: new Date().toISOString() });
     else if (res.status >= 400 && res.status < 500) await atualizarRecebimento(r.pedidoId, { erro: j?.error ?? "O ERP ainda não aceitou este recebimento." });
     else return "offline";
   }
