@@ -25,7 +25,7 @@ O menu do PDV segue a ordem em que o pedido anda. Cada perfil vê só a sua etap
 4. **Fechamento** (`/pdv/fechamento`): sangria, suprimento e fechamento cego (`CaixaDoTurno`) e **estorno** (`pdv.estorno.inserir`) das vendas recebidas neste caixa: usa a devolução ESTORNO do ERP, devolve em dinheiro da gaveta (`turno.contaId`) só o que já saiu da loja, e a saída entra no caixa do aparelho como entrada negativa (o esperado cai junto).
 
 Frete do PDV: receita reconhecida junto com a 1ª minuta de ENTREGA entregue (`contabilizarReceitaMinuta`), só para pedidos do PDV.
-Nota fiscal: o caixa só escolhe; a emissão é do módulo Fiscal (a fazer).
+Documento: o caixa escolhe **Controle interno** (padrão, sem nota), **NFC-e** ou **NF-e** (`PedidoVenda.documentoFiscal`). NF-e: depois de receber, o botão "Emitir NF-e no Fiscal" abre Fiscal › Notas emitidas com o pedido escolhido (`?pedido=&numero=`). O rascunho nasce do pedido (com o CPF da nota), mas os itens se editam livremente (descrição, unidade, quantidade, preço, tirar item, frete) e **nada volta** para pedido, estoque ou financeiro: a nota às vezes precisa de valores diferentes para atender norma fiscal. NFC-e ainda não tem emissão no ERP (fica registrada no pedido).
 
 ## Partes
 - **Balcão** (`/balcao`, app instalável): emite o pedido, com ou sem internet.

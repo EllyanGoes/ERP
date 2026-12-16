@@ -59,7 +59,8 @@ export async function rascunhoDoPedido(p: { empresaId: string; pedidoVendaId: st
     if (ibge) await db.cliente.update({ where: { id: c.id }, data: { codigoMunicipioIBGE: ibge } });
   }
   const dest: DestSnapshot = {
-    nome: c.razaoSocial, cpfCnpj: c.cpfCnpj ? somenteDigitos(c.cpfCnpj) : null, ie: c.ie ? somenteDigitos(c.ie) : null,
+    // PDV: CPF/CNPJ informado só para a nota (consumidor final sem cadastro).
+    nome: c.razaoSocial, cpfCnpj: pedido.cpfNota ? somenteDigitos(pedido.cpfNota) : c.cpfCnpj ? somenteDigitos(c.cpfCnpj) : null, ie: c.ie ? somenteDigitos(c.ie) : null,
     indIE: c.indIE ?? 9, email: c.email ?? null,
     endereco: c.logradouro && c.cidade && c.estado
       ? { logradouro: c.logradouro, numero: c.numero || "SN", complemento: null, bairro: c.bairro || "", municipio: c.cidade, uf: c.estado, cep: somenteDigitos(c.cep), codigoMunicipioIBGE: ibge ?? "" }
@@ -131,6 +132,42 @@ async function refazerTotais(notaId: string, mensagens: string[] = []) {
   });
 }
 
+export type ItemNotaEditado = { id: string; descricao: string; unidade: string; quantidade: number; vUnitario: number; vDesconto: number };
+
+/**
+ * Edita os itens do rascunho (descrição, unidade, quantidade, preço, desconto) e
+ * o frete. Os valores da NOTA são só fiscais: às vezes precisam diferir do pedido
+ * para atender norma fiscal (unidade tributável, preço por unidade). Nada volta
+ * para o pedido, o estoque ou o financeiro. Item fora da lista é removido.
+ */
+export async function editarItensNota(notaId: string, itens: ItemNotaEditado[], vFrete?: number) {
+  const nota = await db.notaFiscal.findUnique({ where: { id: notaId }, include: { itens: true } });
+  if (!nota) throw new EmissaoError("Nota não encontrada.");
+  if (!["EM_DIGITACAO", "REJEITADA"].includes(nota.status)) throw new EmissaoError("Só dá para editar os itens de nota em digitação ou rejeitada.");
+  if (itens.length === 0) throw new EmissaoError("A nota precisa de pelo menos um item.");
+  const ids = new Set(nota.itens.map((i) => i.id));
+  for (const i of itens) {
+    if (!ids.has(i.id)) throw new EmissaoError("Item não pertence a esta nota.");
+    if (!i.descricao.trim() || !i.unidade.trim()) throw new EmissaoError("Todo item precisa de descrição e unidade.");
+    if (!(i.quantidade > 0) || !(i.vUnitario > 0)) throw new EmissaoError(`Item "${i.descricao}": quantidade e valor unitário precisam ser maiores que zero.`);
+    if (i.vDesconto < 0 || i.vDesconto > r2(i.quantidade * i.vUnitario)) throw new EmissaoError(`Item "${i.descricao}": desconto maior que o total do item.`);
+  }
+  const ficam = new Set(itens.map((i) => i.id));
+  await db.$transaction([
+    db.notaFiscalItem.deleteMany({ where: { notaFiscalId: notaId, id: { notIn: Array.from(ficam) } } }),
+    ...itens.map((i, k) => db.notaFiscalItem.update({
+      where: { id: i.id },
+      data: {
+        ordem: k + 1, descricao: i.descricao.trim().slice(0, 120), unidade: i.unidade.trim().toUpperCase().slice(0, 6),
+        quantidade: i.quantidade, vUnitario: i.vUnitario, vDesconto: r2(i.vDesconto), vTotal: r2(i.quantidade * i.vUnitario),
+      },
+    })),
+    ...(vFrete != null && vFrete >= 0 ? [db.notaFiscal.update({ where: { id: notaId }, data: { vFrete: r2(vFrete) } })] : []),
+  ]);
+  // Tributos dependem dos valores: refaz pelas regras (sem operação, só os totais).
+  await recalcularTributos(notaId).catch(() => refazerTotais(notaId));
+}
+
 /** O que falta para a nota poder ser transmitida (lista vazia = pronta). */
 export function pendenciasDaNota(nota: { destSnapshot: unknown; itens: { ordem: number; descricao: string; ncm: string; cfop: string; cstIcms: string | null }[] }) {
   const p: string[] = [];
@@ -159,8 +196,9 @@ export async function recarregarCadastros(notaId: string) {
     if (c) {
       let ibge = c.codigoMunicipioIBGE;
       if (!ibge) { ibge = await codigoIbge(c.cidade, c.estado); if (ibge) await db.cliente.update({ where: { id: c.id }, data: { codigoMunicipioIBGE: ibge } }); }
+      const cpfNota = nota.pedidoVendaId ? (await db.pedidoVenda.findUnique({ where: { id: nota.pedidoVendaId }, select: { cpfNota: true } }))?.cpfNota : null;
       const dest: DestSnapshot = {
-        nome: c.razaoSocial, cpfCnpj: c.cpfCnpj ? somenteDigitos(c.cpfCnpj) : null, ie: c.ie ? somenteDigitos(c.ie) : null, indIE: c.indIE ?? 9, email: c.email ?? null,
+        nome: c.razaoSocial, cpfCnpj: cpfNota ? somenteDigitos(cpfNota) : c.cpfCnpj ? somenteDigitos(c.cpfCnpj) : null, ie: c.ie ? somenteDigitos(c.ie) : null, indIE: c.indIE ?? 9, email: c.email ?? null,
         endereco: c.logradouro && c.cidade && c.estado ? { logradouro: c.logradouro, numero: c.numero || "SN", complemento: null, bairro: c.bairro || "", municipio: c.cidade, uf: c.estado, cep: somenteDigitos(c.cep), codigoMunicipioIBGE: ibge ?? "" } : null,
       };
       await db.notaFiscal.update({ where: { id: notaId }, data: { destSnapshot: dest as unknown as Prisma.InputJsonValue } });

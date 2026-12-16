@@ -55,7 +55,7 @@ const schema = z.object({
   // Caixa do PDV aberto neste aparelho (PdvTurno).
   pdvTurnoId: z.string().uuid().optional().nullable(),
   // Nota escolhida pelo caixa (PDV). A emissão é do módulo Fiscal.
-  documentoFiscal: z.enum(["NFCE", "NFE"]).optional().nullable(),
+  documentoFiscal: z.enum(["INTERNO", "NFCE", "NFE"]).optional().nullable(),
 });
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
