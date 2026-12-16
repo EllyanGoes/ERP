@@ -149,6 +149,7 @@ export default function Balcao() {
         <h1 className="text-lg font-bold">{dados ? dados.terminal.nome : "Balcão"}</h1>
         <SeloRede rede={rede} />
         <div className="flex-1" />
+        {dados && <BotaoInstalar />}
         {dados && (
           <button type="button" className={SECUNDARIO} onClick={() => setTela(tela.t === "pedidos" ? { t: "venda" } : { t: "pedidos" })}>
             {tela.t === "pedidos" ? "Voltar à venda" : pendentes === 0 ? "Pedidos" : pendentes === 1 ? "1 pedido para enviar" : `${pendentes} pedidos para enviar`}
@@ -158,6 +159,32 @@ export default function Balcao() {
       {corpo}
     </div>
   );
+}
+
+type AvisoInstalar = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+type JanelaInstalavel = Window & { __instalarBalcao?: AvisoInstalar };
+
+/** Instala o balcão como programa do computador ou celular. Some depois de instalado. */
+function BotaoInstalar() {
+  const [pode, setPode] = useState(false);
+  useEffect(() => {
+    const ver = () => setPode(!!(window as JanelaInstalavel).__instalarBalcao);
+    const instalou = () => { (window as JanelaInstalavel).__instalarBalcao = undefined; setPode(false); };
+    ver();
+    window.addEventListener("balcao-instalavel", ver);
+    window.addEventListener("appinstalled", instalou);
+    return () => { window.removeEventListener("balcao-instalavel", ver); window.removeEventListener("appinstalled", instalou); };
+  }, []);
+  if (!pode) return null;
+  async function instalar() {
+    const w = window as JanelaInstalavel;
+    const aviso = w.__instalarBalcao;
+    if (!aviso) return;
+    w.__instalarBalcao = undefined; // o navegador só aceita usar cada aviso uma vez
+    setPode(false);
+    await aviso.prompt();
+  }
+  return <button type="button" className={SECUNDARIO} onClick={instalar}>Instalar neste aparelho</button>;
 }
 
 function Centro({ children }: { children: React.ReactNode }) {

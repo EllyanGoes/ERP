@@ -86,7 +86,7 @@ export default function BalcaoConfigPage() {
           <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
             <li>No aparelho, entre no ERP na empresa certa e abra o balcão, com internet.</li>
             <li>Dê um nome ao aparelho e espere os produtos aparecerem.</li>
-            <li>No Chrome ou Edge, use o ícone de instalar na barra de endereço. No celular, use o menu e toque em &quot;Adicionar à tela inicial&quot;.</li>
+            <li>Clique em &quot;Instalar neste aparelho&quot;, no alto do balcão. Se o botão não aparecer, use o menu do Chrome ou do Edge e escolha instalar, ou &quot;Adicionar à tela inicial&quot; no iPhone.</li>
           </ol>
         </section>
 

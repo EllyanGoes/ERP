@@ -8,5 +8,11 @@ export const metadata: Metadata = { title: "Balcão", manifest: "/balcao.webmani
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1d4ed8" };
 
 export default function BalcaoPage() {
-  return <Balcao />;
+  return (
+    <>
+      {/* O navegador avisa uma vez só que dá para instalar, e pode ser antes do React. */}
+      <script dangerouslySetInnerHTML={{ __html: "addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__instalarBalcao=e;dispatchEvent(new Event('balcao-instalavel'))})" }} />
+      <Balcao />
+    </>
+  );
 }
