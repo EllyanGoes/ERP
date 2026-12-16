@@ -3,6 +3,9 @@ export const dynamic = "force-dynamic";
 // O pedido entra como ORCAMENTO na fila do Caixa: quem baixa estoque e lança o
 // recebimento é o Caixa (POST /api/pedidos-venda/[id]/balcao). Aqui não há
 // estoque, financeiro nem contabilidade.
+// Com `recebimento` (o aparelho já recebeu o dinheiro), chama essa mesma rota do
+// Caixa logo depois de gravar. Se ela recusar, o pedido fica na fila marcado
+// "já recebido", com o motivo: dinheiro recebido nunca se perde em silêncio.
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -13,7 +16,8 @@ import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
 import { notifyPedidoVendaCriado } from "@/lib/notify-pedido-venda";
 import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
-import { erro, limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
+import { POST as receberNoCaixa } from "@/app/api/pedidos-venda/[id]/balcao/route";
+import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
 
 const schema = z.object({
   chave: z.string().uuid(),
@@ -27,6 +31,14 @@ const schema = z.object({
   forma: z.string().min(1).nullable(),
   prazo: z.boolean(),
   observacoes: z.string().max(500).nullable(),
+  recebimento: z.object({
+    recebidoEm: z.string().datetime(),
+    localEstoqueId: z.string().min(1),
+    pagamentos: z.array(z.object({
+      forma: z.string().min(1), valor: z.number().min(0).max(99_999_999), troco: z.boolean(),
+      contaBancariaId: z.string().nullable(), maquinetaId: z.string().nullable(),
+    })).max(10),
+  }).optional(),
   waConversaId: z.string().min(1).max(64).nullable().optional(),
   itens: z.array(z.object({
     itemId: z.string().min(1),
@@ -38,8 +50,38 @@ const schema = z.object({
 });
 
 type Gravado = { id: string; numero: string; empresaId: string };
-const resposta = (p: Gravado, aviso: string | null, status: number) =>
-  NextResponse.json({ data: { id: p.id, numero: p.numero, aviso } }, { status });
+type Recebimento = NonNullable<z.infer<typeof schema>["recebimento"]>;
+
+async function jaRecebido(pedidoId: string): Promise<boolean> {
+  const [pagos, abatidos] = await Promise.all([
+    db.contaReceber.count({ where: { pedidoVendaId: pedidoId, status: "PAGA" } }),
+    db.creditoClienteUso.count({ where: { pedidoVendaId: pedidoId } }),
+  ]);
+  return pagos + abatidos > 0;
+}
+
+/** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
+async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number) {
+  const ok = (conferir: string | null = null) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir } }, { status });
+  if (!rec || (await jaRecebido(p.id))) return ok();
+  const r = await receberNoCaixa(
+    new NextRequest(new URL(`/api/pedidos-venda/${p.id}/balcao`, req.url), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        localEstoqueId: rec.localEstoqueId, pagamentos: rec.pagamentos, creditoUsado: credito,
+        dataRecebimento: diaSP(new Date(Math.min(Date.parse(rec.recebidoEm), Date.now()))),
+        permitirSaldoNegativo: true, // o material já saiu da loja
+      }),
+    }),
+    { params: { id: p.id } },
+  );
+  // Outro envio da mesma venda pode ter registrado enquanto este esperava.
+  if (r.ok || (await jaRecebido(p.id))) return ok();
+  if (r.status >= 500) return erro("O ERP não conseguiu registrar o recebimento.", 500); // o aparelho tenta de novo
+  const motivo: string = (await r.json().catch(() => null))?.error ?? "O ERP recusou o recebimento.";
+  await db.pedidoVenda.update({ where: { id: p.id }, data: { pdvRecebimento: { ...rec, credito, motivo } } });
+  return ok(`O dinheiro foi recebido aqui, mas falta registrar no ERP: ${motivo}`);
+}
 
 export async function POST(req: NextRequest) {
   const auth = await requireModuloOuPermissao(null, "pdv.vendas.inserir");
@@ -54,12 +96,19 @@ export async function POST(req: NextRequest) {
   const { empresaId } = t.terminal;
   if (!p.numero.startsWith(`B${t.terminal.numero}-`)) return erro("Número não pertence a este aparelho.", 400);
 
+  // O registro do caixa usa a empresa ativa da sessão. Recusa antes de gravar:
+  // o aparelho guarda a venda e envia quando a empresa certa estiver ativa.
+  if (p.recebimento && empresaDaSessao(auth.session) !== empresaId) {
+    return erro("Entre no ERP na empresa deste balcão para enviar as vendas recebidas e toque em Enviar agora.", 409);
+  }
+  if (p.recebimento && p.prazo) return erro("Venda a prazo não tem recebimento no balcão.", 400);
+
   // Reenvio (a resposta anterior se perdeu no caminho): devolve o mesmo pedido.
   const jaGravado = () => db.pedidoVenda.findUnique({
     where: { pdvChave: p.chave }, select: { id: true, numero: true, empresaId: true },
   });
   const existente = await jaGravado();
-  if (existente) return existente.empresaId === empresaId ? resposta(existente, null, 200) : erro("Pedido já enviado por outra empresa.", 409);
+  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito)) : erro("Pedido já enviado por outra empresa.", 409);
 
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
   const condicaoId = p.prazo ? config?.condicaoPrazoId : config?.condicaoVistaId;
@@ -146,6 +195,7 @@ export async function POST(req: NextRequest) {
         valorProdutos: valor,
         valorTotal: valor,
         criadoPor: auth.session.nome,
+        ...(p.recebimento ? { pdvRecebimento: { ...p.recebimento, credito } } : {}),
         itens: {
           create: p.itens.map((l, i) => ({
             empresaId, itemId: l.itemId, quantidade: l.quantidade, precoUnitario: l.precoUnitario,
@@ -165,12 +215,12 @@ export async function POST(req: NextRequest) {
       await db.waContato.update({ where: { id: conversa.contatoId }, data: { clienteId: p.clienteId } }).catch(() => {});
     }
     await notifyPedidoVendaCriado(pedido);
-    return resposta(pedido, aviso, 201);
+    return responder(req, pedido, aviso, 201, p.recebimento, credito);
   } catch (e) {
     // Dois envios simultâneos da mesma venda: o índice único barra o segundo.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       const outro = await jaGravado();
-      if (outro) return resposta(outro, null, 200);
+      if (outro) return responder(req, outro, null, 200, p.recebimento, credito);
     }
     console.error("[POST /api/pdv/pedidos]", e);
     return erro("O ERP não conseguiu gravar o pedido.", 500);

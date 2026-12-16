@@ -11,6 +11,21 @@ export type PdvProduto = {
 };
 export type PdvCliente = { id: string; nome: string; /** fim do CPF/CNPJ, só para distinguir homônimos */ doc: string | null; /** saldo de crédito na última atualização */ credito: number };
 
+/** O que o aparelho precisa para receber sem internet. */
+export type PdvCaixa = {
+  formas: { nome: string; tipo: string }[];
+  contas: { id: string; nome: string; tipo: string }[];
+  /** `tipos`: CARTAO_CREDITO/CARTAO_DEBITO com taxa cadastrada. */
+  maquinetas: { id: string; nome: string; tipos: string[] }[];
+  locais: { id: string; nome: string }[];
+};
+
+export type PdvRecebimento = {
+  recebidoEm: string;
+  localEstoqueId: string;
+  pagamentos: { forma: string; valor: number; troco: boolean; contaBancariaId: string | null; maquinetaId: string | null }[];
+};
+
 /** Tudo que o aparelho guarda para vender sem internet. */
 export type PdvDados = {
   terminal: { id: string; numero: number; nome: string };
@@ -24,6 +39,8 @@ export type PdvDados = {
   condicaoVista: string | null;
   condicaoPrazo: string | null;
   formas: string[];
+  /** null = este usuário não recebe pagamento (só emite o pedido). */
+  caixa: PdvCaixa | null;
   produtos: PdvProduto[];
   clientes: PdvCliente[];
   atualizadoEm: string;
@@ -44,6 +61,8 @@ export type PdvPedidoEnvio = {
   forma: string | null;
   prazo: boolean;
   observacoes: string | null;
+  /** Presente quando o pagamento já foi recebido no aparelho. */
+  recebimento?: PdvRecebimento;
   /** Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp). */
   waConversaId?: string | null;
   itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number }[];
@@ -58,6 +77,8 @@ export type PdvPedidoLocal = {
   total: number;
   numeroErp?: string;
   aviso?: string;
+  /** Enviado, mas o ERP não registrou o recebimento: o caixa confere. */
+  conferir?: string;
   erro?: string;
   enviadoEm?: string;
 };

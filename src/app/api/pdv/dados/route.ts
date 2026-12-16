@@ -1,13 +1,13 @@
 export const dynamic = "force-dynamic";
 // Pacote que o balcão guarda no aparelho para vender sem internet.
 import { NextRequest, NextResponse } from "next/server";
-import { requireModuloOuPermissao } from "@/lib/permissions";
+import { requireModuloOuPermissao, temPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { whereClientesDasEmpresas } from "@/lib/clientes-escopo";
 import { decimalToNumber } from "@/lib/utils";
 import { round2 } from "@/lib/pdv/calculo";
 import { limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
-import type { PdvDados } from "@/lib/pdv/tipos";
+import type { PdvCaixa, PdvDados } from "@/lib/pdv/tipos";
 
 export async function GET(req: NextRequest) {
   const auth = await requireModuloOuPermissao(null, "pdv.vendas.inserir");
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     db.empresa.findUniqueOrThrow({ where: { id: empresaId } }),
     db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { nome: true } }),
     db.condicaoPagamento.findMany({ where: { id: { in: condIds } }, select: { id: true, nome: true } }),
-    db.formaPagamento.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { nome: true } }),
+    db.formaPagamento.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { nome: true, tipo: true } }),
     db.item.findMany({
       where: { ativo: true, vendavel: true },
       orderBy: { descricao: "asc" },
@@ -47,6 +47,9 @@ export async function GET(req: NextRequest) {
   const saldoDe = new Map(creditos.map((c) => [c.clienteId, round2(decimalToNumber(c._sum.valor) - decimalToNumber(c._sum.valorUsado))]));
   await db.pdvTerminal.update({ where: { id: t.terminal.id }, data: { ultimoAcessoEm: new Date() } });
 
+  const recebe = auth.session.perfil === "ADMIN" || (await temPermissao(auth.session.sub, "pdv.caixa.inserir"));
+  const caixa: PdvCaixa | null = recebe ? await dadosDoCaixa(empresaId, formas) : null;
+
   const condicao = (id: string | null | undefined) => condicoes.find((c) => c.id === id)?.nome ?? null;
   const data: PdvDados = {
     terminal: { id: t.terminal.id, numero: t.terminal.numero, nome: t.terminal.nome },
@@ -63,6 +66,7 @@ export async function GET(req: NextRequest) {
     condicaoVista: condicao(config?.condicaoVistaId),
     condicaoPrazo: condicao(config?.condicaoPrazoId),
     formas: formas.map((f) => f.nome),
+    caixa,
     produtos: itens.map((i) => ({
       id: i.id, codigo: i.codigo, descricao: i.descricao,
       ...(precos.get(i.id) ?? { preco: decimalToNumber(i.precoVenda), descontoPct: 0 }),
@@ -83,4 +87,19 @@ export async function GET(req: NextRequest) {
     atualizadoEm: new Date().toISOString(),
   };
   return NextResponse.json({ data });
+}
+
+async function dadosDoCaixa(empresaId: string, formas: { nome: string; tipo: string }[]): Promise<PdvCaixa> {
+  const [contas, maquinetas, locais] = await Promise.all([
+    db.contaBancaria.findMany({ where: { empresaId, ativo: true, compensacao: false }, orderBy: { nome: "asc" }, select: { id: true, nome: true, tipo: true } }),
+    db.maquineta.findMany({
+      where: { empresaId, ativo: true, administradora: { ativo: true } }, orderBy: { nome: "asc" },
+      select: { id: true, nome: true, taxas: { select: { tipoForma: true } } },
+    }),
+    db.localEstoque.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
+  ]);
+  return {
+    formas: formas.map((f) => ({ nome: f.nome, tipo: f.tipo })), contas, locais,
+    maquinetas: maquinetas.map((m) => ({ id: m.id, nome: m.nome, tipos: m.taxas.map((t) => String(t.tipoForma)) })),
+  };
 }

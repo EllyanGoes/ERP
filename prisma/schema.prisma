@@ -2768,6 +2768,9 @@ model PedidoVenda {
   // duplica a venda) e o número provisório impresso no comprovante (B1-0042).
   pdvChave             String?       @unique
   pdvNumero            String?
+  // Pagamento recebido no aparelho sem internet, como veio de lá. Se o registro
+  // no caixa falhou, traz `motivo` e o pedido fica na fila para conferência.
+  pdvRecebimento       Json?
   // Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp › Fazer pedido no Balcão).
   waConversaId         String?
 
