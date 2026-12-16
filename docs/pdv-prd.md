@@ -4,6 +4,7 @@
 - **Balcão** (`/balcao`, app instalável): emite o pedido, com ou sem internet.
 - **Caixa** (`/pdv`): recebe, baixa estoque, lança o financeiro. Exige internet.
 - **Receber no balcão**: quem tem `pdv.caixa.inserir` recebe no próprio aparelho, com ou sem internet.
+- **Fechamentos** (`/pdv/fechamentos`): caixas abertos e fechados, com a diferença.
 - **Crédito de Clientes** (`/pdv/creditos`): adiantamento, conta corrente, troca/devolução e extrato.
 - **Configuração** (`/pdv/balcao`): padrões por empresa (`PdvConfig`) e aparelhos (`PdvTerminal`).
 
@@ -24,8 +25,23 @@
 - Crédito do cliente não é usado offline, para não gastar o mesmo saldo em dois lugares.
 - O estoque mostrado desconta o que o aparelho entregou desde a última atualização.
 
+## Abertura e fechamento de caixa
+- O caixa (`PdvTurno`) é do aparelho: Balcão e tela Caixa no mesmo navegador usam a mesma gaveta. Vive no IndexedDB e funciona sem internet.
+- Receber pelo PDV exige caixa aberto. O balcão grava a venda e a entrada no caixa na mesma transação.
+- `POST /api/pdv/turnos` recebe o caixa inteiro e grava só o que falta: reenvio não duplica.
+- Sangria ou suprimento com outra conta vira transferência (`TRANSFERENCIA_CAIXA`). Sem conta ("cofre" ou gasto já lançado), não mexe no financeiro.
+- Conta de destino desativada não perde o movimento: fica com `pendencia`.
+- Esperado = troco inicial + dinheiro recebido (sem o troco) + suprimentos - sangrias. O operador conta antes de ver o esperado; diferença exige explicação.
+- A diferença só é registrada. Não há lançamento automático de falta ou sobra.
+- `PedidoVenda.pdvTurnoId` e `CreditoCliente.pdvTurnoId` permitem comparar o dinheiro do aparelho com o do ERP em Fechamentos.
+
+## Várias lojas
+- Loja com gestão própria = empresa do grupo. Aparelhos, caixas, preços, estoque, crédito e padrões já são por empresa.
+- Fechamentos mostra todas as empresas do usuário; quem tem acesso a uma só vê a dela.
+- Filial da mesma empresa ainda não é diferenciada no PDV.
+
 ## Tela do balcão
-- Dois formatos, escolhidos no aparelho (`localStorage`): cartões ou lista (grade digitada pelo teclado).
+- Lista digitada pelo teclado: busca, Enter adiciona e vai para a quantidade, Enter volta para a busca.
 - Estoque = saldo próprio da empresa nos locais ativos, na última atualização. Passar do estoque avisa, mas não impede: quem confirma é o caixa.
 
 ## Desconto
@@ -43,7 +59,7 @@
 - Cancelar ou excluir a venda devolve o crédito ao cliente.
 
 ## Permissões
-`pdv.vendas.inserir`, `pdv.caixa.ver|inserir`, `pdv.desconto.inserir`, `pdv.creditos.ver|inserir|excluir`, `pdv.configuracao.ver|editar`.
+`pdv.vendas.inserir`, `pdv.caixa.ver|inserir`, `pdv.fechamentos.ver`, `pdv.desconto.inserir`, `pdv.creditos.ver|inserir|excluir`, `pdv.configuracao.ver|editar`.
 
 ## Fora desta versão
-NFC-e, sincronização entre aparelhos sem internet, crédito pago em cartão, abertura/fechamento de caixa e sangria.
+NFC-e, sincronização entre aparelhos sem internet, crédito pago em cartão e lançamento automático da diferença de caixa.

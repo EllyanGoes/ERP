@@ -90,6 +90,7 @@ const schema = z.object({
   forma: z.string().min(1, "Escolha a forma de pagamento"),
   contaBancariaId: z.string().min(1, "Escolha a conta que recebeu o dinheiro"),
   observacoes: z.string().max(300).nullable().optional(),
+  pdvTurnoId: z.string().uuid().nullable().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -128,7 +129,7 @@ export async function POST(req: NextRequest) {
     await db.$transaction([
       db.creditoCliente.create({
         data: {
-          id: d.chave, empresaId, numero, clienteId: d.clienteId, origem: d.origem, forma: d.forma, valor,
+          id: d.chave, empresaId, numero, clienteId: d.clienteId, origem: d.origem, forma: d.forma, valor, pdvTurnoId: d.pdvTurnoId ?? null,
           observacoes: d.observacoes?.trim() || null, criadoPor: auth.session.nome,
         },
       }),

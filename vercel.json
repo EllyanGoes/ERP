@@ -2,7 +2,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/modulo-pdv": false,
-      "feat/pdv-caixa-offline": false
+      "feat/pdv-caixa-offline": false,
+      "feat/pdv-abertura-fechamento": false
     }
   },
   "crons": [

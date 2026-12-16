@@ -51,6 +51,8 @@ const schema = z.object({
   creditoUsado: z.coerce.number().optional().nullable(),
   // Confirma a venda mesmo deixando o estoque negativo (o front avisa e reenvia).
   permitirSaldoNegativo: z.boolean().optional(),
+  // Caixa do PDV aberto neste aparelho (PdvTurno).
+  pdvTurnoId: z.string().uuid().optional().nullable(),
 });
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
@@ -307,6 +309,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           dataEntrega: dataRecebimento ? hoje : (pedido.dataEntrega ?? hoje),
           ...(semBaixa ? {} : { dataConclusao: hoje }),
           ...(formasResumo ? { formaPagamento: formasResumo } : {}),
+          ...(parsed.data.pdvTurnoId ? { pdvTurnoId: parsed.data.pdvTurnoId } : {}),
           // À ordem marcada no caixa: grava a origem (e preço de transferência)
           // p/ o pedido de entrega ser criado na origem (espelharEntregaTriangular).
           ...(origemBody && !pedido.estoqueOrigemEmpresaId

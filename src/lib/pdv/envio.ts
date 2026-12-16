@@ -1,6 +1,6 @@
 // Envio da fila do balcão. Pode repetir à vontade: o servidor reconhece a chave
 // do pedido e devolve o mesmo PV em vez de criar outro.
-import { atualizarPedido, listarPedidos } from "./banco";
+import { atualizarPedido, listarPedidos, listarTurnos, mudarTurno } from "./banco";
 
 export type ResultadoEnvio = "ok" | "offline" | "login";
 
@@ -25,7 +25,31 @@ export function enviarPendentes(incluirErros = false): Promise<ResultadoEnvio> {
   return (emCurso ??= enviar(incluirErros).finally(() => { emCurso = null; }));
 }
 
+/**
+ * Copia ao ERP os caixas com mudança (o documento inteiro; o servidor grava só o
+ * que falta). Uma recusa não some com nada: fica pendente e tenta de novo.
+ */
+export async function enviarTurnos(): Promise<ResultadoEnvio> {
+  for (const t of (await listarTurnos()).reverse()) {
+    if (t.rev === t.revEnviada) continue;
+    const { rev, chave, empresaId, aparelho, contaId, operador, abertoEm, inicial, movimentos, fechamento } = t;
+    const envio = { chave, empresaId, aparelho, contaId, operador, abertoEm, inicial, movimentos, fechamento };
+    const res = await chamar("/api/pdv/turnos", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(envio),
+    });
+    if (!res) return "offline";
+    if (res.status === 401) return "login";
+    const j = await res.json().catch(() => null);
+    if (res.ok && j?.data?.ok) await mudarTurno(t.chave, (x) => ({ ...x, revEnviada: rev, erro: undefined }));
+    else if (res.status >= 400 && res.status < 500) await mudarTurno(t.chave, (x) => ({ ...x, erro: j?.error ?? "O ERP recusou este caixa." }));
+    else return "offline";
+  }
+  return "ok";
+}
+
 async function enviar(incluirErros: boolean): Promise<ResultadoEnvio> {
+  const turnos = await enviarTurnos();
+  if (turnos !== "ok") return turnos;
   const fila = (await listarPedidos())
     .filter((p) => p.situacao === "PENDENTE" || (incluirErros && p.situacao === "ERRO"))
     .reverse();

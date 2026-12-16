@@ -2016,6 +2016,7 @@ model Empresa {
   manutPlanos                   ManutPlano[]
   pdvConfig                     PdvConfig?
   pdvTerminais                  PdvTerminal[]
+  pdvTurnos                     PdvTurno[]
 }
 
 model EnderecoEstoque {
@@ -2771,8 +2772,12 @@ model PedidoVenda {
   // Pagamento recebido no aparelho sem internet, como veio de lá. Se o registro
   // no caixa falhou, traz `motivo` e o pedido fica na fila para conferência.
   pdvRecebimento       Json?
+  // Caixa (PdvTurno) aberto quando o pagamento foi recebido. Sem FK: a venda
+  // offline pode chegar antes do caixa dela.
+  pdvTurnoId           String?
 
   @@unique([empresaId, numero])
+  @@index([pdvTurnoId])
   @@index([clienteId])
   @@index([clienteFinalId])
   @@index([dataEmissao])
@@ -2916,9 +2921,11 @@ model CreditoCliente {
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
   criadoPor         String?
+  pdvTurnoId        String? // caixa do PDV em que o dinheiro entrou (sem FK)
   usos              CreditoClienteUso[]
 
   @@unique([empresaId, numero])
+  @@index([pdvTurnoId])
   @@index([clienteId])
   @@index([status])
 }
@@ -8340,4 +8347,47 @@ model PdvTerminal {
   empresa        Empresa   @relation(fields: [empresaId], references: [id])
 
   @@unique([empresaId, numero])
+}
+
+// PDV: um caixa aberto, da abertura ao fechamento. Nasce no aparelho (o id é a
+// chave gerada lá) e pode chegar aqui horas depois. `esperado` é a conta feita
+// no aparelho no fechamento; a diferença é contado - esperado.
+model PdvTurno {
+  id         String              @id
+  empresaId  String
+  aparelho   String
+  contaId    String // conta tipo CAIXA que representa a gaveta
+  usuarioId  String
+  operador   String
+  abertoEm   DateTime
+  inicial    Decimal             @db.Decimal(15, 2)
+  fechadoEm  DateTime?
+  fechadoPor String?
+  esperado   Decimal?            @db.Decimal(15, 2)
+  contado    Decimal?            @db.Decimal(15, 2)
+  formas     Json? // recebido por forma: [{ forma, valor }]
+  observacao String?
+  createdAt  DateTime            @default(now())
+  empresa    Empresa             @relation(fields: [empresaId], references: [id])
+  movimentos PdvTurnoMovimento[]
+
+  @@index([empresaId, abertoEm])
+}
+
+// Sangria (tira da gaveta) ou suprimento (põe). Com `contaId`, é transferência
+// entre contas; sem, o dinheiro não mudou de conta (cofre, troco).
+model PdvTurnoMovimento {
+  id           String   @id
+  turnoId      String
+  tipo         String // SANGRIA | SUPRIMENTO
+  valor        Decimal  @db.Decimal(15, 2)
+  motivo       String
+  contaId      String?
+  operador     String
+  feitoEm      DateTime
+  lancamentoId String? // perna de origem da transferência
+  pendencia    String? // por que a transferência não foi lançada
+  turno        PdvTurno @relation(fields: [turnoId], references: [id], onDelete: Cascade)
+
+  @@index([turnoId])
 }

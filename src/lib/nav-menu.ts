@@ -201,6 +201,7 @@ export const mainModules: Module[] = [
     sections: [
       { kind: "Processos", items: [
         { href: "/pdv",        label: "Caixa",  icon: Receipt, exact: true },
+        { href: "/pdv/fechamentos", label: "Fechamentos", icon: Calculator },
         { href: "/pdv/creditos", label: "Crédito de Clientes", icon: Wallet },
         { href: "/pdv/balcao", label: "Balcão", icon: Monitor },
         { href: "/pdv/whatsapp", label: "WhatsApp", icon: MessageCircle },

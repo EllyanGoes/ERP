@@ -10,6 +10,9 @@ import DevolucaoButton from "@/components/pedidos-venda/DevolucaoButton";
 import { useTabTitle } from "@/lib/tabs-context";
 import { useSession } from "@/lib/session-context";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
+import { mudarTurno } from "@/lib/pdv/banco";
+import { useTurno } from "@/components/pdv/CaixaDoTurno";
+import type { TurnoEntrada } from "@/lib/pdv/tipos";
 
 type Cliente = { id: string; nome: string; doc: string | null; saldo: number };
 type Linha = { id: string; tipo: string; numero: string; data: string; valor: number; cancelado: boolean; observacoes: string | null; forma: string | null; podeEstornar: boolean };
@@ -52,10 +55,16 @@ export default function CreditosPage() {
   }, []);
   const atualizar = () => { if (sel) void abrir(sel); void listar(q); };
 
+  // Dinheiro que entra ou volta por aqui também é do caixa aberto neste computador.
+  const { turno } = useTurno(user?.activeEmpresaId);
+  const noCaixa = async (e: TurnoEntrada) => { if (turno) await mudarTurno(turno.chave, (t) => (t.fechamento ? null : { ...t, entradas: [...t.entradas, e] })); };
+
   async function estornar(l: Linha) {
     if (!confirm(`Cancelar o crédito ${l.numero} de ${formatBRL(l.valor)}? O valor também sai do caixa.`)) return;
     const res = await fetch(`/api/pdv/creditos/${l.id}/estornar`, { method: "POST" }).catch(() => null);
-    if (!res?.ok) setErro((await res?.json().catch(() => null))?.error ?? "Não foi possível cancelar.");
+    const j = await res?.json().catch(() => null);
+    if (!res?.ok) setErro(j?.error ?? "Não foi possível cancelar.");
+    else if (l.forma) await noCaixa({ ref: l.id, forma: l.forma, valor: -l.valor, dinheiro: !!j?.dinheiro });
     atualizar();
   }
 
@@ -88,7 +97,7 @@ export default function CreditosPage() {
                 <h2 className="text-lg font-bold">{sel.nome}</h2>
                 <div className="text-right"><p className="text-sm text-muted-foreground">Saldo disponível</p><p className="text-3xl font-bold tabular-nums">{formatBRL(det.saldo)}</p></div>
               </div>
-              {pode("inserir") && <NovoCredito key={sel.id} clienteId={sel.id} feito={atualizar} />}
+              {pode("inserir") && <NovoCredito key={sel.id} clienteId={sel.id} turnoId={turno?.chave ?? null} noCaixa={noCaixa} feito={atualizar} />}
               {pode("inserir") && det.vendas.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="font-semibold">Troca ou devolução</h3>
@@ -131,7 +140,7 @@ export default function CreditosPage() {
   );
 }
 
-function NovoCredito({ clienteId, feito }: { clienteId: string; feito: () => void }) {
+function NovoCredito({ clienteId, turnoId, noCaixa, feito }: { clienteId: string; turnoId: string | null; noCaixa: (e: TurnoEntrada) => Promise<void>; feito: () => void }) {
   const [origem, setOrigem] = useState<"ADIANTAMENTO" | "CONTA_CORRENTE">("ADIANTAMENTO");
   const [valor, setValor] = useState("");
   const [forma, setForma] = useState("");
@@ -162,10 +171,11 @@ function NovoCredito({ clienteId, feito }: { clienteId: string; feito: () => voi
     try {
       const res = await fetch("/api/pdv/creditos", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chave: chave.current, clienteId, origem, valor: v, forma, contaBancariaId: conta, observacoes: obs || null }),
+        body: JSON.stringify({ chave: chave.current, clienteId, origem, valor: v, forma, contaBancariaId: conta, observacoes: obs || null, pdvTurnoId: turnoId }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setMsg({ ok: false, texto: j.error ?? "Não foi possível lançar." }); return; }
+      await noCaixa({ ref: chave.current, forma, valor: v, dinheiro: formas.find((f) => f.nome === forma)?.tipo === "DINHEIRO" });
       chave.current = crypto.randomUUID();
       setValor(""); setObs("");
       setMsg({ ok: true, texto: `Crédito ${j.data.numero} lançado: ${formatBRL(v)}.` });

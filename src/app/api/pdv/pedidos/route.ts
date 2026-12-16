@@ -33,6 +33,7 @@ const schema = z.object({
   observacoes: z.string().max(500).nullable(),
   recebimento: z.object({
     recebidoEm: z.string().datetime(),
+    turnoId: z.string().uuid().optional(),
     localEstoqueId: z.string().min(1),
     pagamentos: z.array(z.object({
       forma: z.string().min(1), valor: z.number().min(0).max(99_999_999), troco: z.boolean(),
@@ -190,7 +191,7 @@ export async function POST(req: NextRequest) {
         valorProdutos: valor,
         valorTotal: valor,
         criadoPor: auth.session.nome,
-        ...(p.recebimento ? { pdvRecebimento: { ...p.recebimento, credito } } : {}),
+        ...(p.recebimento ? { pdvRecebimento: { ...p.recebimento, credito }, pdvTurnoId: p.recebimento.turnoId ?? null } : {}),
         itens: {
           create: p.itens.map((l, i) => ({
             empresaId, itemId: l.itemId, quantidade: l.quantidade, precoUnitario: l.precoUnitario,

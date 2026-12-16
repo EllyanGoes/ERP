@@ -1,20 +1,24 @@
-// Banco local do balcão (IndexedDB). Sem dependência: dois armazéns — "meta"
-// (dados para vender, sequência) e "pedidos" (fila de envio).
+// Banco local do balcão (IndexedDB). Sem dependência: "meta" (dados para vender,
+// sequência), "pedidos" (fila de envio) e "turnos" (caixa aberto e fechados).
 import { numeroBalcao } from "./calculo";
-import type { PdvDados, PdvPedidoLocal } from "./tipos";
+import type { PdvDados, PdvPedidoLocal, PdvTurnoLocal, TurnoEntrada } from "./tipos";
 
 const NOME = "erp-balcao";
-const VERSAO = 1;
+const VERSAO = 2;
 const GUARDAR_ENVIADOS_MS = 7 * 86_400_000;
+const GUARDAR_TURNOS_MS = 30 * 86_400_000;
 
 let conexao: Promise<IDBDatabase> | null = null;
 
 function abrir(): Promise<IDBDatabase> {
   return (conexao ??= new Promise<IDBDatabase>((ok, falha) => {
     const req = indexedDB.open(NOME, VERSAO);
-    req.onupgradeneeded = () => {
-      req.result.createObjectStore("meta");
-      req.result.createObjectStore("pedidos", { keyPath: "chave" });
+    req.onupgradeneeded = (e) => {
+      if (e.oldVersion < 1) {
+        req.result.createObjectStore("meta");
+        req.result.createObjectStore("pedidos", { keyPath: "chave" });
+      }
+      if (e.oldVersion < 2) req.result.createObjectStore("turnos", { keyPath: "chave" });
     };
     req.onsuccess = () => {
       req.result.onversionchange = () => { req.result.close(); conexao = null; };
@@ -53,14 +57,21 @@ export async function listarPedidos(): Promise<PdvPedidoLocal[]> {
 
 /**
  * Numera e grava a venda numa transação só: ou o pedido existe com o seu
- * número, ou nada mudou. Duas abas abertas não repetem número.
+ * número, ou nada mudou. Duas abas abertas não repetem número. Se a venda foi
+ * recebida, o dinheiro entra no caixa aberto na mesma transação.
  */
 export async function salvarVenda(
   terminalNumero: number,
   montar: (numero: string) => PdvPedidoLocal,
+  caixa?: { turno: string; entradas: TurnoEntrada[] },
 ): Promise<PdvPedidoLocal> {
-  const tx = (await abrir()).transaction(["meta", "pedidos"], "readwrite", { durability: "strict" });
+  const tx = (await abrir()).transaction(["meta", "pedidos", "turnos"], "readwrite", { durability: "strict" });
   const fim = concluir(tx);
+  if (caixa) {
+    const turno = (await pedir(tx.objectStore("turnos").get(caixa.turno))) as PdvTurnoLocal | undefined;
+    if (!turno || turno.fechamento) { tx.abort(); await fim.catch(() => {}); throw new CaixaFechadoError(); }
+    tx.objectStore("turnos").put({ ...turno, entradas: [...turno.entradas, ...caixa.entradas] });
+  }
   const meta = tx.objectStore("meta");
   const chaveSeq = `seq:${terminalNumero}`;
   const seq = ((await pedir(meta.get(chaveSeq))) ?? 0) + 1;
@@ -92,4 +103,39 @@ export async function limparEnviados(): Promise<void> {
   for (const p of await listarPedidos()) {
     if (p.situacao === "ENVIADO" && p.enviadoEm && Date.parse(p.enviadoEm) < limite) await excluirPedido(p.chave);
   }
+  const antigos = (await listarTurnos()).filter((t) => t.fechamento && t.rev === t.revEnviada && Date.parse(t.fechamento.fechadoEm) < Date.now() - GUARDAR_TURNOS_MS);
+  if (antigos.length === 0) return;
+  const tx = (await abrir()).transaction("turnos", "readwrite");
+  for (const t of antigos) tx.objectStore("turnos").delete(t.chave);
+  await concluir(tx);
+}
+
+export class CaixaFechadoError extends Error {}
+
+/** Do mais novo ao mais antigo. */
+export async function listarTurnos(): Promise<PdvTurnoLocal[]> {
+  const db = await abrir();
+  const lista = (await pedir(db.transaction("turnos").objectStore("turnos").getAll())) as PdvTurnoLocal[];
+  return lista.sort((a, b) => b.abertoEm.localeCompare(a.abertoEm));
+}
+
+/** Abre o caixa. Se outra aba já abriu, fica com o que existe. */
+export async function abrirTurno(novo: PdvTurnoLocal): Promise<void> {
+  const tx = (await abrir()).transaction("turnos", "readwrite", { durability: "strict" });
+  const fim = concluir(tx);
+  const loja = tx.objectStore("turnos");
+  const todos = (await pedir(loja.getAll())) as PdvTurnoLocal[];
+  if (!todos.some((t) => t.empresaId === novo.empresaId && !t.fechamento)) loja.add(novo);
+  await fim;
+}
+
+/** Muda o caixa numa transação só. `mudar` devolve null para não mexer. */
+export async function mudarTurno(chave: string, mudar: (t: PdvTurnoLocal) => PdvTurnoLocal | null): Promise<void> {
+  const tx = (await abrir()).transaction("turnos", "readwrite", { durability: "strict" });
+  const fim = concluir(tx);
+  const loja = tx.objectStore("turnos");
+  const atual = (await pedir(loja.get(chave))) as PdvTurnoLocal | undefined;
+  const novo = atual ? mudar(atual) : null;
+  if (novo) loja.put(novo);
+  await fim;
 }
