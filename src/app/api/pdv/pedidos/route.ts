@@ -36,6 +36,8 @@ const schema = z.object({
   prazo: z.boolean(),
   condicaoId: z.string().min(1).nullable().optional(),
   observacoes: z.string().max(500).nullable(),
+  vendedorId: z.string().min(1).nullable().optional(),
+  comprador: z.string().trim().max(120).nullable().optional(),
   recebimento: z.object({
     recebidoEm: z.string().datetime(),
     turnoId: z.string().uuid().optional(),
@@ -129,7 +131,9 @@ export async function POST(req: NextRequest) {
     condicaoId ? db.condicaoPagamento.findFirst({ where: { id: condicaoId, ...(condicaoId === config?.condicaoVistaId ? {} : { ativo: true, pagamentoAntecipado: false }) }, select: { id: true, nome: true } }) : null,
     db.cliente.findUnique({ where: { id: p.clienteId }, select: { id: true } }),
     db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, descricao: true, precoVenda: true } }),
-    db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true } }),
+    // Vendedor escolhido no pedido; sem escolha (aparelho antigo), o do usuário.
+    (p.vendedorId ? db.vendedor.findFirst({ where: { id: p.vendedorId, ativo: true }, select: { id: true } }) : Promise.resolve(null))
+      .then((v) => v ?? db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true } })),
     precosDoBalcao(config?.tabelaPrecoId ?? null, itemIds),
   ]);
   if (!config?.naturezaFinanceiraId || !condicao) {
@@ -208,6 +212,7 @@ export async function POST(req: NextRequest) {
         necessidadeEntrega: temEntrega ? "ENTREGA" : "RETIRADA",
         modalidade: temEntrega ? "AGENDADA" : "BALCAO",
         cpfNota: cpfNota || null,
+        comprador: p.comprador?.trim() || null,
         documentoFiscal: p.recebimento?.documentoFiscal ?? null,
         dataEmissao: new Date(`${diaSP(vendido)}T00:00:00.000Z`),
         condicaoPagamento: condicao.nome,

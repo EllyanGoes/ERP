@@ -21,6 +21,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
     where: { id: params.id },
     include: {
       cliente: true,
+      vendedor: { select: { id: true, nome: true } },
       // Venda à ordem (triangular): empresa que entrega/baixa e o link entre a
       // venda comercial e o pedido de entrega gerado.
       estoqueOrigemEmpresa: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
