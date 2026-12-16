@@ -59,6 +59,11 @@ export type PdvDados = {
   terminal: { id: string; numero: number; nome: string };
   empresa: NonNullable<PedidoPrintData["empresa"]>;
   vendedor: string | null;
+  /** Vendedores ativos para escolher no pedido; `vendedorId` = o do usuário (padrão). */
+  vendedores?: { id: string; nome: string }[];
+  vendedorId?: string | null;
+  /** Nome da tabela de preço do balcão (null = preço do cadastro). */
+  tabelaPreco?: string | null;
   configurado: boolean;
   permitePrazo: boolean;
   permiteCredito: boolean;
@@ -102,6 +107,10 @@ export type PdvPedidoEnvio = {
   /** Condição escolhida na pré-venda (null = a padrão do balcão). */
   condicaoId?: string | null;
   observacoes: string | null;
+  /** Vendedor que fez a venda (cadastro Vendedor). */
+  vendedorId?: string | null;
+  /** Quem está comprando/retirando pelo cliente (texto livre). */
+  comprador?: string | null;
   /** Presente quando o pagamento já foi recebido no aparelho. */
   recebimento?: PdvRecebimento;
   /** Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp). */

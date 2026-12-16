@@ -20,9 +20,13 @@ export async function GET(req: NextRequest) {
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
   const condIds = [config?.condicaoVistaId, config?.condicaoPrazoId].filter((v): v is string => !!v);
   const permiteCredito = config?.permiteCredito ?? true;
+  const [vendedores, tabela] = await Promise.all([
+    db.vendedor.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
+    config?.tabelaPrecoId ? db.tabelaPreco.findUnique({ where: { id: config.tabelaPrecoId }, select: { codigo: true, descricao: true } }) : null,
+  ]);
   const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques, locais] = await Promise.all([
     db.empresa.findUniqueOrThrow({ where: { id: empresaId } }),
-    db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { nome: true } }),
+    db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true, nome: true } }),
     // À vista do balcão + (se permitido) as condições a prazo ativas do ERP.
     db.condicaoPagamento.findMany({
       where: config?.permitePrazo ? { OR: [{ id: { in: condIds } }, { ativo: true, pagamentoAntecipado: false }] } : { id: { in: condIds } },
@@ -72,6 +76,9 @@ export async function GET(req: NextRequest) {
       cidade: empresa.cidade, estado: empresa.estado, telefone: empresa.telefone,
     },
     vendedor: vendedor?.nome ?? null,
+    vendedores,
+    vendedorId: vendedor?.id ?? null,
+    tabelaPreco: tabela ? tabela.descricao || tabela.codigo : null,
     configurado: !!config?.naturezaFinanceiraId && !!condicao(config.condicaoVistaId),
     permitePrazo: !!config?.permitePrazo && !!condicao(config.condicaoPrazoId),
     permiteCredito,

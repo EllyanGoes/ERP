@@ -2781,6 +2781,7 @@ model PedidoVenda {
   // PDV: CPF informado só para a nota (consumidor final, sem cadastro) e o
   // documento escolhido no caixa (NFCE | NFE). A emissão é do módulo Fiscal.
   cpfNota              String?
+  comprador            String? // PDV: quem está comprando/retirando pelo cliente (texto livre)
   documentoFiscal      String?
 
   @@unique([empresaId, numero])
