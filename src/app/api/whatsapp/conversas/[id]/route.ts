@@ -5,7 +5,7 @@ import { prismaSemEscopo as db, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 
 // GET — mensagens da conversa (marca como lida) + ficha do lead/cliente.
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireModulo("marketing");
+  const auth = await requireModulo("pdv.whatsapp");
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const c = await db.waConversa.findFirst({

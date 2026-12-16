@@ -16,7 +16,7 @@ const schema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const auth = await requireModulo("marketing");
+  const auth = await requireModulo("pdv.whatsapp");
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const appId = process.env.META_APP_ID, segredo = process.env.META_APP_SECRET;

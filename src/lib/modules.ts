@@ -60,7 +60,6 @@ export const MODULOS: ModuloDef[] = [
       { key: "leads",        label: "Leads",                      acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "sites",        label: "Sites Rastreados",           acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "canais",       label: "Canais da empresa",          acoes: ["ver", "inserir", "editar", "excluir"] },
-      { key: "whatsapp",     label: "WhatsApp (espelho)",         acoes: ["ver", "editar"] },
       { key: "precos-mercado", label: "Preço de Mercado (IC)",    acoes: ["ver"] },
     ],
   },
@@ -76,6 +75,7 @@ export const MODULOS: ModuloDef[] = [
       { key: "desconto",     label: "Desconto acima do limite",    acoes: ["inserir"] },
       { key: "creditos",     label: "Crédito de clientes",         acoes: ["ver", "inserir", "excluir"] },
       { key: "configuracao", label: "Padrões e aparelhos",         acoes: ["ver", "editar"] },
+      { key: "whatsapp",     label: "WhatsApp (espelho)",          acoes: ["ver", "editar"] },
     ],
   },
   {

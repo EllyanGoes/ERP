@@ -15,7 +15,7 @@ const schema = z.object({
 
 // GET — conexão da empresa ativa (sem o token) + o que configurar na Meta.
 export async function GET(req: NextRequest) {
-  const auth = await requireModulo("marketing");
+  const auth = await requireModulo("pdv.whatsapp");
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const n = await db.waNumero.findUnique({ where: { empresaId } });
@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
 
 // PUT — salva/atualiza a conexão; testa o token na Meta e guarda o número exibido.
 export async function PUT(req: NextRequest) {
-  const auth = await requireModulo("marketing");
+  const auth = await requireModulo("pdv.whatsapp");
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const parsed = schema.safeParse(await req.json().catch(() => ({})));
@@ -67,7 +67,7 @@ export async function PUT(req: NextRequest) {
 // ?apagar=1 (só ADMIN) apaga também conversas, mensagens, mídias e contatos —
 // é o que a política em /legal/privacidade promete. Leads do CRM ficam.
 export async function DELETE(req: NextRequest) {
-  const auth = await requireModulo("marketing");
+  const auth = await requireModulo("pdv.whatsapp");
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const apagar = req.nextUrl.searchParams.get("apagar") === "1";
