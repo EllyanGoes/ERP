@@ -6,7 +6,8 @@
       "feat/pdv-abertura-fechamento": false,
       "feat/pdv-menu-loja": false,
       "feat/pdv-quatro-abas": false,
-      "feat/pdv-pedido-ajustes": false
+      "feat/pdv-pedido-ajustes": false,
+      "feat/pdv-totais-direita": false
     }
   },
   "crons": [

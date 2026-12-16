@@ -564,21 +564,13 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           achados={achados} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
           adicionar={adicionar} mudar={mudar} remover={remover}
         />
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4">
-          {([["Total produtos", subtotal], ["Desconto", descTotal], ["Despesas adicionais (frete)", frete], ["Total do pedido", total]] as const).map(([rotulo, v], i) => (
-            <div key={rotulo} className={cn("bg-card px-4 py-3", i === 3 && "bg-muted")}>
-              <p className="text-xs font-semibold text-muted-foreground">{rotulo}</p>
-              <p className={cn("text-right tabular-nums", i === 3 ? "text-xl font-bold" : "text-lg font-semibold")}>{i === 1 && v > 0 ? "− " : ""}{formatBRL(v)}</p>
-            </div>
-          ))}
-        </div>
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap gap-4">{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
           <span>Produtos, preços e estoque salvos neste aparelho em {hora(dados.atualizadoEm)}.</span>
         </div>
       </section>
 
-      <section aria-label="Pedido" className="w-full shrink-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5 lg:w-[420px]">
+      <section aria-label="Pedido" className="w-full shrink-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5 lg:sticky lg:top-4 lg:w-[420px]">
         {wa && (
           <div className="flex items-start gap-3 rounded-lg bg-green-100 p-3 text-sm text-green-900 dark:bg-green-500/20 dark:text-green-100">
             <div className="min-w-0 flex-1">
@@ -656,6 +648,19 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           <span className="text-sm font-semibold">Observação (opcional)</span>
           <input value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} className={cn(CAMPO, "h-11")} />
         </label>
+        {/* Totais aqui, perto do botão: a lista de produtos pode ficar comprida. */}
+        <dl className="space-y-1.5 border-t border-border pt-4 text-sm">
+          {([["Total produtos", subtotal], ["Desconto", descTotal], ["Despesas adicionais (frete)", frete]] as const).map(([rotulo, v], i) => (
+            <div key={rotulo} className="flex justify-between gap-3">
+              <dt className="text-muted-foreground">{rotulo}</dt>
+              <dd className="tabular-nums">{i === 1 && v > 0 ? "− " : ""}{formatBRL(v)}</dd>
+            </div>
+          ))}
+          <div className="flex items-baseline justify-between gap-3 pt-1">
+            <dt className="text-lg font-semibold">Total do pedido</dt>
+            <dd className="text-3xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</dd>
+          </div>
+        </dl>
         {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
         {naoRecebe && <p className="text-sm text-muted-foreground">{naoRecebe}</p>}
         {caixa && !prazo && (
