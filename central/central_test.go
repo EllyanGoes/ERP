@@ -22,7 +22,7 @@ func central(t *testing.T) (*Servidor, *httptest.Server) {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(s.rotas())
-	t.Cleanup(srv.Close)
+	t.Cleanup(func() { srv.Close(); s.guarda.arq.Close() }) // o Windows não apaga arquivo aberto
 	return s, srv
 }
 
@@ -182,6 +182,7 @@ func TestQuedaDeEnergia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { g.arq.Close() }()
 	itens, seq, _ := g.Desde(serie, 0)
 	if len(itens) != 10 || seq != 50 || itens[9].Corpo != "v49" || g.serie != serie {
 		t.Fatal("perdeu dados", len(itens), seq)
