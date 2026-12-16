@@ -68,7 +68,7 @@ export default function ExpedicaoPage() {
   return (
     <div className="pb-10">
       <PageHeader title="Expedição" subtitle="Pedidos pagos com itens para retirar no depósito ou entregar. Confira e dê a saída."
-        breadcrumbs={[{ label: "PDV" }, { label: "3. Expedição" }]} />
+        breadcrumbs={[{ label: "PDV" }, { label: "Expedição" }]} />
       <div className="space-y-5 px-8">
         {erro && <p role="alert" className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
         {msg && <p role="status" className="rounded-lg bg-muted px-4 py-3 text-sm text-foreground">{msg}</p>}
