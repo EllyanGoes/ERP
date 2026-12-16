@@ -13,7 +13,7 @@ import { generateSimpleDocNumber } from "@/lib/utils";
 import { baixarEstoqueVenda } from "@/lib/baixa-estoque";
 import { SaldoNegativoError, respostaSaldoNegativo } from "@/lib/estoque-guard";
 import { faturarPedido } from "@/lib/contas-receber";
-import { contabilizarPedidoVenda } from "@/lib/contabilidade";
+import { contabilizarPedidoVenda, recontabilizarMinuta } from "@/lib/contabilidade";
 import { z } from "zod";
 
 const schema = z.object({
@@ -159,6 +159,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await faturarPedido(params.id).catch((e) =>
       console.error(`[concluir-com-saida] faturarPedido(${params.id}) falhou:`, e));
     await contabilizarPedidoVenda(params.id).catch(() => {});
+    // A minuta nasce ENTREGUE: CMV (saída de estoque) + receita na entrega (CPC 47).
+    // Faltava aqui: o estoque baixava sem custo e a receita ficava em Material a Entregar.
+    await recontabilizarMinuta(resultado.minuta.id).catch((e) =>
+      console.error(`[concluir-com-saida] recontabilizarMinuta(${resultado.minuta.id}) falhou:`, e));
 
     return NextResponse.json({ data: { pedidoId: params.id, minutaNumero: resultado.minuta.numero } }, { status: 201 });
   } catch (err) {
