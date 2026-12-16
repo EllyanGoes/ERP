@@ -15,7 +15,7 @@ import { baixarEstoqueVenda } from "@/lib/baixa-estoque";
 import { SaldoNegativoError, respostaSaldoNegativo } from "@/lib/estoque-guard";
 import { faturarPedido } from "@/lib/contas-receber";
 import { recomputarStatusPedido } from "@/lib/pedido-totais";
-import { contabilizarPedidoVenda } from "@/lib/contabilidade";
+import { contabilizarPedidoVenda, recontabilizarMinuta } from "@/lib/contabilidade";
 import { z } from "zod";
 
 const schema = z.object({
@@ -158,6 +158,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await faturarPedido(params.id).catch((e) =>
       console.error(`[entregar-balcao] faturarPedido(${params.id}) falhou:`, e));
     await contabilizarPedidoVenda(params.id).catch(() => {});
+    // A minuta nasce ENTREGUE: CMV (saída de estoque) + receita na entrega (CPC 47).
+    // Faltava aqui: o estoque baixava sem custo e a receita ficava em Material a Entregar.
+    await recontabilizarMinuta(resultado.minuta.id).catch((e) =>
+      console.error(`[entregar-balcao] recontabilizarMinuta(${resultado.minuta.id}) falhou:`, e));
 
     const pedidoImpresso = await prisma.pedidoVenda.findUnique({
       where: { id: params.id },

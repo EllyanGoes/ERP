@@ -3,6 +3,7 @@
 // Programa do PDV: o módulo inteiro num app que abre sem internet. Vender e
 // receber gravam no aparelho e o envio corre por trás: nunca esperam a rede. As
 // outras telas são as mesmas do ERP, lendo do aparelho quando não há conexão.
+import EscClose from "@/components/shared/EscClose";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
@@ -23,6 +24,7 @@ import { vale } from "@/lib/pdv/vale";
 import { temChave } from "@/lib/nav-menu";
 import { SessionContext, type SessionUser } from "@/lib/session-context";
 import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
+import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
 import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
@@ -491,7 +493,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [forma, setForma] = useState("");
   const [freteTxt, setFreteTxt] = useState("");
   const [cpfTxt, setCpfTxt] = useState("");
-  const [nota, setNota] = useState<DocumentoFiscal>("NFCE");
+  const [nota, setNota] = useState<DocumentoFiscal>(DOCUMENTO_PADRAO);
   const [usaCredito, setUsaCredito] = useState(false);
   const [creditoTxt, setCreditoTxt] = useState(""); // vazio = o máximo possível
   const [descTxt, setDescTxt] = useState("");
@@ -595,7 +597,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         turno: recebimento.turnoId, entradas: entradasDaVenda(chave, recebimento.pagamentos, resto, (f) => ehDinheiro(f, caixa)),
       } : undefined);
       setRecebendo(false);
-      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(0); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota("NFCE"); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca("");
+      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(0); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca("");
       aoSalvar(pedido);
       await imprimir(pedido.print);
       // Recebido aqui: o vale-retirada sai junto (o cliente apresenta no depósito).
@@ -717,9 +719,10 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           )}
           {caixa && !prazo && (
             <div className="space-y-1.5">
-              <p className="text-sm font-semibold">Nota fiscal</p>
+              <p className="text-sm font-semibold">Documento</p>
               <SelectMenu value={nota} triggerClassName="h-12 w-full rounded-lg text-base" onChange={(v) => setNota(v as DocumentoFiscal)}
-                options={[{ value: "NFCE", label: "NFC-e (cupom do consumidor)" }, ...(consumidor ? [] : [{ value: "NFE", label: "NF-e (nota com CNPJ/CPF do cliente)" }])]} />
+                options={opcoesDocumento(consumidor)} />
+              <p className="text-sm text-muted-foreground">{avisoDocumento(nota)}</p>
             </div>
           )}
         </div>
@@ -952,6 +955,7 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
   const escolher = (id: string) => { mudar(id); setAberto(false); setQ(""); setAviso(""); };
   if (novo) return (
     <div className="space-y-3">
+      <EscClose onClose={() => setNovo(false)} />
       <p className="font-semibold">Novo cliente</p>
       <NovoCliente nomeInicial={q.trim()} terminalId={dados.terminal.id} cancelar={() => setNovo(false)}
         aoCriar={async (c) => { await aoCriar(c); setNovo(false); escolher(c.id); setAviso(c.aviso ?? ""); }} />
@@ -969,6 +973,7 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
   );
   return (
     <div className="space-y-2">
+      <EscClose onClose={() => { setAberto(false); setQ(""); }} />
       <label className="block space-y-1.5">
         <span className="text-sm font-semibold">Cliente</span>
         <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, fantasia ou CPF/CNPJ" className={cn(CAMPO, "h-12")} />
@@ -1023,6 +1028,11 @@ function Salvo({ pedido, nova }: { pedido: PdvPedidoLocal; nova: () => void }) {
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Nova venda</button>
           <button type="button" onClick={() => imprimir(pedido.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
+          {rec && emiteNoFiscal(rec.documentoFiscal) && enviado && pedido.idErp && pedido.numeroErp && (
+            <a href={linkEmitirNota(pedido.idErp, pedido.numeroErp)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12 inline-flex items-center")}>
+              Emitir NF-e no Fiscal
+            </a>
+          )}
         </div>
       </div>
     </Centro>

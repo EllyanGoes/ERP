@@ -215,10 +215,10 @@ export const mainModules: Module[] = [
     sections: [
       // As 4 etapas da venda de balcão, na ordem em que o pedido anda (docs/pdv-prd.md).
       { kind: "Venda no balcão", items: [
-        { href: "/balcao", label: "1. Pré-venda", icon: Monitor, novaAba: true, permissoes: ["pdv.vendas.inserir"] },
-        { href: "/pdv", label: "2. Frente de caixa", icon: Receipt, exact: true, permissoes: ["pdv.caixa.ver"] },
-        { href: "/pdv/expedicao", label: "3. Expedição", icon: Truck, permissoes: ["pdv.expedicao.ver"] },
-        { href: "/pdv/fechamento", label: "4. Fechamento", icon: Lock, permissoes: ["pdv.caixa.inserir", "pdv.fechamentos.ver"] },
+        { href: "/balcao", label: "Pré-venda", icon: Monitor, novaAba: true, permissoes: ["pdv.vendas.inserir"] },
+        { href: "/pdv", label: "Frente de caixa", icon: Receipt, exact: true, permissoes: ["pdv.caixa.ver"] },
+        { href: "/pdv/expedicao", label: "Expedição", icon: Truck, permissoes: ["pdv.expedicao.ver"] },
+        { href: "/pdv/fechamento", label: "Fechamento", icon: Lock, permissoes: ["pdv.caixa.inserir", "pdv.fechamentos.ver"] },
       ]},
       { kind: "Consultas", items: [
         { href: "/pdv/balcao", label: "Pedidos do dia", icon: ClipboardList, permissoes: ["pdv.vendas.inserir", "pdv.caixa.ver", "pdv.configuracao.ver"] },

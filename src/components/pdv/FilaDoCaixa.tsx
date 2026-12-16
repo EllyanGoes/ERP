@@ -13,6 +13,7 @@ import { diaSP, FORMA_CREDITO, round2 } from "@/lib/pdv/calculo";
 import { lerPdv } from "@/lib/pdv/leitura";
 import { ehDinheiro, trocoDe } from "@/lib/pdv/recebimento";
 import { entradasDaVenda } from "@/lib/pdv/turno";
+import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
 import { saidaDe } from "@/lib/pdv/recebimento";
 import { vale } from "@/lib/pdv/vale";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
@@ -41,7 +42,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, recebimentos, a
   const [guardado, setGuardado] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<PdvPedidoFila | null>(null);
-  const [nota, setNota] = useState<DocumentoFiscal>("NFCE");
+  const [nota, setNota] = useState<DocumentoFiscal>(DOCUMENTO_PADRAO);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [pronto, setPronto] = useState<PdvRecebimentoLocal | null>(null);
@@ -60,7 +61,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, recebimentos, a
   // "84" acha o PV-0084 e o B1-0084; nome procura pelo cliente.
   const doNumero = (p: PdvPedidoFila) => !!numero && [p.numero, p.pdvNumero].some((n) => n && n.split("-").pop()!.replace(/^0+/, "") === numero);
   const lista = !termo ? abertos : abertos.filter((p) => doNumero(p) || semAcento(`${p.numero} ${p.pdvNumero ?? ""} ${p.clienteNome}`).includes(termo));
-  const abrir = (p: PdvPedidoFila) => { setSel(p); setNota("NFCE"); setErro(""); setQ(""); };
+  const abrir = (p: PdvPedidoFila) => { setSel(p); setNota(DOCUMENTO_PADRAO); setErro(""); setQ(""); };
 
   async function confirmar(p: PdvPedidoFila, rec: PdvRecebimento) {
     if (!turnoId) return;
@@ -101,6 +102,9 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, recebimentos, a
           <button type="button" autoFocus onClick={() => { setPronto(null); void carregar(); }} className={cn(PRIMARIO, "min-h-12 flex-1")}>Próximo cliente</button>
           <button type="button" onClick={() => void imprimir(atual.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
           {temVale(atual) && <button type="button" onClick={() => void imprimir(valeDe(atual))} className={cn(SECUNDARIO, "min-h-12")}>Vale-retirada</button>}
+          {emiteNoFiscal(atual.recebimento.documentoFiscal) && atual.situacao === "ENVIADO" && !atual.conferir && (
+            <a href={linkEmitirNota(atual.pedidoId, atual.pedido.numero)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12")}>Emitir NF-e no Fiscal</a>
+          )}
         </div>
       </section>
     );
@@ -132,9 +136,10 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, recebimentos, a
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-5">
-              <span className="font-semibold">Nota fiscal</span>
-              <SelectMenu title="Nota fiscal" value={nota} onChange={(v) => setNota(v as DocumentoFiscal)} triggerClassName="h-11 w-72 rounded-lg"
-                options={[{ value: "NFCE", label: "NFC-e (cupom do consumidor)" }, ...(!sel.clienteId || sel.clienteId === CONSUMIDOR_FINAL_ID ? [] : [{ value: "NFE", label: "NF-e (com dados do cliente)" }])]} />
+              <span className="font-semibold">Documento</span>
+              <SelectMenu title="Documento" value={nota} onChange={(v) => setNota(v as DocumentoFiscal)} triggerClassName="h-11 w-72 rounded-lg"
+                options={opcoesDocumento(!sel.clienteId || sel.clienteId === CONSUMIDOR_FINAL_ID)} />
+              <span className="text-sm text-muted-foreground">{avisoDocumento(nota)}</span>
             </div>
             <Receber key={sel.id} caixa={caixa} aPagar={round2(sel.total - sel.credito)} credito={sel.credito} formaInicial={caixa.formas.some((f) => f.nome === sel.forma) ? sel.forma! : ""}
             salvando={salvando} erro={erro} voltar={() => { setSel(null); setErro(""); buscaRef.current?.focus(); }} confirmar={(r) => void confirmar(sel, r)} />

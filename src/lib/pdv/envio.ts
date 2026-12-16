@@ -66,7 +66,7 @@ async function enviar(incluirErros: boolean): Promise<ResultadoEnvio> {
     const j = await res.json().catch(() => null);
     if (res.ok && j?.data?.numero) {
       await atualizarPedido(p.chave, {
-        situacao: "ENVIADO", numeroErp: j.data.numero, aviso: j.data.aviso ?? undefined, conferir: j.data.conferir ?? undefined,
+        situacao: "ENVIADO", numeroErp: j.data.numero, idErp: j.data.id, aviso: j.data.aviso ?? undefined, conferir: j.data.conferir ?? undefined,
         erro: undefined, enviadoEm: new Date().toISOString(),
       });
     } else if (res.status === 403) {
