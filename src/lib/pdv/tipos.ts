@@ -4,6 +4,8 @@ export type PdvProduto = {
   id: string; codigo: string; descricao: string;
   /** Preço por unidade base; 0 = sem preço (não vende). */
   preco: number; descontoPct: number;
+  /** Preço do cadastro do produto (sem tabela). */
+  precoCadastro?: number;
   /** Saldo na unidade base, somando os locais; null = nunca teve estoque lançado. */
   estoque: number | null;
   /** A primeira é a unidade base (fator 1). */
@@ -50,6 +52,10 @@ export type PdvDados = {
   vendedorId?: string | null;
   /** Nome da tabela de preço do balcão (null = preço do cadastro). */
   tabelaPreco?: string | null;
+  /** Tabela padrão do balcão (`produtos[].preco` já vem nela); null = cadastro. */
+  tabelaPrecoId?: string | null;
+  /** Tabelas vigentes para trocar no pedido: preço/desconto por item. */
+  tabelas?: { id: string; nome: string; precos: Record<string, { preco: number; descontoPct: number }> }[];
   configurado: boolean;
   permitePrazo: boolean;
   permiteCredito: boolean;
@@ -95,8 +101,10 @@ export type PdvPedidoEnvio = {
   observacoes: string | null;
   /** Vendedor que fez a venda (cadastro Vendedor). */
   vendedorId?: string | null;
-  /** Quem está comprando/retirando pelo cliente (texto livre). */
+  /** Quem está comprando/retirando pelo cliente (texto livre; a tela não pede mais). */
   comprador?: string | null;
+  /** Tabela de preço usada no pedido; ausente = a padrão do balcão, null = cadastro. */
+  tabelaPrecoId?: string | null;
   /** Presente quando o pagamento já foi recebido no aparelho. */
   recebimento?: PdvRecebimento;
   /** Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp). */

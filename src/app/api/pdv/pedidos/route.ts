@@ -19,7 +19,7 @@ import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import { POST as receberNoCaixa } from "@/app/api/pedidos-venda/[id]/balcao/route";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
-import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
+import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, terminalDaSessao, whereTabelasVigentes } from "@/lib/pdv/servidor";
 
 const schema = z.object({
   chave: z.string().uuid(),
@@ -38,6 +38,7 @@ const schema = z.object({
   observacoes: z.string().max(500).nullable(),
   vendedorId: z.string().min(1).nullable().optional(),
   comprador: z.string().trim().max(120).nullable().optional(),
+  tabelaPrecoId: z.string().min(1).nullable().optional(),
   recebimento: z.object({
     recebidoEm: z.string().datetime(),
     turnoId: z.string().uuid().optional(),
@@ -126,6 +127,10 @@ export async function POST(req: NextRequest) {
   else if (p.condicaoId) p.prazo = false;
   const condicaoId = p.condicaoId ?? (p.prazo ? config?.condicaoPrazoId : config?.condicaoVistaId);
   if (p.condicaoId && p.prazo && p.recebimento) return erro("Venda a prazo não tem recebimento no balcão.", 400);
+  // Tabela escolhida no pedido (vigente nesta empresa); sem escolha, a do balcão.
+  const tabelaPrecoId = p.tabelaPrecoId === undefined ? config?.tabelaPrecoId ?? null
+    : p.tabelaPrecoId === null ? null
+    : (await db.tabelaPreco.findFirst({ where: { id: p.tabelaPrecoId, ...whereTabelasVigentes(empresaId) }, select: { id: true } }))?.id ?? config?.tabelaPrecoId ?? null;
   const itemIds = Array.from(new Set(p.itens.map((i) => i.itemId)));
   const [condicao, cliente, itens, vendedor, precos] = await Promise.all([
     condicaoId ? db.condicaoPagamento.findFirst({ where: { id: condicaoId, ...(condicaoId === config?.condicaoVistaId ? {} : { ativo: true, pagamentoAntecipado: false }) }, select: { id: true, nome: true } }) : null,
@@ -134,7 +139,7 @@ export async function POST(req: NextRequest) {
     // Vendedor escolhido no pedido; sem escolha (aparelho antigo), o do usuário.
     (p.vendedorId ? db.vendedor.findFirst({ where: { id: p.vendedorId, ativo: true }, select: { id: true } }) : Promise.resolve(null))
       .then((v) => v ?? db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true } })),
-    precosDoBalcao(config?.tabelaPrecoId ?? null, itemIds),
+    precosDoBalcao(tabelaPrecoId, itemIds),
   ]);
   if (!config?.naturezaFinanceiraId || !condicao) {
     return erro("Faltam os padrões do balcão. O gerente define em PDV, Pedidos do dia, Configurar.", 422);
@@ -206,7 +211,7 @@ export async function POST(req: NextRequest) {
       data: {
         empresaId, numero, pdvChave: p.chave, pdvNumero: p.numero, waConversaId: conversa?.id ?? null,
         clienteId: p.clienteId,
-        tabelaPrecoId: config.tabelaPrecoId,
+        tabelaPrecoId,
         vendedorId: vendedor?.id ?? null,
         necessidadePagamento: p.prazo ? "A_PRAZO" : "A_VISTA",
         necessidadeEntrega: temEntrega ? "ENTREGA" : "RETIRADA",
