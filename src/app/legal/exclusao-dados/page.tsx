@@ -20,7 +20,7 @@ export default function ExclusaoDados() {
       <H>Se você é uma empresa cliente</H>
       <ul className="mt-2 list-disc space-y-1 pl-5">
         <li>Para remover o acesso do {PROVEDOR.marca} à sua conta do WhatsApp Business: no Meta Business Suite, vá em Configurações › Integrações conectadas (ou Usuários › Parceiros) e remova o app {PROVEDOR.marca};</li>
-        <li>Para apagar as conversas já guardadas no sistema, peça pelo e-mail acima; apagamos em até 30 dias.</li>
+        <li>Para desconectar e apagar as conversas já guardadas: no ERP, Marketing › WhatsApp › Conexão › “Desconectar e apagar histórico” (administrador da empresa). A exclusão é imediata. Também pode pedir pelo e-mail acima; apagamos em até 30 dias.</li>
       </ul>
 
       <H>Se você é usuário do ERP</H>

@@ -6,6 +6,7 @@
 // do "(ref: …)") e leva ao WhatsApp para responder. docs/whatsapp-inbox-prd.md
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageHeader from "@/components/shared/PageHeader";
+import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { IconeCanal } from "@/components/marketing/ConcorrenteCanais";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -127,6 +128,7 @@ function ConexaoTab() {
   const [f, setF] = useState({ phoneNumberId: "", wabaId: "", token: "" });
   const [msg, setMsg] = useState<{ ok: boolean; txt: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [desconectar, setDesconectar] = useState<null | "manter" | "apagar">(null);
   const carregar = useCallback(() => fetch("/api/whatsapp/conexao").then((r) => r.json()).then((j: Conexao) => { setC(j); setF((x) => ({ ...x, phoneNumberId: j.data?.phoneNumberId ?? "", wabaId: j.data?.wabaId ?? "" })); }), []);
   useEffect(() => { carregar(); }, [carregar]);
   async function salvar() {
@@ -136,6 +138,16 @@ function ConexaoTab() {
     setOcupado(false);
     if (!r.ok) { setMsg({ ok: false, txt: j.error || "Não foi possível salvar." }); return; }
     setMsg({ ok: true, txt: `Conectado${j.numeroExibicao ? ` — ${j.numeroExibicao}` : ""}.` }); setF((x) => ({ ...x, token: "" })); carregar();
+  }
+  async function confirmarDesconexao() {
+    if (!desconectar) return;
+    setOcupado(true); setMsg(null);
+    const r = await fetch(`/api/whatsapp/conexao${desconectar === "apagar" ? "?apagar=1" : ""}`, { method: "DELETE" });
+    const j = await r.json().catch(() => ({}));
+    setOcupado(false); setDesconectar(null);
+    if (!r.ok) { setMsg({ ok: false, txt: j.error || "Não foi possível desconectar." }); return; }
+    setMsg({ ok: true, txt: (j.apagado ? `Desconectado e histórico apagado (${j.conversas} conversas).` : "Desconectado. O histórico ficou guardado.") + (j.avisoMeta ? ` ${j.avisoMeta}` : "") });
+    carregar();
   }
   if (!c) return <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   const ok = (b: boolean) => (b ? <CheckCircle2 className="h-4 w-4 text-success" /> : <span className="h-4 w-4 rounded-full border-2 border-warning" />);
@@ -155,6 +167,25 @@ function ConexaoTab() {
           <Button disabled={ocupado || !f.phoneNumberId} onClick={salvar}>{ocupado && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Salvar e testar</Button>
           {msg && <span className={cn("text-sm", msg.ok ? "text-success" : "text-danger")}>{msg.txt}</span>}
         </div>
+        {c.data && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+            <span className="text-xs text-muted-foreground">{c.data.ativo ? "Conectado" : "Desconectado"}{c.data.numeroExibicao ? ` · ${c.data.numeroExibicao}` : ""}</span>
+            {c.data.ativo && <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setDesconectar("manter")}>Desconectar</Button>}
+            <Button variant="outline" size="sm" className="text-danger" disabled={ocupado} onClick={() => setDesconectar("apagar")}>Desconectar e apagar histórico</Button>
+          </div>
+        )}
+        <ConfirmDialog
+          open={!!desconectar}
+          onOpenChange={(o) => !o && setDesconectar(null)}
+          title={desconectar === "apagar" ? "Desconectar e apagar o histórico?" : "Desconectar o WhatsApp?"}
+          description={desconectar === "apagar"
+            ? "O ERP para de receber as conversas e apaga todas as conversas, mensagens, fotos, áudios e documentos deste número. Os leads do CRM continuam. Não dá para desfazer."
+            : "O ERP para de receber novas conversas deste número. O histórico já recebido continua aqui. O WhatsApp no celular não muda."}
+          confirmLabel={desconectar === "apagar" ? "Apagar tudo" : "Desconectar"}
+          variant={desconectar === "apagar" ? "destructive" : "default"}
+          loading={ocupado}
+          onConfirm={confirmarDesconexao}
+        />
         {c.data && <p className="text-xs text-muted-foreground">Último evento recebido: {c.data.ultimoEventoEm ? new Date(c.data.ultimoEventoEm).toLocaleString("pt-BR") : "nenhum ainda"}</p>}
       </section>
       <section className="space-y-3 rounded-xl border border-border bg-card p-4">

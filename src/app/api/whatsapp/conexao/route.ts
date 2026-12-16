@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireModulo } from "@/lib/permissions";
 import { prismaSemEscopo as db, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { GRAPH, guardarToken, lerToken } from "@/lib/whatsapp-cloud/config";
+import { deleteBlob } from "@/lib/blob";
 
 const schema = z.object({
   phoneNumberId: z.string().trim().regex(/^\d{5,30}$/, "ID do número inválido"),
@@ -59,4 +60,39 @@ export async function PUT(req: NextRequest) {
     ? await db.waNumero.update({ where: { id: atual.id }, data: dados })
     : await db.waNumero.create({ data: { ...dados, empresaId, criadoPor: auth.session.nome } });
   return NextResponse.json({ ok: true, numeroExibicao: n.numeroExibicao });
+}
+
+// DELETE — desconecta o WhatsApp da empresa ativa: tira a assinatura do app na
+// WABA (a Meta para de mandar eventos), apaga o token e desativa o número.
+// ?apagar=1 (só ADMIN) apaga também conversas, mensagens, mídias e contatos —
+// é o que a política em /legal/privacidade promete. Leads do CRM ficam.
+export async function DELETE(req: NextRequest) {
+  const auth = await requireModulo("marketing");
+  if (!auth.ok) return auth.response;
+  const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
+  const apagar = req.nextUrl.searchParams.get("apagar") === "1";
+  if (apagar && auth.session.perfil !== "ADMIN") return NextResponse.json({ error: "Só um administrador pode apagar o histórico." }, { status: 403 });
+  const n = await db.waNumero.findUnique({ where: { empresaId } });
+  if (!n) return NextResponse.json({ error: "WhatsApp não conectado nesta empresa." }, { status: 404 });
+
+  const token = lerToken(n.tokenCifrado);
+  let avisoMeta: string | null = null;
+  if (token && n.wabaId) {
+    const r = await fetch(`${GRAPH}/${n.wabaId}/subscribed_apps`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+    if (!r?.ok) avisoMeta = "A Meta não confirmou a remoção da assinatura; remova o app em Meta Business Suite › Integrações, se continuar recebendo.";
+  }
+
+  if (!apagar) {
+    await db.waNumero.update({ where: { id: n.id }, data: { ativo: false, tokenCifrado: null, atualizadoPor: auth.session.nome } });
+    return NextResponse.json({ ok: true, apagado: false, avisoMeta });
+  }
+
+  const midias = await db.waMensagem.findMany({ where: { conversa: { numeroId: n.id }, midiaPath: { not: null } }, select: { midiaPath: true } });
+  for (const m of midias) await deleteBlob(m.midiaPath);
+  const [conversas] = await db.$transaction([
+    db.waConversa.deleteMany({ where: { numeroId: n.id } }), // mensagens vão em cascata
+    db.waContato.deleteMany({ where: { empresaId } }),
+    db.waNumero.delete({ where: { id: n.id } }),
+  ]);
+  return NextResponse.json({ ok: true, apagado: true, conversas: conversas.count, midias: midias.length, avisoMeta });
 }
