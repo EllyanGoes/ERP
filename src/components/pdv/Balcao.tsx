@@ -1087,6 +1087,13 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
     }).slice(0, 50);
   }, [q, dados.clientes]);
   const escolher = (id: string) => { mudar(id); setAberto(false); setQ(""); setAviso(""); };
+  const caixaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: MouseEvent) => { if (!caixaRef.current?.contains(e.target as Node)) { setAberto(false); setQ(""); } };
+    document.addEventListener("mousedown", fora);
+    return () => document.removeEventListener("mousedown", fora);
+  }, [aberto]);
   if (novo) return (
     <div className="space-y-3">
       <EscClose onClose={() => setNovo(false)} />
@@ -1107,23 +1114,31 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
     </div>
   );
   return (
-    <div className="space-y-2">
+    <div ref={caixaRef} className="relative space-y-1.5">
       <EscClose onClose={() => { setAberto(false); setQ(""); }} />
       <label className="block space-y-1.5">
         <span className="text-sm font-semibold">Cliente</span>
         <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, fantasia ou CPF/CNPJ" className={cn(CAMPO, "h-12")} />
       </label>
-      <ul className="max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border">
-        {lista.map((c) => (
-          <li key={c.id}><button type="button" onClick={() => escolher(c.id)} className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted">
-            <span>{c.nome}</span>{c.doc && <span className="whitespace-nowrap text-sm text-muted-foreground">final {c.doc}</span>}
-          </button></li>
-        ))}
-        {q.trim() && lista.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</li>}
-        {!q.trim() && dados.clientes.length > 51 && <li className="px-3 py-2 text-xs text-muted-foreground">{dados.clientes.length - 1} clientes. Digite para achar os outros.</li>}
-        <li><button type="button" onClick={() => escolher(CONSUMIDOR_FINAL_ID)} className="min-h-11 w-full px-3 py-2 text-left font-semibold hover:bg-muted">Consumidor final</button></li>
-      </ul>
-      {dados.podeCadastrar && <button type="button" className={cn(SECUNDARIO, "w-full")} onClick={() => setNovo(true)}>Cadastrar cliente novo</button>}
+      {/* Por cima da tela: a lista não estica o cabeçalho do pedido. */}
+      <div onMouseDown={(e) => e.preventDefault()}
+        className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-border bg-card shadow-lg">
+        <ul className="max-h-72 divide-y divide-border overflow-y-auto">
+          {lista.map((c) => (
+            <li key={c.id}><button type="button" onClick={() => escolher(c.id)} className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted">
+              <span>{c.nome}</span>{c.doc && <span className="whitespace-nowrap text-sm text-muted-foreground">final {c.doc}</span>}
+            </button></li>
+          ))}
+          {q.trim() && lista.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</li>}
+          {!q.trim() && dados.clientes.length > 51 && <li className="px-3 py-2 text-xs text-muted-foreground">{dados.clientes.length - 1} clientes. Digite para achar os outros.</li>}
+          <li><button type="button" onClick={() => escolher(CONSUMIDOR_FINAL_ID)} className="min-h-11 w-full px-3 py-2 text-left font-semibold hover:bg-muted">Consumidor final</button></li>
+        </ul>
+        {dados.podeCadastrar && (
+          <div className="border-t border-border p-2">
+            <button type="button" className={cn(SECUNDARIO, "w-full")} onClick={() => setNovo(true)}>Cadastrar cliente novo</button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

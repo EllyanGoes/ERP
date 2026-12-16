@@ -10,7 +10,8 @@
       "feat/pdv-central-loja": false,
       "feat/pdv-pedido-ajustes": false,
       "feat/pdv-totais-direita": false,
-      "feat/pdv-faturar-expedir": false
+      "feat/pdv-faturar-expedir": false,
+      "fix/pdv-droplists": false
     }
   },
   "crons": [
