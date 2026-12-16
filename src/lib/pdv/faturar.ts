@@ -33,8 +33,8 @@ export async function faturarEExpedir(pedidoVendaId: string, perfil: string | nu
     { tipo: "RETIRADA" as const, obs: "PDV — faturado a prazo (retirada)", itens: pedido.itens.filter((i) => (i.pdvSaida ?? "AGORA") !== "ENTREGA") },
     { tipo: "ENTREGA" as const, obs: "PDV — faturado a prazo (entrega)", itens: pedido.itens.filter((i) => i.pdvSaida === "ENTREGA") },
   ].filter((g) => g.itens.length > 0);
-  const numeros = [];
-  for (const _ of grupos) numeros.push(generateSimpleDocNumber("MIN", await proximaSequenciaDaEmpresa(pedido.empresaId, "MIN")));
+  const numeros: string[] = [];
+  for (let i = 0; i < grupos.length; i++) numeros.push(generateSimpleDocNumber("MIN", await proximaSequenciaDaEmpresa(pedido.empresaId, "MIN")));
 
   const criadas = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM "PedidoVenda" WHERE id = ${pedidoVendaId} FOR UPDATE`;
@@ -42,7 +42,8 @@ export async function faturarEExpedir(pedidoVendaId: string, perfil: string | nu
     const ja = await tx.minuta.findMany({ where: { pedidoVendaId, status: { not: "CANCELADA" } }, select: { numero: true } });
     if (ja.length > 0) return ja.map((m) => m.numero);
     const feitas: string[] = [];
-    for (const [i, g] of grupos.entries()) {
+    for (let i = 0; i < grupos.length; i++) {
+      const g = grupos[i];
       const m = await tx.minuta.create({
         data: {
           numero: numeros[i], empresaId: pedido.empresaId, pedidoVendaId, tipo: g.tipo, status: "PENDENTE", observacoes: g.obs,

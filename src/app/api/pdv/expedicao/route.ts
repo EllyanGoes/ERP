@@ -26,7 +26,7 @@ export async function GET() {
       motorista: { select: { nome: true } }, localEstoque: { select: { nome: true } },
       pedidoVenda: {
         select: {
-          id: true, numero: true, pdvNumero: true, observacoes: true,
+          id: true, numero: true, pdvNumero: true, observacoes: true, necessidadePagamento: true,
           cliente: { select: { razaoSocial: true, nomeFantasia: true, telefone: true, logradouro: true, numero: true, bairro: true, cidade: true } },
         },
       },
@@ -36,7 +36,7 @@ export async function GET() {
   return NextResponse.json({
     data: minutas.map((m) => ({
       id: m.id, numero: m.numero, tipo: m.tipo, status: m.status, criadaEm: m.createdAt, atualizadaEm: m.updatedAt,
-      motorista: m.motorista?.nome ?? null, local: m.localEstoque?.nome ?? null,
+      motorista: m.motorista?.nome ?? null, local: m.localEstoque?.nome ?? null, aPrazo: m.pedidoVenda.necessidadePagamento === "A_PRAZO",
       pedido: { id: m.pedidoVenda.id, numero: m.pedidoVenda.numero, codigo: m.pedidoVenda.pdvNumero },
       cliente: {
         nome: m.pedidoVenda.cliente.nomeFantasia || m.pedidoVenda.cliente.razaoSocial, telefone: m.pedidoVenda.cliente.telefone,
