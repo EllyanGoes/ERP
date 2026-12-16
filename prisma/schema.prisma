@@ -2771,6 +2771,8 @@ model PedidoVenda {
   // Pagamento recebido no aparelho sem internet, como veio de lá. Se o registro
   // no caixa falhou, traz `motivo` e o pedido fica na fila para conferência.
   pdvRecebimento       Json?
+  // Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp › Fazer pedido no Balcão).
+  waConversaId         String?
 
   @@unique([empresaId, numero])
   @@index([clienteId])
@@ -2783,6 +2785,7 @@ model PedidoVenda {
   @@index([empresaId, dataEmissao])
   @@index([empresaId])
   @@index([estoqueOrigemEmpresaId])
+  @@index([waConversaId])
 }
 
 // Formas de pagamento previstas do pedido (pagamento misto: PIX + dinheiro

@@ -5,7 +5,7 @@ import { prismaSemEscopo as db, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 
 // GET ?q= — conversas da empresa ativa, mais recentes primeiro.
 export async function GET(req: NextRequest) {
-  const auth = await requireModulo("marketing");
+  const auth = await requireModulo("pdv.whatsapp");
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
   const q = req.nextUrl.searchParams.get("q")?.trim();

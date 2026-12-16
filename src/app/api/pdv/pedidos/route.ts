@@ -39,6 +39,7 @@ const schema = z.object({
       contaBancariaId: z.string().nullable(), maquinetaId: z.string().nullable(),
     })).max(10),
   }).optional(),
+  waConversaId: z.string().min(1).max(64).nullable().optional(),
   itens: z.array(z.object({
     itemId: z.string().min(1),
     quantidade: z.number().min(0.001).max(10_000_000),
@@ -123,6 +124,10 @@ export async function POST(req: NextRequest) {
     return erro("Faltam os padrões do balcão. O gerente define em PDV, Balcão.", 422);
   }
   if (!cliente) return erro("O cliente deste pedido não existe mais no ERP.", 422);
+  // Conversa de outra empresa (ou apagada) não impede a venda: só fica sem o vínculo.
+  const conversa = p.waConversaId
+    ? await db.waConversa.findFirst({ where: { id: p.waConversaId, empresaId }, select: { id: true, contatoId: true, contato: { select: { clienteId: true } } } })
+    : null;
   if (itens.length !== itemIds.length) return erro("Um produto deste pedido não existe mais no ERP.", 422);
   if (p.prazo && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Venda a prazo exige cliente cadastrado.", 422);
   if (p.prazo && !config.permitePrazo) return erro("A venda a prazo está desligada no balcão.", 422);
@@ -174,7 +179,7 @@ export async function POST(req: NextRequest) {
   try {
     const pedido = await db.pedidoVenda.create({
       data: {
-        empresaId, numero, pdvChave: p.chave, pdvNumero: p.numero,
+        empresaId, numero, pdvChave: p.chave, pdvNumero: p.numero, waConversaId: conversa?.id ?? null,
         clienteId: p.clienteId,
         tabelaPrecoId: config.tabelaPrecoId,
         vendedorId: vendedor?.id ?? null,
@@ -205,6 +210,10 @@ export async function POST(req: NextRequest) {
         itens: { select: { id: true } },
       },
     });
+    // Primeiro pedido de um contato sem cliente: a conversa passa a mostrar o cliente.
+    if (conversa && !conversa.contato.clienteId && p.clienteId !== CONSUMIDOR_FINAL_ID) {
+      await db.waContato.update({ where: { id: conversa.contatoId }, data: { clienteId: p.clienteId } }).catch(() => {});
+    }
     await notifyPedidoVendaCriado(pedido);
     return responder(req, pedido, aviso, 201, p.recebimento, credito);
   } catch (e) {
