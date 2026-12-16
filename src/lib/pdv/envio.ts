@@ -1,14 +1,14 @@
 // Envio da fila do balcão. Pode repetir à vontade: o servidor reconhece a chave
 // do pedido e devolve o mesmo PV em vez de criar outro.
-import { atualizarPedido, listarPedidos, listarTurnos, mudarTurno } from "./banco";
+import { atualizarPedido, atualizarRecebimento, ehClienteNovo, listarClientesNovos, listarPedidos, listarRecebimentos, listarTurnos, lerDados, mudarTurno, resolverClienteNovo } from "./banco";
 
 export type ResultadoEnvio = "ok" | "offline" | "login";
 
 const TEMPO_LIMITE_MS = 20_000;
 
-export async function chamar(url: string, init: RequestInit = {}): Promise<Response | null> {
+export async function chamar(url: string, init: RequestInit = {}, limiteMs = TEMPO_LIMITE_MS): Promise<Response | null> {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), TEMPO_LIMITE_MS);
+  const t = setTimeout(() => ctl.abort(), limiteMs);
   try {
     return await fetch(url, { ...init, cache: "no-store", signal: ctl.signal });
   } catch {
@@ -50,8 +50,10 @@ export async function enviarTurnos(): Promise<ResultadoEnvio> {
 async function enviar(incluirErros: boolean): Promise<ResultadoEnvio> {
   const turnos = await enviarTurnos();
   if (turnos !== "ok") return turnos;
+  const clientes = await enviarClientes(); // antes das vendas, que precisam do id deles
+  if (clientes !== "ok") return clientes;
   const fila = (await listarPedidos())
-    .filter((p) => p.situacao === "PENDENTE" || (incluirErros && p.situacao === "ERRO"))
+    .filter((p) => (p.situacao === "PENDENTE" || (incluirErros && p.situacao === "ERRO")) && !ehClienteNovo(p.envio.clienteId))
     .reverse();
   for (const p of fila) {
     const res = await chamar("/api/pdv/pedidos", {
@@ -67,12 +69,47 @@ async function enviar(incluirErros: boolean): Promise<ResultadoEnvio> {
         situacao: "ENVIADO", numeroErp: j.data.numero, aviso: j.data.aviso ?? undefined, conferir: j.data.conferir ?? undefined,
         erro: undefined, enviadoEm: new Date().toISOString(),
       });
+    } else if (res.status === 403) {
+      // Quem entrou agora não pode vender. A venda espera quem possa enviar.
+      await atualizarPedido(p.chave, { erro: j?.error ?? "Sem permissão para enviar." });
     } else if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
       // Recusa de verdade (cadastro, permissão): tentar sozinho não resolve.
       await atualizarPedido(p.chave, { situacao: "ERRO", erro: j?.error ?? "O ERP recusou este pedido." });
     } else {
       return "offline"; // servidor fora do ar ou resposta estranha (portal de Wi-Fi): tenta depois
     }
+  }
+  return enviarRecebimentos();
+}
+
+async function enviarClientes(): Promise<ResultadoEnvio> {
+  const terminalId = (await lerDados())?.terminal.id;
+  for (const c of await listarClientesNovos()) {
+    const res = await chamar("/api/pdv/clientes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...c.dados, terminalId }) });
+    if (!res) return "offline";
+    if (res.status === 401) return "login";
+    const j = await res.json().catch(() => null);
+    if (res.ok && j?.data?.id) await resolverClienteNovo(c, j.data);
+    else if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) await resolverClienteNovo(c, { recusa: j?.error ?? "sem motivo informado" });
+    else return "offline";
+  }
+  return "ok";
+}
+
+/** Dinheiro já recebido: recusa fica pendente e tenta de novo, nunca é descartada. */
+async function enviarRecebimentos(): Promise<ResultadoEnvio> {
+  for (const r of await listarRecebimentos()) {
+    if (r.situacao !== "PENDENTE") continue;
+    const res = await chamar(`/api/pdv/pedidos/${r.pedidoId}/receber`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chave: r.chave, terminalId: r.terminalId, credito: r.credito, recebimento: r.recebimento }),
+    });
+    if (!res) return "offline";
+    if (res.status === 401) return "login";
+    const j = await res.json().catch(() => null);
+    if (res.ok && j?.data?.ok) await atualizarRecebimento(r.pedidoId, { situacao: "ENVIADO", conferir: j.data.conferir ?? undefined, erro: undefined, enviadoEm: new Date().toISOString() });
+    else if (res.status >= 400 && res.status < 500) await atualizarRecebimento(r.pedidoId, { erro: j?.error ?? "O ERP ainda não aceitou este recebimento." });
+    else return "offline";
   }
   return "ok";
 }

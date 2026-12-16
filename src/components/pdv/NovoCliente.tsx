@@ -1,9 +1,11 @@
 "use client";
 
-// Cadastro rápido de cliente, no Balcão e em PDV › Clientes. Precisa de
-// internet: o cadastro é único no grupo e o ERP confere o documento.
+// Cadastro rápido de cliente, no Balcão e em PDV › Clientes. No programa do PDV
+// sem internet, fica no aparelho e vai para o ERP antes da primeira venda dele.
 import { useState } from "react";
+import { lerDados, salvarClienteNovo } from "@/lib/pdv/banco";
 import { chamar } from "@/lib/pdv/envio";
+import { noPrograma } from "@/lib/pdv/leitura";
 import { documentoValido, formatarDocumento, soDigitos } from "@/lib/cpf-cnpj";
 import { cn } from "@/lib/utils";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
@@ -24,8 +26,18 @@ export default function NovoCliente({ nomeInicial = "", terminalId, aoCriar, can
     e.preventDefault();
     e.stopPropagation();
     setIndo(true); setErro("");
-    const res = await chamar("/api/pdv/clientes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, terminalId }) });
+    // No programa vale a empresa do aparelho, não a que está aberta no ERP.
+    const terminal = terminalId ?? (noPrograma() ? (await lerDados())?.terminal.id : undefined);
+    const res = navigator.onLine ? await chamar("/api/pdv/clientes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, terminalId: terminal }) }) : null;
     const j = await res?.json().catch(() => null);
+    if (noPrograma() && (!res || res.status >= 500 || res.status === 401)) {
+      try {
+        const c = await salvarClienteNovo(f);
+        setIndo(false);
+        aoCriar({ id: c.id, nome: c.dados.nome, doc: digitos.slice(-4), aviso: `${c.dados.nome} está guardado neste aparelho e vai para o ERP quando houver internet.` });
+        return;
+      } catch { setErro("Não foi possível guardar neste aparelho. Tente de novo."); setIndo(false); return; }
+    }
     setIndo(false);
     if (res?.ok && j?.data) aoCriar(j.data);
     else setErro(!res ? "Sem internet. O cadastro de cliente precisa de conexão." : j?.error ?? "Não foi possível cadastrar.");

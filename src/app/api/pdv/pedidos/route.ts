@@ -17,7 +17,7 @@ import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
 import { notifyPedidoVendaCriado } from "@/lib/notify-pedido-venda";
 import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
-import { POST as receberNoCaixa } from "@/app/api/pedidos-venda/[id]/balcao/route";
+import { recebimentoSchema, registrarRecebimento, type Recebimento } from "@/lib/pdv/registrar";
 import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
 
 const schema = z.object({
@@ -32,15 +32,7 @@ const schema = z.object({
   forma: z.string().min(1).nullable(),
   prazo: z.boolean(),
   observacoes: z.string().max(500).nullable(),
-  recebimento: z.object({
-    recebidoEm: z.string().datetime(),
-    turnoId: z.string().uuid().optional(),
-    localEstoqueId: z.string().min(1),
-    pagamentos: z.array(z.object({
-      forma: z.string().min(1), valor: z.number().min(0).max(99_999_999), troco: z.boolean(),
-      contaBancariaId: z.string().nullable(), maquinetaId: z.string().nullable(),
-    })).max(10),
-  }).optional(),
+  recebimento: recebimentoSchema.optional(),
   waConversaId: z.string().min(1).max(64).nullable().optional(),
   itens: z.array(z.object({
     itemId: z.string().min(1),
@@ -52,37 +44,14 @@ const schema = z.object({
 });
 
 type Gravado = { id: string; numero: string; empresaId: string };
-type Recebimento = NonNullable<z.infer<typeof schema>["recebimento"]>;
-
-async function jaRecebido(pedidoId: string): Promise<boolean> {
-  const [pagos, abatidos] = await Promise.all([
-    db.contaReceber.count({ where: { pedidoVendaId: pedidoId, status: "PAGA" } }),
-    db.creditoClienteUso.count({ where: { pedidoVendaId: pedidoId } }),
-  ]);
-  return pagos + abatidos > 0;
-}
 
 /** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
 async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number) {
   const ok = (conferir: string | null = null) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir } }, { status });
-  if (!rec || (await jaRecebido(p.id))) return ok();
-  const r = await receberNoCaixa(
-    new NextRequest(new URL(`/api/pedidos-venda/${p.id}/balcao`, req.url), {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        localEstoqueId: rec.localEstoqueId, pagamentos: rec.pagamentos, creditoUsado: credito,
-        dataRecebimento: diaSP(new Date(Math.min(Date.parse(rec.recebidoEm), Date.now()))),
-        permitirSaldoNegativo: true, // o material já saiu da loja
-      }),
-    }),
-    { params: { id: p.id } },
-  );
-  // Outro envio da mesma venda pode ter registrado enquanto este esperava.
-  if (r.ok || (await jaRecebido(p.id))) return ok();
-  if (r.status >= 500) return erro("O ERP não conseguiu registrar o recebimento.", 500); // o aparelho tenta de novo
-  const motivo: string = (await r.json().catch(() => null))?.error ?? "O ERP recusou o recebimento.";
-  await db.pedidoVenda.update({ where: { id: p.id }, data: { pdvRecebimento: { ...rec, credito, motivo } } });
-  return ok(`O dinheiro foi recebido aqui, mas falta registrar no ERP: ${motivo}`);
+  if (!rec) return ok();
+  const r = await registrarRecebimento(req, p.id, rec, credito);
+  if (r === "tentar") return erro("O ERP não conseguiu registrar o recebimento.", 500); // o aparelho tenta de novo
+  return ok(r && `O dinheiro foi recebido aqui, mas falta registrar no ERP: ${r.motivo}`);
 }
 
 export async function POST(req: NextRequest) {

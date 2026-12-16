@@ -1,8 +1,8 @@
 {
   "id": "/balcao",
-  "name": "Balcão — PDV",
-  "short_name": "Balcão",
-  "description": "Venda de balcão que funciona sem internet",
+  "name": "PDV",
+  "short_name": "PDV",
+  "description": "Ponto de venda que funciona sem internet",
   "lang": "pt-BR",
   "start_url": "/balcao",
   "scope": "/balcao",

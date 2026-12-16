@@ -54,7 +54,7 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
   }
 
   return (
-    <main className="mx-auto w-full max-w-2xl flex-1 p-4 sm:p-6">
+    <div className="mx-auto w-full max-w-2xl flex-1">
       <form onSubmit={(e) => { e.preventDefault(); concluir(); }} className="space-y-6 rounded-xl border border-border bg-card p-5 sm:p-6">
         <div className="flex items-end justify-between gap-4">
           <h2 className="text-xl font-bold">Receber</h2>
@@ -104,9 +104,9 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
         {(erro || (problema && c.falta === 0)) && <p role="alert" className="text-sm text-danger">{erro || problema}</p>}
         <div className="flex flex-wrap gap-3">
           <button type="button" onClick={voltar} className={cn(SECUNDARIO, "min-h-14")}>Voltar</button>
-          <button type="submit" disabled={!!problema || salvando} className={cn(PRIMARIO, "min-h-14 flex-1 text-lg")}>{salvando ? "Salvando…" : "Confirmar recebimento e imprimir"}</button>
+          <button type="submit" data-f10 disabled={!!problema || salvando} className={cn(PRIMARIO, "min-h-14 flex-1 text-lg")}>{salvando ? "Salvando…" : "Confirmar recebimento e imprimir"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd></button>
         </div>
       </form>
-    </main>
+    </div>
   );
 }

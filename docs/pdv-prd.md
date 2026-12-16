@@ -17,15 +17,27 @@ Tela nova no PDV: só se o operador precisa dela com o cliente na frente, ou o g
 O menu mostra só o que a pessoa pode usar (`NavItem.permissoes` em `src/lib/nav-menu.ts`).
 
 ## Partes
-- **Balcão** (`/balcao`, app instalável): emite o pedido, com ou sem internet.
-- **Caixa** (`/pdv`): recebe, baixa estoque, lança o financeiro. Exige internet.
+- **Programa do PDV** (`/balcao`): ver acima.
+- **Caixa** (`/pdv`, no ERP): a fila com desconto, crédito e venda à ordem. Exige internet.
 - **Receber no balcão**: quem tem `pdv.caixa.inserir` recebe no próprio aparelho, com ou sem internet.
 - **Clientes** (`/pdv/clientes`): cadastro rápido (CPF/CNPJ obrigatório, como no ERP), histórico e crédito.
 - **Estoque** (`/pdv/estoque`): consulta por local.
 - **Resumo da loja** (`/pdv/resumo`): vendas do PDV, recebido por forma, mais vendidos e fechamentos, por período e loja.
 - **Pedidos do dia** (`/pdv/balcao`): o que saiu do balcão no dia. O botão Configurar guarda padrões por empresa (`PdvConfig`) e aparelhos (`PdvTerminal`).
 
+## Programa do PDV (`/balcao`)
+- O módulo inteiro num app que se instala (Chrome, Edge, Android, iPhone) e abre sem internet: Vender, Caixa, Pedidos, Clientes, Estoque, Resumo da loja e Este aparelho (baixar e conferir se está pronto). WhatsApp e configuração continuam no ERP.
+- Clientes, Estoque, Pedidos do dia e Resumo são os mesmos componentes do ERP (`src/components/pdv/telas`). Elas leem por `lerPdv` (`src/lib/pdv/leitura.ts`): rede primeiro; sem ela, `responderLocal` (`local.ts`) devolve o mesmo formato a partir do IndexedDB e a tela avisa a hora dos dados.
+- Guardado: `GET /api/pdv/dados` (a cada 5 min) e `GET /api/pdv/historico` (31 dias, a cada 30 min), só com a aba visível. Cada usuário recebe apenas o que já vê no ERP. Do documento dos clientes fica só o final.
+- Entra quem tem `pdv.vendas.inserir` ou `pdv.caixa.inserir`.
+- Teclas: F2 vender, F3 caixa, F10 receber ou finalizar.
+- O aparelho é de uma empresa. Com outra ativa no ERP, as telas usam o que está guardado e um aviso oferece trocar.
+
 ## Regras do offline
+- Ordem de envio: caixas, clientes novos, vendas, pagamentos da fila.
+- Cliente novo sem internet tem id `novo:…` até o ERP responder; recusado, a venda vai como consumidor final com o nome nas observações. Ele não compra a prazo antes de chegar ao ERP.
+- Pagamento de pedido da fila: `POST /api/pdv/pedidos/[id]/receber`, idempotente por `chave`. Se outro caixa recebeu primeiro, não registra de novo: avisa o operador e anota no pedido.
+- Recusa 403 (quem entrou não pode enviar) deixa a venda esperando.
 - A venda é gravada no IndexedDB (`src/lib/pdv/banco.ts`) antes de qualquer chamada de rede.
 - Número provisório `B<aparelho>-<sequência>`; o `PV` nasce no envio.
 - `PedidoVenda.pdvChave` (única) torna o reenvio seguro: a mesma venda devolve o mesmo PV.

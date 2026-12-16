@@ -1,7 +1,7 @@
 // Contas e conferência do recebimento feito no aparelho (sem internet). O
 // servidor valida tudo de novo em POST /api/pedidos-venda/[id]/balcao.
 import { round2 } from "./calculo";
-import type { PdvCaixa, PdvPedidoLocal, PdvRecebimento } from "./tipos";
+import type { PdvCaixa, PdvPedidoLocal, PdvRecebimento, PdvRecebimentoLocal } from "./tipos";
 
 export type LinhaReceber = { forma: string; valor: number; contaBancariaId: string; maquinetaId: string };
 
@@ -36,17 +36,22 @@ export function conferir(linhas: LinhaReceber[], total: number, cx: PdvCaixa): {
   return { erro, falta, troco };
 }
 
-/** Recebido neste aparelho num dia, por forma, já sem o troco. */
-export function resumoDoDia(pedidos: PdvPedidoLocal[], dia: string, diaDe: (iso: string) => string): { forma: string; valor: number }[] {
+/** Recebido neste aparelho num dia, por forma, já sem o troco: vendas daqui e pedidos da fila. */
+export function resumoDoDia(
+  pedidos: PdvPedidoLocal[], dia: string, diaDe: (iso: string) => string, recebimentos: PdvRecebimentoLocal[] = [],
+): { forma: string; valor: number }[] {
   const soma = new Map<string, number>();
-  for (const p of pedidos) {
-    const r = p.envio.recebimento;
+  const pagos = [
+    ...pedidos.map((p) => ({ r: p.envio.recebimento, aPagar: round2(p.total - p.envio.credito) })),
+    ...recebimentos.map((x) => ({ r: x.recebimento, aPagar: round2(x.pedido.total - x.credito) })),
+  ];
+  for (const { r, aPagar } of pagos) {
     if (!r || diaDe(r.recebidoEm) !== dia) continue;
     for (const x of r.pagamentos) soma.set(x.forma, round2((soma.get(x.forma) ?? 0) + x.valor));
     const forma = r.pagamentos.find((x) => x.troco)?.forma;
-    if (forma) soma.set(forma, round2((soma.get(forma) ?? 0) - trocoDe(r, round2(p.total - p.envio.credito))));
+    if (forma) soma.set(forma, round2((soma.get(forma) ?? 0) - trocoDe(r, aPagar)));
   }
-  return Array.from(soma, ([forma, valor]) => ({ forma, valor })).sort((a, b) => a.forma.localeCompare(b.forma));
+  return Array.from(soma, ([forma, valor]) => ({ forma, valor })).sort((x, y) => x.forma.localeCompare(y.forma));
 }
 
 export const trocoDe = (r: PdvRecebimento, aPagar: number) => Math.max(0, round2(r.pagamentos.reduce((s, x) => s + x.valor, 0) - aPagar));
@@ -55,12 +60,11 @@ export const trocoDe = (r: PdvRecebimento, aPagar: number) => Math.max(0, round2
  * O que já saiu da loja por este aparelho e o saldo guardado ainda não mostra:
  * retiradas recebidas que não foram enviadas, ou foram depois da atualização.
  */
-export function saidasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: string): Map<string, number> {
+export function saidasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: string, recebimentos: PdvRecebimentoLocal[] = []): Map<string, number> {
   const m = new Map<string, number>();
-  for (const p of pedidos) {
-    if (!p.envio.recebimento || p.envio.entrega !== "RETIRADA") continue;
-    if (p.situacao === "ENVIADO" && (p.enviadoEm ?? "") <= atualizadoEm) continue;
-    for (const i of p.envio.itens) m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade);
-  }
+  const refletida = (x: { situacao: string; enviadoEm?: string }) => x.situacao === "ENVIADO" && (x.enviadoEm ?? "") <= atualizadoEm;
+  const somar = (itens: { itemId: string; quantidade: number }[]) => { for (const i of itens) m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade); };
+  for (const p of pedidos) if (p.envio.recebimento && p.envio.entrega === "RETIRADA" && !refletida(p)) somar(p.envio.itens);
+  for (const r of recebimentos) if (r.pedido.entrega === "RETIRADA" && !refletida(r)) somar(r.pedido.itens);
   return m;
 }

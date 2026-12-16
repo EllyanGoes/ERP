@@ -1,16 +1,17 @@
 export const dynamic = "force-dynamic";
 // Pacote que o balcão guarda no aparelho para vender sem internet.
 import { NextRequest, NextResponse } from "next/server";
-import { requireModuloOuPermissao, temPermissao } from "@/lib/permissions";
+import { getUserModulos, temPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { whereClientesDasEmpresas } from "@/lib/clientes-escopo";
 import { decimalToNumber } from "@/lib/utils";
 import { round2 } from "@/lib/pdv/calculo";
-import { limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
+import { empresaDaSessao, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO } from "@/lib/pdv/servidor";
+import { filaDoCaixa } from "@/lib/pdv/fila";
 import type { PdvCaixa, PdvDados } from "@/lib/pdv/tipos";
 
 export async function GET(req: NextRequest) {
-  const auth = await requireModuloOuPermissao(null, "pdv.vendas.inserir");
+  const auth = await requireUmaDe(USA_O_APARELHO);
   if (!auth.ok) return auth.response;
   const t = await terminalDaSessao(auth.session, new URL(req.url).searchParams.get("terminalId") ?? "");
   if (!t.ok) return t.response;
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
   const condIds = [config?.condicaoVistaId, config?.condicaoPrazoId].filter((v): v is string => !!v);
   const permiteCredito = config?.permiteCredito ?? true;
-  const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques] = await Promise.all([
+  const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques, locais] = await Promise.all([
     db.empresa.findUniqueOrThrow({ where: { id: empresaId } }),
     db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { nome: true } }),
     db.condicaoPagamento.findMany({ where: { id: { in: condIds } }, select: { id: true, nome: true } }),
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest) {
       where: { ativo: true, vendavel: true },
       orderBy: { descricao: "asc" },
       select: {
-        id: true, codigo: true, descricao: true, precoVenda: true, unidadeMedida: true,
+        id: true, codigo: true, descricao: true, precoVenda: true, unidadeMedida: true, estoqueMinimo: true,
         unidade: { select: { sigla: true } },
         itemUnidades: { where: { isPrincipal: false }, select: { fatorConversao: true, unidade: { select: { sigla: true } } } },
       },
@@ -41,9 +42,12 @@ export async function GET(req: NextRequest) {
     precosDoBalcao(config?.tabelaPrecoId ?? null),
     db.creditoCliente.groupBy({ by: ["clienteId"], where: { empresaId, status: "ATIVO" }, _sum: { valor: true, valorUsado: true } }),
     // Saldo próprio nos locais ativos (material de terceiros não é vendável).
-    db.estoqueItem.groupBy({ by: ["itemId"], where: { empresaId, clienteDonoId: null, localEstoque: { ativo: true } }, _sum: { quantidadeAtual: true } }),
+    db.estoqueItem.groupBy({ by: ["itemId", "localEstoqueId"], where: { empresaId, clienteDonoId: null, localEstoque: { ativo: true } }, _sum: { quantidadeAtual: true } }),
+    db.localEstoque.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
   ]);
-  const estoqueDe = new Map(estoques.map((e) => [e.itemId, decimalToNumber(e._sum.quantidadeAtual)]));
+  const locaisDe = new Map<string, Record<string, number>>();
+  for (const e of estoques) if (e.localEstoqueId) locaisDe.set(e.itemId, { ...locaisDe.get(e.itemId), [e.localEstoqueId]: decimalToNumber(e._sum.quantidadeAtual) });
+  const saldoDoItem = (id: string) => { const l = locaisDe.get(id); return l ? Math.round(Object.values(l).reduce((s, v) => s + v, 0) * 1000) / 1000 : null; };
   const saldoDe = new Map(creditos.map((c) => [c.clienteId, round2(decimalToNumber(c._sum.valor) - decimalToNumber(c._sum.valorUsado))]));
   await db.pdvTerminal.update({ where: { id: t.terminal.id }, data: { ultimoAcessoEm: new Date() } });
 
@@ -52,6 +56,10 @@ export async function GET(req: NextRequest) {
 
   const condicao = (id: string | null | undefined) => condicoes.find((c) => c.id === id)?.nome ?? null;
   const data: PdvDados = {
+    usuario: { id: auth.session.sub, nome: auth.session.nome, perfil: auth.session.perfil, modulos: await getUserModulos(auth.session.sub) },
+    empresaId, empresaAtiva: empresaDaSessao(auth.session) === empresaId,
+    locais,
+    fila: caixa ? await filaDoCaixa(empresaId) : [],
     terminal: { id: t.terminal.id, numero: t.terminal.numero, nome: t.terminal.nome },
     empresa: {
       razaoSocial: empresa.razaoSocial, nomeFantasia: empresa.nomeFantasia, cnpj: empresa.cnpj,
@@ -71,7 +79,7 @@ export async function GET(req: NextRequest) {
     produtos: itens.map((i) => ({
       id: i.id, codigo: i.codigo, descricao: i.descricao,
       ...(precos.get(i.id) ?? { preco: decimalToNumber(i.precoVenda), descontoPct: 0 }),
-      estoque: estoqueDe.get(i.id) ?? null,
+      estoque: saldoDoItem(i.id), locais: locaisDe.get(i.id), minimo: i.estoqueMinimo == null ? null : decimalToNumber(i.estoqueMinimo),
       unidades: [
         { sigla: i.unidade?.sigla ?? i.unidadeMedida, fator: 1 },
         ...i.itemUnidades
