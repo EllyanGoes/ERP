@@ -8336,6 +8336,7 @@ model PdvConfig {
   condicaoPrazoId      String?
   permitePrazo         Boolean  @default(false)
   permiteCredito       Boolean  @default(true)
+  modoPadrao           String   @default("CAIXA") // CAIXA = pagar agora; FATURAR = a prazo, direto p/ expedição
   // Desconto que vendedor e caixa dão sozinhos (% do pedido); 0 = não dá.
   descontoMaxPct       Decimal  @default(5) @db.Decimal(5, 2)
   createdAt            DateTime @default(now())

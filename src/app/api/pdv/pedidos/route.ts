@@ -19,6 +19,7 @@ import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import { POST as receberNoCaixa } from "@/app/api/pedidos-venda/[id]/balcao/route";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
+import { faturarEExpedir } from "@/lib/pdv/faturar";
 import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, terminalDaSessao, whereTabelasVigentes } from "@/lib/pdv/servidor";
 
 const schema = z.object({
@@ -72,9 +73,17 @@ async function jaRecebido(pedidoId: string): Promise<boolean> {
 }
 
 /** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
-async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number) {
-  const ok = (conferir: string | null = null) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir } }, { status });
-  if (!rec || (await jaRecebido(p.id))) return ok();
+async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number, perfil: string | null) {
+  const ok = (conferir: string | null = null, minutas: string[] = []) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir, minutas } }, { status });
+  // A prazo ("Faturar a prazo"): confirma (gera o título) e já cria as minutas.
+  if (!rec) {
+    const f = await faturarEExpedir(p.id, perfil).catch((e) => {
+      console.error("[pdv/pedidos] faturarEExpedir", e);
+      return { minutas: [], erro: "não foi possível faturar agora" };
+    });
+    return ok(f.erro ? `O pedido entrou, mas falta faturar no ERP: ${f.erro}.` : null, f.minutas);
+  }
+  if (await jaRecebido(p.id)) return ok();
   const r = await receberNoCaixa(
     new NextRequest(new URL(`/api/pedidos-venda/${p.id}/balcao`, req.url), {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -119,7 +128,7 @@ export async function POST(req: NextRequest) {
     where: { pdvChave: p.chave }, select: { id: true, numero: true, empresaId: true },
   });
   const existente = await jaGravado();
-  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito)) : erro("Pedido já enviado por outra empresa.", 409);
+  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito), auth.session.perfil) : erro("Pedido já enviado por outra empresa.", 409);
 
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
   // Condição escolhida na pré-venda: a à vista do balcão ou, com prazo ligado, outra ativa.
@@ -250,12 +259,12 @@ export async function POST(req: NextRequest) {
       await db.waContato.update({ where: { id: conversa.contatoId }, data: { clienteId: p.clienteId } }).catch(() => {});
     }
     await notifyPedidoVendaCriado(pedido);
-    return responder(req, pedido, aviso, 201, p.recebimento, credito);
+    return responder(req, pedido, aviso, 201, p.recebimento, credito, auth.session.perfil);
   } catch (e) {
     // Dois envios simultâneos da mesma venda: o índice único barra o segundo.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       const outro = await jaGravado();
-      if (outro) return responder(req, outro, null, 200, p.recebimento, credito);
+      if (outro) return responder(req, outro, null, 200, p.recebimento, credito, auth.session.perfil);
     }
     console.error("[POST /api/pdv/pedidos]", e);
     return erro("O ERP não conseguiu gravar o pedido.", 500);

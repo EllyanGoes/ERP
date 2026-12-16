@@ -10,7 +10,7 @@ import { decimalToNumber, parseDecimal } from "@/lib/utils";
 type Opcao = { id: string; nome?: string; codigo?: string | null; descricao?: string };
 type Terminal = { id: string; numero: number; nome: string; ativo: boolean; ultimoAcessoEm: string | null };
 type Dados = {
-  config: { naturezaFinanceiraId: string | null; tabelaPrecoId: string | null; condicaoVistaId: string | null; condicaoPrazoId: string | null; permitePrazo: boolean; permiteCredito: boolean; descontoMaxPct: unknown } | null;
+  config: { naturezaFinanceiraId: string | null; tabelaPrecoId: string | null; condicaoVistaId: string | null; condicaoPrazoId: string | null; permitePrazo: boolean; permiteCredito: boolean; modoPadrao?: string; descontoMaxPct: unknown } | null;
   naturezas: Opcao[]; tabelas: Opcao[]; condicoes: Opcao[]; terminais: Terminal[];
 };
 
@@ -18,7 +18,7 @@ const rotulo = (o: Opcao) => [o.codigo, o.nome ?? o.descricao].filter(Boolean).j
 
 export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void }) {
   const [d, setD] = useState<Dados | null>(null);
-  const [f, setF] = useState({ naturezaFinanceiraId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, descontoMaxPct: "5" });
+  const [f, setF] = useState({ naturezaFinanceiraId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, modoPadrao: "CAIXA", descontoMaxPct: "5" });
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
 
@@ -31,7 +31,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     if (c) setF({
       naturezaFinanceiraId: c.naturezaFinanceiraId ?? "", tabelaPrecoId: c.tabelaPrecoId ?? "",
       condicaoVistaId: c.condicaoVistaId ?? "", condicaoPrazoId: c.condicaoPrazoId ?? "",
-      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
+      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, modoPadrao: c.modoPadrao === "FATURAR" ? "FATURAR" : "CAIXA", descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
     });
   }, []);
   useEffect(() => { void carregar(); }, [carregar]);
@@ -41,7 +41,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     try {
       const res = await fetch("/api/pdv/config", {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, descontoMaxPct: parseDecimal(f.descontoMaxPct) || 0, tabelaPrecoId: f.tabelaPrecoId || null, condicaoPrazoId: f.condicaoPrazoId || null }),
+        body: JSON.stringify({ ...f, modoPadrao: f.permitePrazo ? f.modoPadrao : "CAIXA", descontoMaxPct: parseDecimal(f.descontoMaxPct) || 0, tabelaPrecoId: f.tabelaPrecoId || null, condicaoPrazoId: f.condicaoPrazoId || null }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) aoSalvar();
@@ -85,6 +85,20 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
           </label>
           <div className="space-y-2">
             <label className="flex min-h-9 items-center gap-3 text-sm"><input type="checkbox" className="h-4 w-4" checked={f.permitePrazo} onChange={(e) => setF({ ...f, permitePrazo: e.target.checked })} /> Permitir venda a prazo no balcão</label>
+            {f.permitePrazo && (
+              <fieldset className="space-y-1.5 pl-7">
+                <legend className="text-sm font-semibold text-foreground">Como o pedido abre</legend>
+                <div className="flex flex-wrap gap-2">
+                  {([["CAIXA", "Pagar agora", "vai para o caixa receber"], ["FATURAR", "Faturar a prazo", "título no Contas a Receber e minuta para a expedição"]] as const).map(([v, rotulo, dica]) => (
+                    <button key={v} type="button" aria-pressed={f.modoPadrao === v} onClick={() => setF({ ...f, modoPadrao: v })}
+                      className={`rounded-lg border px-3 py-2 text-left text-sm ${f.modoPadrao === v ? "border-2 border-blue-700 bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "border-border bg-card hover:bg-muted"}`}>
+                      <span className="block font-semibold">{rotulo}</span><span className="block text-xs text-muted-foreground">{dica}</span>
+                    </button>
+                  ))}
+                </div>
+                <span className="block text-xs text-muted-foreground">O vendedor troca no pedido pelos botões Pagar agora / Faturar a prazo.</span>
+              </fieldset>
+            )}
             <label className="flex min-h-9 items-center gap-3 text-sm"><input type="checkbox" className="h-4 w-4" checked={f.permiteCredito} onChange={(e) => setF({ ...f, permiteCredito: e.target.checked })} /> Permitir crédito de clientes no PDV</label>
           </div>
           {msg && <p role="status" className={`rounded-lg px-4 py-3 text-sm ${msg.ok ? "bg-success/10 text-success" : "bg-danger/10 text-danger"}`}>{msg.texto}</p>}

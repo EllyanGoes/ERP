@@ -58,6 +58,8 @@ export type PdvDados = {
   tabelas?: { id: string; nome: string; precos: Record<string, { preco: number; descontoPct: number }> }[];
   configurado: boolean;
   permitePrazo: boolean;
+  /** Como o pedido abre: CAIXA (pagar agora) ou FATURAR (a prazo, direto p/ expedição). */
+  modoPadrao?: "CAIXA" | "FATURAR";
   permiteCredito: boolean;
   /** Pode cadastrar cliente pelo balcão (com internet). */
   podeCadastrar?: boolean;
@@ -125,6 +127,8 @@ export type PdvPedidoLocal = {
   aviso?: string;
   /** Enviado, mas o ERP não registrou o recebimento: o caixa confere. */
   conferir?: string;
+  /** Minutas criadas no ERP ao faturar a prazo. */
+  minutas?: string[];
   erro?: string;
   enviadoEm?: string;
 };
