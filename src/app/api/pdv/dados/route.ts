@@ -1,0 +1,86 @@
+export const dynamic = "force-dynamic";
+// Pacote que o balcão guarda no aparelho para vender sem internet.
+import { NextRequest, NextResponse } from "next/server";
+import { requireModuloOuPermissao } from "@/lib/permissions";
+import { prismaSemEscopo as db } from "@/lib/prisma";
+import { whereClientesDasEmpresas } from "@/lib/clientes-escopo";
+import { decimalToNumber } from "@/lib/utils";
+import { round2 } from "@/lib/pdv/calculo";
+import { limiteDesconto, precosDoBalcao, terminalDaSessao } from "@/lib/pdv/servidor";
+import type { PdvDados } from "@/lib/pdv/tipos";
+
+export async function GET(req: NextRequest) {
+  const auth = await requireModuloOuPermissao(null, "pdv.vendas.inserir");
+  if (!auth.ok) return auth.response;
+  const t = await terminalDaSessao(auth.session, new URL(req.url).searchParams.get("terminalId") ?? "");
+  if (!t.ok) return t.response;
+  const { empresaId } = t.terminal;
+
+  const config = await db.pdvConfig.findUnique({ where: { empresaId } });
+  const condIds = [config?.condicaoVistaId, config?.condicaoPrazoId].filter((v): v is string => !!v);
+  const permiteCredito = config?.permiteCredito ?? true;
+  const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques] = await Promise.all([
+    db.empresa.findUniqueOrThrow({ where: { id: empresaId } }),
+    db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { nome: true } }),
+    db.condicaoPagamento.findMany({ where: { id: { in: condIds } }, select: { id: true, nome: true } }),
+    db.formaPagamento.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { nome: true } }),
+    db.item.findMany({
+      where: { ativo: true, vendavel: true },
+      orderBy: { descricao: "asc" },
+      select: {
+        id: true, codigo: true, descricao: true, precoVenda: true, unidadeMedida: true,
+        unidade: { select: { sigla: true } },
+        itemUnidades: { where: { isPrincipal: false }, select: { fatorConversao: true, unidade: { select: { sigla: true } } } },
+      },
+    }),
+    db.cliente.findMany({
+      where: { AND: [{ status: "ATIVO" }, whereClientesDasEmpresas([empresaId])] },
+      orderBy: { razaoSocial: "asc" },
+      select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true },
+    }),
+    precosDoBalcao(config?.tabelaPrecoId ?? null),
+    db.creditoCliente.groupBy({ by: ["clienteId"], where: { empresaId, status: "ATIVO" }, _sum: { valor: true, valorUsado: true } }),
+    // Saldo próprio nos locais ativos (material de terceiros não é vendável).
+    db.estoqueItem.groupBy({ by: ["itemId"], where: { empresaId, clienteDonoId: null, localEstoque: { ativo: true } }, _sum: { quantidadeAtual: true } }),
+  ]);
+  const estoqueDe = new Map(estoques.map((e) => [e.itemId, decimalToNumber(e._sum.quantidadeAtual)]));
+  const saldoDe = new Map(creditos.map((c) => [c.clienteId, round2(decimalToNumber(c._sum.valor) - decimalToNumber(c._sum.valorUsado))]));
+  await db.pdvTerminal.update({ where: { id: t.terminal.id }, data: { ultimoAcessoEm: new Date() } });
+
+  const condicao = (id: string | null | undefined) => condicoes.find((c) => c.id === id)?.nome ?? null;
+  const data: PdvDados = {
+    terminal: { id: t.terminal.id, numero: t.terminal.numero, nome: t.terminal.nome },
+    empresa: {
+      razaoSocial: empresa.razaoSocial, nomeFantasia: empresa.nomeFantasia, cnpj: empresa.cnpj,
+      logradouro: empresa.logradouro, numero: empresa.numero, bairro: empresa.bairro,
+      cidade: empresa.cidade, estado: empresa.estado, telefone: empresa.telefone,
+    },
+    vendedor: vendedor?.nome ?? null,
+    configurado: !!config?.naturezaFinanceiraId && !!condicao(config.condicaoVistaId),
+    permitePrazo: !!config?.permitePrazo && !!condicao(config.condicaoPrazoId),
+    permiteCredito,
+    descontoMaxPct: await limiteDesconto(auth.session, config),
+    condicaoVista: condicao(config?.condicaoVistaId),
+    condicaoPrazo: condicao(config?.condicaoPrazoId),
+    formas: formas.map((f) => f.nome),
+    produtos: itens.map((i) => ({
+      id: i.id, codigo: i.codigo, descricao: i.descricao,
+      ...(precos.get(i.id) ?? { preco: decimalToNumber(i.precoVenda), descontoPct: 0 }),
+      estoque: estoqueDe.get(i.id) ?? null,
+      unidades: [
+        { sigla: i.unidade?.sigla ?? i.unidadeMedida, fator: 1 },
+        ...i.itemUnidades
+          .map((u) => ({ sigla: u.unidade.sigla, fator: decimalToNumber(u.fatorConversao) }))
+          .filter((u) => u.fator > 0 && u.fator !== 1),
+      ],
+    })),
+    // Só o fim do documento: o aparelho não precisa guardar CPF/CNPJ inteiro.
+    clientes: clientes.map((c) => ({
+      id: c.id, nome: c.nomeFantasia || c.razaoSocial,
+      doc: c.cpfCnpj ? c.cpfCnpj.replace(/\D/g, "").slice(-4) || null : null,
+      credito: saldoDe.get(c.id) ?? 0,
+    })),
+    atualizadoEm: new Date().toISOString(),
+  };
+  return NextResponse.json({ data });
+}

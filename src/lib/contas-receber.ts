@@ -99,7 +99,9 @@ export async function faturarPedido(pedidoVendaId: string): Promise<boolean> {
       where: { pedidoVendaId, status: { not: "CANCELADA" } },
       _sum: { valorOriginal: true },
     });
-    const faturado = decimalToNumber(agg._sum.valorOriginal ?? 0);
+    // Crédito do cliente já abatido quita parte do pedido: não vira título.
+    const credito = await tx.creditoClienteUso.aggregate({ where: { pedidoVendaId }, _sum: { valor: true } });
+    const faturado = decimalToNumber(agg._sum.valorOriginal ?? 0) + decimalToNumber(credito._sum.valor ?? 0);
     const aFaturar = Math.round((valorTotal - faturado) * 100) / 100;
     if (aFaturar > 0.005) {
       // Vencimentos contam da EMISSÃO do pedido (a negociação), não da entrega.

@@ -18,6 +18,7 @@ import { enviarPermitindoSaldoNegativo } from "@/lib/saldo-negativo-retry";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
 import { printEscPosUSB } from "@/lib/webusb-print";
 import { buildPedidoEscPos, printPedidoTermicaDialog, type PedidoPrintData } from "@/lib/print-pedido";
+import { FORMA_CREDITO, round2 } from "@/lib/pdv/calculo";
 import PagamentosInput, {
   novaLinhaPagamento, parseValorBR, pagamentosPayload, pagamentosValidos,
   contaPadraoParaForma, pagamentoContaInvalida, pagamentoCartaoSemMaquineta,
@@ -28,6 +29,8 @@ import { Search, RefreshCw, Loader2, Receipt, CheckCircle2, Printer } from "luci
 type FilaPedido = {
   id: string;
   numero: string;
+  pdvNumero?: string | null;
+  createdAt?: string;
   dataEmissao: string;
   valorTotal: unknown;
   formaPagamento: string | null;
@@ -39,6 +42,10 @@ type FilaPedido = {
 type PedidoCompleto = {
   id: string;
   numero: string;
+  pdvNumero?: string | null;
+  necessidadeEntrega?: string | null;
+  status?: string;
+  observacoes?: string | null;
   valorTotal: unknown;
   formaPagamento: string | null;
   condicaoPagamento?: string | null;
@@ -51,6 +58,8 @@ type PedidoCompleto = {
     quantidade: unknown;
     precoUnitario: unknown;
     valorTotal: unknown;
+    descontoPdv?: unknown;
+    descontoPdvItem?: unknown;
     item: { codigo: string; descricao: string; unidadeMedida: string | null; unidade: { sigla: string } | null };
   }>;
 };
@@ -120,6 +129,17 @@ export default function PdvPage() {
   const [erro, setErro] = useState("");
   const [sucesso, setSucesso] = useState<{ numero: string; troco: number | null; print: PedidoPrintData | null } | null>(null);
 
+  const [descTxt, setDescTxt] = useState("");
+  const [descAlvo, setDescAlvo] = useState(""); // "" = pedido inteiro; senão, id da linha
+  const [descPct, setDescPct] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
+  const [maisOpcoes, setMaisOpcoes] = useState(false);
+  const [permiteCredito, setPermiteCredito] = useState(true);
+  const [resumo, setResumo] = useState<{ formas: { forma: string; valor: number }[]; total: number } | null>(null);
+  const carregarResumo = useCallback(() => {
+    fetch("/api/pdv/resumo").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setResumo(j.data); }).catch(() => {});
+  }, []);
+
   const buscaRef = useRef(busca);
   buscaRef.current = busca;
 
@@ -145,17 +165,20 @@ export default function PdvPage() {
 
   // cadastros (uma vez)
   useEffect(() => {
+    carregarResumo();
+    fetch("/api/pdv/config").then((r) => (r.ok ? r.json() : null)).then((j) => setPermiteCredito(j?.data?.config?.permiteCredito ?? true)).catch(() => {});
     fetch("/api/suprimentos/locais-estoque").then((r) => r.json()).then((j) => {
       const ls = Array.isArray(j) ? j : (j.data ?? []);
       setLocais(ls);
       const salvo = localStorage.getItem("pdv_local");
       if (salvo && ls.some((l: { id: string }) => l.id === salvo)) setLocalId(salvo);
       else if (ls.length === 1) setLocalId(ls[0].id);
+      else setMaisOpcoes(true); // primeira vez: o local precisa ser escolhido
     }).catch(() => {});
     fetch("/api/suprimentos/formas-pagamento").then((r) => r.json()).then((j) => setFormas(Array.isArray(j) ? j : (j.data ?? []))).catch(() => {});
     fetch("/api/financeiro/contas").then((r) => r.json()).then((j) => setContas(Array.isArray(j) ? j : (j.data ?? []))).catch(() => {});
     fetch("/api/empresa/grupo").then((r) => r.json()).then((j) => setGrupoEmpresas(j.data ?? [])).catch(() => {});
-  }, []);
+  }, [carregarResumo]);
 
   async function selecionar(id: string) {
     setSelecionadoId(id);
@@ -164,6 +187,8 @@ export default function PdvPage() {
     setData(hojeInput());
     setOrigemSel("");
     setPrecoTransf("");
+    setDescTxt("");
+    setDescAlvo("");
     setCreditoUsadoStr("");
     setCreditoSaldo(0);
     setPedidoLoading(true);
@@ -174,11 +199,24 @@ export default function PdvPage() {
         setPedido(j.data);
         // Saldo de crédito (vale) do cliente — pode ser abatido nesta venda.
         const cliId = j.data?.cliente?.id;
-        if (cliId) fetch(`/api/comercial/creditos?clienteId=${cliId}`).then((r) => r.json()).then((cj) => setCreditoSaldo(cj.saldo ?? 0)).catch(() => {});
+        let saldo = 0;
+        if (cliId) saldo = await fetch(`/api/comercial/creditos?clienteId=${cliId}`).then((r) => r.json()).then((cj) => cj.saldo ?? 0).catch(() => 0);
+        setCreditoSaldo(saldo);
         // Recebimento puxa a data de emissão (pagamento na hora); editável.
         setData(dataInput(j.data?.dataEmissao));
         const tot = decimalToNumber(j.data?.valorTotal ?? 0);
-        const pags: { forma: string; valor: unknown }[] = j.data?.pagamentos ?? [];
+        // Crédito escolhido no balcão: vale até o saldo de AGORA (o aparelho podia
+        // estar sem internet); o que o saldo não cobrir volta para a cobrança.
+        const previstos: { forma: string; valor: unknown }[] = j.data?.pagamentos ?? [];
+        const pedidoEmCredito = previstos.filter((p) => p.forma === FORMA_CREDITO).reduce((s, p) => s + decimalToNumber(p.valor), 0);
+        const abate = Math.min(pedidoEmCredito, saldo, tot);
+        const faltou = Math.round((pedidoEmCredito - abate) * 100) / 100;
+        if (pedidoEmCredito > 0) {
+          setCreditoUsadoStr(abate > 0 ? abate.toFixed(2).replace(".", ",") : "");
+          if (faltou > 0) setErro(`O saldo de crédito do cliente agora é ${formatBRL(saldo)}. Faltam ${formatBRL(faltou)}: cobre em outra forma.`);
+        }
+        const pags = previstos.filter((p) => p.forma !== FORMA_CREDITO);
+        if (pags.length === 1 && faltou > 0) pags[0] = { ...pags[0], valor: decimalToNumber(pags[0].valor) + faltou };
         if (pags.length > 0) {
           // Pré-carrega as formas previstas no pedido (vendedor já definiu); o
           // caixa só confirma. A conta default segue a forma: dinheiro → Caixa;
@@ -188,15 +226,41 @@ export default function PdvPage() {
           ));
         } else {
           // Sem pagamentos previstos: 1 linha com o total e a forma do pedido.
-          const forma = j.data?.formaPagamento ?? "";
+          const forma = pedidoEmCredito > 0 ? "" : j.data?.formaPagamento ?? "";
+          const aCobrar = tot - abate;
           setPagamentos([novaLinhaPagamento(
             forma,
             contaPadraoParaForma(forma, formas, contas),
-            tot > 0 ? tot.toFixed(2).replace(".", ",") : "",
+            aCobrar > 0 ? aCobrar.toFixed(2).replace(".", ",") : "",
           )]);
         }
       }
     } finally { setPedidoLoading(false); }
+  }
+
+  // Desconto do caixa: o servidor divide entre os itens e devolve o pedido pronto
+  // para cobrar. `valor` é o desconto do alvo (pedido inteiro ou um
+  // produto), não um acréscimo; 0 tira.
+  async function aplicarDesconto(valor: number) {
+    if (!pedido) return;
+    setAplicando(true); setErro("");
+    try {
+      const res = await fetch(`/api/pdv/pedidos/${pedido.id}/desconto`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ desconto: valor, ...(descAlvo ? { itemId: descAlvo } : {}) }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setErro(j.error ?? "Não foi possível aplicar o desconto."); return; }
+      await selecionar(pedido.id);
+      void carregarFila(false);
+    } catch { setErro("Sem conexão. Tente de novo."); }
+    finally { setAplicando(false); }
+  }
+
+  // Abater crédito muda o que falta pagar: com uma forma só, ajusta o valor dela.
+  function mudarCredito(texto: string) {
+    setCreditoUsadoStr(texto);
+    const abate = Math.min(Math.max(0, parseValorBR(texto) || 0), creditoSaldo, total);
+    setPagamentos((ls) => ls.length === 1 ? [{ ...ls[0], valor: Math.max(0, total - abate).toFixed(2).replace(".", ",") }] : ls);
   }
 
   async function imprimir(print: PedidoPrintData) {
@@ -210,20 +274,20 @@ export default function PdvPage() {
 
   async function confirmarPagamento() {
     if (!pedido) return;
-    if (!localId) { setErro("Informe o local de estoque da retirada."); return; }
+    if (!localId) { setMaisOpcoes(true); setErro("Informe o local de estoque da retirada."); return; }
     const total = decimalToNumber(pedido.valorTotal);
     // Cartão (crédito/débito) exige a maquineta — a conta da administradora e
     // a taxa derivam dela (venda no cartão = troca de credor).
-    const cartaoSemMaq = pagamentoCartaoSemMaquineta(pagamentos, formas);
+    const cartaoSemMaq = alvoCash > 0.001 ? pagamentoCartaoSemMaquineta(pagamentos, formas) : undefined;
     if (cartaoSemMaq) {
       setErro(`Selecione a maquineta para "${cartaoSemMaq.forma}" — sem maquineta cadastrada, cadastre em Financeiro → Cartões.`);
       return;
     }
-    if (!pagamentosValidos(pagamentos, formas, total, true)) {
+    if (alvoCash > 0.001 && !pagamentosValidos(pagamentos, formas, alvoCash, true)) {
       setErro("Confira as formas de pagamento — a soma precisa cobrir o total (troco só em dinheiro).");
       return;
     }
-    const contaRuim = pagamentoContaInvalida(pagamentos, formas, contas);
+    const contaRuim = alvoCash > 0.001 ? pagamentoContaInvalida(pagamentos, formas, contas) : undefined;
     if (contaRuim) {
       setErro(`Selecione a conta bancária de destino para "${contaRuim.forma || "a forma eletrônica"}" — formas que não são dinheiro não podem cair no Caixa em Dinheiro.`);
       return;
@@ -237,7 +301,7 @@ export default function PdvPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             localEstoqueId: localId,
-            pagamentos: pagamentosPayload(pagamentos, formas),
+            pagamentos: alvoCash > 0.001 ? pagamentosPayload(pagamentos, formas) : [],
             dataRecebimento: data || null,
             permitirSaldoNegativo,
             // Venda à ordem marcada aqui no caixa (se o pedido ainda não era).
@@ -256,13 +320,14 @@ export default function PdvPage() {
 
       localStorage.setItem("pdv_local", localId);
       const pago = pagamentos.reduce((s, l) => s + parseValorBR(l.valor), 0);
-      const troco = pago > total ? pago - total : null;
+      const troco = alvoCash > 0.001 && pago > alvoCash + 0.001 ? pago - alvoCash : null;
       const print: PedidoPrintData | null = j.data?.print ?? null;
 
       setSucesso({ numero: pedido.numero, troco, print });
       setPedido(null);
       setSelecionadoId(null);
       setFila((prev) => prev.filter((p) => p.id !== pedido.id));
+      carregarResumo();
 
       if (print) await imprimir(print); // cupom sai automaticamente
     } finally {
@@ -271,6 +336,14 @@ export default function PdvPage() {
   }
 
   const total = pedido ? decimalToNumber(pedido.valorTotal) : 0;
+  const d = (v: unknown) => decimalToNumber(v ?? 0);
+  const descPedido = pedido ? round2(pedido.itens.reduce((s, i) => s + d(i.descontoPdv), 0)) : 0;
+  const itemAlvo = pedido?.itens.find((i) => i.id === descAlvo);
+  const descAtual = itemAlvo ? d(itemAlvo.descontoPdvItem) : descPedido;
+  // Base do %: o produto cheio, ou o pedido já sem os descontos por produto.
+  const descBase = itemAlvo ? d(itemAlvo.valorTotal) + d(itemAlvo.descontoPdv) + d(itemAlvo.descontoPdvItem) : total + descPedido;
+  const descNum = parseDecimal(descTxt) || 0;
+  const descNovo = descPct ? round2((descBase * descNum) / 100) : round2(descNum);
   // Crédito abatido (limitado ao saldo e ao total) → o caixa cobre o restante.
   const creditoUsadoNum = Math.min(Math.max(0, parseValorBR(creditoUsadoStr) || 0), creditoSaldo, total);
   const alvoCash = Math.max(0, Math.round((total - creditoUsadoNum) * 100) / 100);
@@ -290,8 +363,15 @@ export default function PdvPage() {
     <div className="flex flex-col h-full">
       <PageHeader
         title="Caixa"
-        subtitle="Cobre na maquininha, confirme o pagamento e o cupom sai na impressora térmica."
-        breadcrumbs={[{ label: "Faturamento" }, { label: "Caixa" }]}
+        subtitle="Receba os pedidos do balcão. O cupom sai na impressora térmica."
+        breadcrumbs={[{ label: "PDV" }, { label: "Caixa" }]}
+        action={resumo && (
+          <dl className="flex flex-wrap justify-end gap-x-6 gap-y-1">
+            {[...resumo.formas, { forma: "Recebido hoje", valor: resumo.total }].map((r) => (
+              <div key={r.forma} className="text-right"><dt className="text-xs text-muted-foreground">{r.forma}</dt><dd className="text-base font-bold tabular-nums">{formatBRL(r.valor)}</dd></div>
+            ))}
+          </dl>
+        )}
       />
 
       <div className="flex-1 min-h-0 px-8 pb-8 grid grid-cols-[340px_1fr] gap-4">
@@ -331,7 +411,10 @@ export default function PdvPage() {
                   <span className="font-mono text-xs font-bold text-foreground">{p.numero}</span>
                   <span className="text-sm font-bold text-foreground tabular-nums">{formatBRL(decimalToNumber(p.valorTotal))}</span>
                 </div>
-                <p className="text-xs text-muted-foreground truncate mt-0.5">{p.cliente.nomeFantasia || p.cliente.razaoSocial}</p>
+                <div className="flex justify-between gap-2 text-xs text-muted-foreground mt-0.5">
+                  <span className="truncate">{p.cliente.nomeFantasia || p.cliente.razaoSocial}</span>
+                  {p.pdvNumero && <span className="whitespace-nowrap">{p.pdvNumero}</span>}
+                </div>
                 {condPagamentoLabel(p) && (
                   <p className="text-[11px] text-muted-foreground/80 truncate mt-0.5">{condPagamentoLabel(p)}</p>
                 )}
@@ -374,7 +457,11 @@ export default function PdvPage() {
               <div className="px-5 py-3 border-b border-border flex items-center justify-between">
                 <div className="min-w-0">
                   <p className="font-mono text-sm font-bold text-foreground">{pedido.numero}</p>
-                  <p className="text-xs text-muted-foreground">{pedido.cliente.nomeFantasia || pedido.cliente.razaoSocial}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {pedido.cliente.nomeFantasia || pedido.cliente.razaoSocial}
+                    {pedido.pdvNumero && `, balcão ${pedido.pdvNumero}`}
+                    {pedido.necessidadeEntrega && (pedido.necessidadeEntrega === "RETIRADA" ? ", retira agora" : ", entregar depois")}
+                  </p>
                   {/* Informações de pagamento do pedido */}
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                     {pedido.necessidadePagamento && (
@@ -400,7 +487,10 @@ export default function PdvPage() {
                   <tbody className="divide-y divide-gray-50">
                     {pedido.itens.map((i) => (
                       <tr key={i.id}>
-                        <td className="py-1.5 text-foreground">{i.item.descricao}</td>
+                        <td className="py-1.5 text-foreground">
+                          {i.item.descricao}
+                          {d(i.descontoPdvItem) > 0 && <span className="ml-2 text-xs text-muted-foreground">desconto {formatBRL(d(i.descontoPdvItem))}</span>}
+                        </td>
                         <td className="py-1.5 text-right text-xs text-muted-foreground whitespace-nowrap">
                           {decimalToNumber(i.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 3 })} {i.item.unidade?.sigla || i.item.unidadeMedida} × {formatBRL(decimalToNumber(i.precoUnitario))}
                         </td>
@@ -415,6 +505,10 @@ export default function PdvPage() {
               <div className="border-t border-border px-5 py-4 space-y-3 bg-muted/60 rounded-b-xl">
                 {erro && <p className="text-sm text-danger bg-danger/10 px-3 py-2 rounded-lg">{erro}</p>}
 
+                <button type="button" aria-expanded={maisOpcoes} onClick={() => setMaisOpcoes((v) => !v)} className="min-h-9 text-sm font-semibold text-info hover:underline">
+                  {maisOpcoes ? "Esconder opções" : "Mais opções: estoque, data e outra empresa"}
+                </button>
+
                 {/* Venda à ordem: estoque sai de outra empresa do grupo. */}
                 {aOrdem && (
                   <div className="rounded-lg border border-violet-200 dark:border-violet-500/30 bg-violet-50 dark:bg-violet-500/15 px-3 py-2 text-xs text-violet-800 dark:text-violet-300">
@@ -423,7 +517,7 @@ export default function PdvPage() {
                   </div>
                 )}
                 {/* A2: marcar à ordem aqui no caixa (se o pedido ainda não era). */}
-                {!jaAOrdem && grupoEmpresas.length > 1 && (
+                {maisOpcoes && !jaAOrdem && grupoEmpresas.length > 1 && (
                   <div className="grid grid-cols-2 gap-3">
                     <label className="space-y-1 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                       Estoque de outra empresa (à ordem)
@@ -444,7 +538,7 @@ export default function PdvPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-3">
+                {maisOpcoes && <div className="grid grid-cols-2 gap-3">
                   <label className="space-y-1 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                     {aOrdem ? `Local p/ registro${origemNome ? "" : ""} *` : "Local de estoque *"}
                     <ComboboxWithCreate
@@ -459,23 +553,52 @@ export default function PdvPage() {
                     Data do recebimento
                     <DatePicker value={data} onChange={(v) => setData(v)} className="w-full" />
                   </label>
-                </div>
+                </div>}
 
-                {/* Crédito (vale) do cliente: abate do total; o caixa cobre o restante. */}
-                {creditoSaldo > 0 && (
-                  <div className="rounded-lg border border-teal-200 dark:border-teal-500/30 bg-teal-50 dark:bg-teal-500/15 px-3 py-2 flex items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-semibold text-teal-800 dark:text-teal-300">Crédito do cliente — saldo {formatBRL(creditoSaldo)}</p>
-                      <p className="text-[11px] text-teal-600 dark:text-teal-400">Abater nesta venda (o caixa cobre o restante).</p>
-                    </div>
-                    <input inputMode="decimal" value={creditoUsadoStr} onChange={(e) => setCreditoUsadoStr(e.target.value.replace(/[^0-9.,]/g, ""))} placeholder="0,00" className="w-28 h-9 rounded-lg border border-teal-300 px-2 text-sm text-right bg-card" />
-                    <button type="button" onClick={() => setCreditoUsadoStr(Math.min(creditoSaldo, total).toFixed(2).replace(".", ","))} className="text-xs text-teal-700 dark:text-teal-300 font-medium hover:underline whitespace-nowrap">usar máx.</button>
+                {pedido.observacoes && <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-foreground whitespace-pre-line">{pedido.observacoes}</p>}
+
+                {/* Desconto no pedido (só antes de receber). */}
+                {pedido.status === "ORCAMENTO" && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <label htmlFor="desconto-caixa" className="mr-auto font-semibold text-foreground">
+                      Desconto {descAtual > 0 && <span className="font-normal text-muted-foreground">dado: {formatBRL(descAtual)}</span>}
+                    </label>
+                    <select aria-label="Onde dar o desconto" value={descAlvo} onChange={(e) => { setDescAlvo(e.target.value); setDescTxt(""); }}
+                      className="h-9 max-w-52 rounded-lg border border-border bg-card px-2 text-sm">
+                      <option value="">Pedido inteiro</option>
+                      {pedido.itens.map((i) => <option key={i.id} value={i.id}>{i.item.descricao}</option>)}
+                    </select>
+                    {descAtual > 0 && <Button type="button" variant="ghost" size="sm" disabled={aplicando} onClick={() => aplicarDesconto(0)}>Tirar</Button>}
+                    <Button type="button" size="sm" variant={descPct ? "outline" : "secondary"} aria-pressed={!descPct} onClick={() => { setDescPct(false); setDescTxt(""); }}>R$</Button>
+                    <Button type="button" size="sm" variant={descPct ? "secondary" : "outline"} aria-pressed={descPct} onClick={() => { setDescPct(true); setDescTxt(""); }}>%</Button>
+                    <input id="desconto-caixa" inputMode="decimal" placeholder="0" value={descTxt} onChange={(e) => setDescTxt(e.target.value.replace(/[^0-9.,]/g, ""))}
+                      onKeyDown={(e) => { if (e.key === "Enter" && descNovo > 0 && !aplicando) void aplicarDesconto(descNovo); }}
+                      className="h-9 w-24 rounded-lg border border-border bg-card px-2 text-right" />
+                    <Button type="button" size="sm" disabled={aplicando || descNovo <= 0} onClick={() => aplicarDesconto(descNovo)}>{aplicando ? "Aplicando…" : "Aplicar"}</Button>
                   </div>
                 )}
 
-                {/* Formas de pagamento (misto: PIX + dinheiro etc.) */}
-                <PagamentosInput linhas={pagamentos} setLinhas={setPagamentos} formas={formas} contas={contas} total={alvoCash} usarMaquinetas />
+                {/* Crédito do cliente: uma forma de pagamento (total ou parcial). */}
+                {permiteCredito && creditoSaldo > 0 && (
+                  <div className={cn("flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2", creditoUsadoStr ? "border-primary bg-info/10" : "border-border bg-card")}>
+                    <label className="flex min-h-9 flex-1 cursor-pointer items-center gap-3 text-sm font-semibold text-foreground">
+                      <input type="checkbox" className="h-4 w-4" checked={creditoUsadoStr !== ""}
+                        onChange={(e) => mudarCredito(e.target.checked ? Math.min(creditoSaldo, total).toFixed(2).replace(".", ",") : "")} />
+                      Crédito do cliente <span className="font-normal text-muted-foreground">saldo {formatBRL(creditoSaldo)}</span>
+                    </label>
+                    {creditoUsadoStr !== "" && (
+                      <label className="flex items-center gap-2 text-sm text-muted-foreground">Abater R$
+                        <input inputMode="decimal" value={creditoUsadoStr} onChange={(e) => mudarCredito(e.target.value.replace(/[^0-9.,]/g, "") || "0")} className="h-9 w-32 rounded-lg border border-border bg-card px-2 text-right text-sm text-foreground" />
+                      </label>
+                    )}
+                  </div>
+                )}
+                {creditoUsadoNum > 0 && alvoCash > 0.001 && <p className="text-sm text-muted-foreground">Faltam {formatBRL(alvoCash)} em outra forma:</p>}
 
+                {/* Formas de pagamento (misto: PIX + dinheiro etc.) */}
+                {alvoCash > 0.001 && <PagamentosInput linhas={pagamentos} setLinhas={setPagamentos} formas={formas} contas={contas} total={alvoCash} usarMaquinetas />}
+
+                {descTxt !== "" && <p className="text-sm text-muted-foreground">Aplique ou apague o desconto digitado antes de confirmar.</p>}
                 <div className="flex items-center gap-3 pt-1">
                   <span className="text-sm text-muted-foreground">
                     Total <span className="font-bold text-foreground tabular-nums">{formatBRL(total)}</span>
@@ -484,11 +607,11 @@ export default function PdvPage() {
                   <div className="flex-1" />
                   <Button
                     onClick={confirmarPagamento}
-                    disabled={concluindo || !pagamentoOk || (pagoNum <= 0 && creditoUsadoNum <= 0)}
+                    disabled={concluindo || aplicando || descTxt !== "" || !pagamentoOk || (pagoNum <= 0 && creditoUsadoNum <= 0)}
                     className="h-12 px-6 bg-emerald-600 hover:bg-emerald-700 text-base font-bold"
                   >
                     {concluindo ? <Loader2 className="w-5 h-5 mr-2 animate-spin" /> : <Printer className="w-5 h-5 mr-2" />}
-                    {concluindo ? "Concluindo..." : "Pagamento aprovado — concluir e imprimir"}
+                    {concluindo ? "Concluindo..." : "Confirmar pagamento e imprimir"}
                   </Button>
                 </div>
               </div>

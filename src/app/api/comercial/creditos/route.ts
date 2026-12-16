@@ -1,12 +1,12 @@
 export const dynamic = "force-dynamic";
 // Créditos (vales) de cliente: lista os ATIVO + saldo. ?clienteId= filtra um cliente.
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { requireModuloOuPermissao } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/utils";
 
 export async function GET(req: NextRequest) {
-  const auth = await requireModulo("comercial");
+  const auth = await requireModuloOuPermissao("comercial", "pdv.caixa.ver");
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(req.url);

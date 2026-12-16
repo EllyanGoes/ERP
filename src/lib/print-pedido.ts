@@ -53,6 +53,9 @@ export type PedidoPrintData = {
 const brl = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qtde = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 
+// Desconto dado nos itens: os valores das linhas já vêm líquidos no cupom.
+const descontoItens = (p: PedidoPrintData) => Math.round(p.itens.reduce((s, i) => s + i.valorDesconto, 0) * 100) / 100;
+
 // ── Envio do orçamento por WhatsApp ──────────────────────────────────────────
 // Telefone só com dígitos + DDI Brasil (55) quando ausente.
 export function telWhatsApp(tel: string | null): string {
@@ -176,6 +179,7 @@ export function buildPedidoEscPos(p: PedidoPrintData, cols = 48): Uint8Array {
   sep();
 
   lr("Itens R$:", brl(p.valorProdutos));
+  if (descontoItens(p) > 0) lr("Desconto ja incluido R$:", brl(descontoItens(p)));
   if (p.valorDesconto > 0) lr("Desconto R$:", `-${brl(p.valorDesconto)}`);
   if (p.valorFrete > 0) lr("Frete R$:", brl(p.valorFrete));
   raw([ESC, 0x45, 0x01]);
@@ -245,6 +249,7 @@ export function printPedidoTermicaDialog(p: PedidoPrintData): void {
   ${itens}
   <div class="sep"></div>
   ${lr("Itens R$:", brl(p.valorProdutos))}
+  ${descontoItens(p) > 0 ? lr("Desconto já incluído R$:", brl(descontoItens(p))) : ""}
   ${p.valorDesconto > 0 ? lr("Desconto R$:", `-${brl(p.valorDesconto)}`) : ""}
   ${p.valorFrete > 0 ? lr("Frete R$:", brl(p.valorFrete)) : ""}
   ${lr("TOTAL R$:", brl(p.valorTotal), true)}

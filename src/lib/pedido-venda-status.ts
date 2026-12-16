@@ -14,6 +14,7 @@ import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { recalcularSaldos } from "@/lib/estoque-saldos";
 import { getItensPendentesEntrega, type ItemPendenteEntrega } from "@/lib/pedido-totais";
 import { faturarPedido } from "@/lib/contas-receber";
+import { restaurarCreditoDosPedidos } from "@/lib/credito-cliente";
 import { contabilizarPedidoVenda } from "@/lib/contabilidade";
 import {
   espelharConfirmacaoVenda,
@@ -113,6 +114,9 @@ async function cancelarPedidoVendaEmCadeia(pedidoVendaId: string): Promise<void>
       });
     }
 
+    //    Crédito do cliente usado na venda volta para o saldo dele.
+    await restaurarCreditoDosPedidos(tx, [ped.id]);
+
     // 4) CONTÁBIL: apaga os lançamentos gerados pelo pedido, minutas e títulos.
     //    PartidaContabil NÃO cascateia no banco → apaga as partidas ANTES do
     //    lançamento (senão ficam órfãs corrompendo o balanço). Cancelados não
@@ -122,6 +126,7 @@ async function cancelarPedidoVendaEmCadeia(pedidoVendaId: string): Promise<void>
         empresaId: ped.empresaId,
         OR: [
           { origemTipo: "VENDA", origemId: ped.id },
+          { origemTipo: "CREDITO_CLIENTE", origemId: `uso:${ped.id}` },
           ...(crIds.length ? [{ origemTipo: { in: ["VENDA", "RECEBIMENTO"] as ("VENDA" | "RECEBIMENTO")[] }, origemId: { in: crIds } }] : []),
           ...(minutaIds.length ? [{ origemTipo: { in: ["RECEITA_ENTREGA", "ESTOQUE_SAIDA"] as ("RECEITA_ENTREGA" | "ESTOQUE_SAIDA")[] }, origemId: { in: minutaIds } }] : []),
         ],

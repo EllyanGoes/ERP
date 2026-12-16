@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // A validação de quantidade roda DENTRO da transação e compara com o ENTREGUE
 // (minutas ENTREGUE) — não se devolve o que nunca saiu.
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { getUserModulos, hasModulo, requireModuloOuPermissao } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { proximaSequenciaDaEmpresa, contaCaixaIdDaEmpresa } from "@/lib/empresa";
 import { generateDocNumber } from "@/lib/utils";
@@ -37,8 +37,9 @@ class ValidacaoError extends Error {}
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function POST(req: NextRequest) {
-  const auth = await requireModulo("comercial");
+  const auth = await requireModuloOuPermissao("comercial", "pdv.creditos.inserir");
   if (!auth.ok) return auth.response;
+  const soPdv = auth.session.perfil !== "ADMIN" && !hasModulo(await getUserModulos(auth.session.sub), "comercial");
 
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Dados inválidos" }, { status: 400 });
@@ -50,6 +51,9 @@ export async function POST(req: NextRequest) {
     include: { itens: true },
   });
   if (!pedido) return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
+  // Quem só tem o PDV gera crédito/troca de venda já paga; dinheiro de volta é com o gerente.
+  if (soPdv && isEstorno) return NextResponse.json({ error: "Devolver dinheiro exige acesso ao Faturamento. No PDV a devolução vira crédito." }, { status: 403 });
+  if (soPdv && pedido.statusFinanceiro !== "RECEBIDO") return NextResponse.json({ error: "Esta venda ainda não foi paga, então não gera crédito." }, { status: 422 });
   if (pedido.status === "CANCELADO") return NextResponse.json({ error: "Pedido cancelado não pode ter devolução." }, { status: 422 });
 
   const empresaId = pedido.empresaId;
@@ -62,10 +66,11 @@ export async function POST(req: NextRequest) {
   for (const it of f.itens) {
     const pvi = itemById.get(it.pedidoVendaItemId);
     if (!pvi) return NextResponse.json({ error: "Item não pertence ao pedido." }, { status: 400 });
-    const precoUnit = Number(pvi.precoUnitario);
+    // Pelo que o cliente PAGOU (líquido do desconto da linha), não pelo preço cheio.
+    const precoUnit = Number(pvi.quantidade) > 0 ? Number(pvi.valorTotal) / Number(pvi.quantidade) : Number(pvi.precoUnitario);
     linhas.push({
       pedidoVendaItemId: pvi.id, itemId: pvi.itemId, quantidade: it.quantidade,
-      valorUnitario: precoUnit, valorTotal: r2(it.quantidade * precoUnit),
+      valorUnitario: r2(precoUnit), valorTotal: r2(it.quantidade * precoUnit),
     });
   }
   const valorTotal = r2(linhas.reduce((s, l) => s + l.valorTotal, 0));

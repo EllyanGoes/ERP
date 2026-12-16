@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // valorTaxa/taxaNaturezaId, e o caixa entra pelo LÍQUIDO na conta da
 // administradora (tipo CARTAO), com maquinetaId no lançamento.
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { requireModuloOuPermissao } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { proximaSequenciaDaEmpresa, contaCaixaIdDaEmpresa, empresasDoGrupo } from "@/lib/empresa";
 import { recomputarStatusPedido } from "@/lib/pedido-totais";
@@ -54,7 +54,7 @@ const schema = z.object({
 });
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireModulo("comercial");
+  const auth = await requireModuloOuPermissao("comercial", "pdv.caixa.inserir");
   if (!auth.ok) return auth.response;
 
   const parsed = schema.safeParse(await req.json());
@@ -121,7 +121,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const jaRecebido = await prisma.contaReceber.count({
       where: { pedidoVendaId: pedido.id, status: { in: ["PAGA", "PARCIAL"] } },
     });
-    if (jaRecebido > 0) {
+    const jaAbatido = await prisma.creditoClienteUso.count({ where: { pedidoVendaId: pedido.id } });
+    if (jaRecebido > 0 || jaAbatido > 0) {
       return NextResponse.json(
         {
           error: triangular
@@ -315,6 +316,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       });
       if (claimed.count === 0) {
         throw new Error("CONFLITO: o pedido já foi concluído por outra operação — recarregue a página.");
+      }
+      // Entrega posterior: o pedido segue CONFIRMADO, então o claim acima não
+      // barra um segundo clique. Com a linha travada por ele, reconfere aqui.
+      if (semBaixa) {
+        const [pagos, abatidos] = await Promise.all([
+          tx.contaReceber.count({ where: { pedidoVendaId: pedido.id, status: { in: ["PAGA", "PARCIAL"] } } }),
+          tx.creditoClienteUso.count({ where: { pedidoVendaId: pedido.id } }),
+        ]);
+        if (pagos + abatidos > 0) throw new Error("CONFLITO: este pedido já foi recebido no caixa.");
       }
 
       // Sem baixa imediata (à ordem ou minutas manuais): não cria minuta aqui.
@@ -512,7 +522,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         // entrada de dinheiro). Roda mesmo quando a venda foi 100% coberta pelo
         // vale (sem CR de caixa): senão o cliente manteria o crédito intacto.
         if (creditoUsado > 0) {
-          await consumirCreditoCliente(tx, pedido.empresaId, pedido.clienteId, creditoUsado);
+          await consumirCreditoCliente(tx, pedido.empresaId, pedido.clienteId, creditoUsado, pedido.id);
           await tx.pedidoVendaPagamento.create({
             data: { pedidoVendaId: pedido.id, forma: "Crédito do cliente", valor: creditoUsado, ordem: linhasReais.length },
           });

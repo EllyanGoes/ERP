@@ -196,6 +196,18 @@ export const mainModules: Module[] = [
     ],
   },
   {
+    id: "pdv",
+    label: "PDV",
+    icon: Monitor,
+    sections: [
+      { kind: "Processos", items: [
+        { href: "/pdv",        label: "Caixa",  icon: Receipt, exact: true },
+        { href: "/pdv/creditos", label: "Crédito de Clientes", icon: Wallet },
+        { href: "/pdv/balcao", label: "Balcão", icon: Monitor },
+      ]},
+    ],
+  },
+  {
     id: "comercial",
     label: "Faturamento",
     icon: ShoppingCart,
@@ -209,7 +221,6 @@ export const mainModules: Module[] = [
       ]},
       { kind: "Processos", items: [
         { href: "/pedidos-venda",          label: "Pedidos de Venda", icon: ShoppingCart },
-        { href: "/pdv",                    label: "Caixa",            icon: Monitor },
         { href: "/comercial/saldo-clientes", label: "Saldos", icon: PackageSearch },
         { href: "/comercial/minutas",      label: "Minutas",          icon: Truck },
         { href: "/comercial/agenda-entregas", label: "Agenda de Entregas", icon: Route },

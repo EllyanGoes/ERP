@@ -77,6 +77,24 @@ export async function requireModuloAny(modulosAceitos: string[]): Promise<Requir
 }
 
 /**
+ * Guard "módulo inteiro OU uma ação específica de outro módulo". Usado nas
+ * rotas de pedido que o Caixa do PDV consome: quem só vende no balcão
+ * ("pdv.vendas.inserir") NÃO passa numa rota que exige "pdv.caixa.inserir".
+ */
+export async function requireModuloOuPermissao(modulo: string | null, chave: string): Promise<RequireSessionResult> {
+  const auth = await requireSession();
+  if (!auth.ok) return auth;
+  if (auth.session.perfil === "ADMIN") return auth;
+  const modulos = await getUserModulos(auth.session.sub);
+  const temChave = modulos.some((m) => m === "*" || m === chave || chave.startsWith(m + "."));
+  if (temChave || (modulo && hasModulo(modulos, modulo))) return auth;
+  return {
+    ok: false,
+    response: NextResponse.json({ error: "Sem permissão para esta ação" }, { status: 403 }),
+  };
+}
+
+/**
  * Guard de LEITURA de um documento do GED: passa com o módulo Documentos OU com
  * o módulo dono do documento (pasta SST/RH/Contratos, contrato, processo).
  * `somenteLeitura` = entrou pelo módulo dono (sem Documentos): só ver/baixar.
