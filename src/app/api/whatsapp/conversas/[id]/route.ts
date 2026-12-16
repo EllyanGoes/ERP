@@ -21,8 +21,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const cliente = c.contato.clienteId
     ? await db.cliente.findUnique({ where: { id: c.contato.clienteId }, select: { id: true, razaoSocial: true, nomeFantasia: true } })
     : null;
-  const pedidos = cliente
-    ? await db.pedidoVenda.findMany({ where: { clienteId: cliente.id, empresaId }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, numero: true, status: true, valorTotal: true, createdAt: true } })
-    : [];
+  const pedidos = await db.pedidoVenda.findMany({
+    where: { empresaId, OR: [{ waConversaId: c.id }, ...(cliente ? [{ clienteId: cliente.id }] : [])] }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, numero: true, status: true, valorTotal: true, createdAt: true },
+  });
   return NextResponse.json({ data: { ...c, cliente, pedidos } });
 }

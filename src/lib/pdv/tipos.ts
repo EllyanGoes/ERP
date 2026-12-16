@@ -67,6 +67,8 @@ export type PdvPedidoEnvio = {
   observacoes: string | null;
   /** Presente quando o pagamento já foi recebido no aparelho. */
   recebimento?: PdvRecebimento;
+  /** Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp). */
+  waConversaId?: string | null;
   itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number }[];
 };
 
