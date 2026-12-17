@@ -308,6 +308,15 @@ export default function Balcao() {
   // Quem não vende começa no caixa; quem perdeu uma permissão sai da tela dela.
   const vende = menu.some((m) => m.t === "venda");
   const atual: Tela = tela.t === "salvo" || tela.t === "aparelho" || (tela.t === "novo" && vende) || menu.some((m) => m.t === tela.t) ? tela : { t: menu[0].t };
+  const [abertas, setAbertas] = useState<Set<string>>(() => new Set());
+  useEffect(() => { setAbertas((x) => (x.has(atual.t) ? x : new Set(x).add(atual.t))); }, [atual.t]);
+  // Pouco depois de abrir, já carrega as outras telas do menu por trás (prontas no 1º clique).
+  const conectadoAgora = rede === "conectado";
+  useEffect(() => {
+    if (!pronto || !conectadoAgora) return;
+    const t = setTimeout(() => setAbertas((x) => new Set([...Array.from(x), ...menu.map((m) => m.t).filter((t) => t !== "venda" && t !== "caixa")])), 2000);
+    return () => clearTimeout(t);
+  }, [pronto, conectadoAgora, menu]);
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
@@ -380,11 +389,12 @@ export default function Balcao() {
             </section>
           </div>
         )}
-        {atual.t === "expedicao" && <Expedicao noPrograma />}
-        {atual.t === "clientes" && <Clientes />}
-        {atual.t === "estoque" && <EstoqueTela />}
-        {atual.t === "fiscal" && <Fiscal />}
-        {atual.t === "precos" && <TabelaPrecos dados={dados} />}
+        {/* Telas já abertas ficam montadas (só escondidas): voltar a elas não recarrega. */}
+        {abertas.has("expedicao") && <div className={atual.t === "expedicao" ? "contents" : "hidden"}><Expedicao noPrograma /></div>}
+        {abertas.has("clientes") && <div className={atual.t === "clientes" ? "contents" : "hidden"}><Clientes /></div>}
+        {abertas.has("estoque") && <div className={atual.t === "estoque" ? "contents" : "hidden"}><EstoqueTela /></div>}
+        {abertas.has("fiscal") && <div className={atual.t === "fiscal" ? "contents" : "hidden"}><Fiscal /></div>}
+        {abertas.has("precos") && <div className={atual.t === "precos" ? "contents" : "hidden"}><TabelaPrecos dados={dados} /></div>}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
         {atual.t === "salvo" && (
           <div role="dialog" aria-modal="true" aria-label="Pedido salvo" className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
