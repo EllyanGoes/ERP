@@ -17,7 +17,9 @@
       "fix/pdv-versao-nova": false,
       "feat/pdv-fiscal-tabela": false,
       "feat/pdv-caixa-checkout": false,
-      "feat/pdv-atalhos": false
+      "feat/pdv-atalhos": false,
+      "feat/pdv-caixa-condicao": false,
+      "feat/pdv-finalizar-pedido": false
     }
   },
   "crons": [

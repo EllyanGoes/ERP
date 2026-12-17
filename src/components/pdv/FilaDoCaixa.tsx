@@ -54,6 +54,11 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
   const [salvando, setSalvando] = useState(false);
   const [pronto, setPronto] = useState<PdvRecebimentoLocal | null>(null);
   const [emitir, setEmitir] = useState(false);
+  // Troca de condição no caixa: escolher uma a prazo fatura o pedido (sem pagamento agora).
+  const condicoesPrazo = (dados.condicoes ?? []).filter((c) => c.prazo && c.id) as { id: string; nome: string; prazo: true }[];
+  const [condicaoCaixa, setCondicaoCaixa] = useState(""); // "" = à vista (receber agora)
+  const [faturando, setFaturando] = useState(false);
+  const [faturado, setFaturado] = useState<{ numero: string; condicao: string } | null>(null);
   const buscaRef = useRef<HTMLInputElement>(null);
 
   const carregar = useCallback(async () => {
@@ -81,9 +86,23 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
     const vez = await pegarPedido(chaveDoPedido(p));
     setAbrindo("");
     if (!vez.ok) { setErro(vez.motivo); return; }
-    setSel(x); setNota(DOCUMENTO_PADRAO); setQ("");
+    setSel(x); setNota(DOCUMENTO_PADRAO); setQ(""); setCondicaoCaixa("");
   }
   const voltar = () => { if (sel) soltarPedido(chaveDoPedido(sel.pedido)); setSel(null); setErro(""); buscaRef.current?.focus(); };
+
+  async function faturar({ pedido: p }: NaFila) {
+    if (!condicaoCaixa || faturando) return;
+    setFaturando(true); setErro("");
+    try {
+      const res = await fetch(`/api/pdv/pedidos/${p.id}/faturar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ terminalId: dados.terminal.id, condicaoId: condicaoCaixa }) });
+      const j = await res.json().catch(() => null);
+      if (!res.ok) { setErro(j?.error ?? "Não foi possível faturar."); return; }
+      soltarPedido(chaveDoPedido(p));
+      setFaturado(j.data); setSel(null);
+      void carregar();
+    } catch { setErro("Sem internet. Faturar a prazo precisa de conexão."); }
+    finally { setFaturando(false); }
+  }
 
   async function confirmar({ pedido: p, origem }: NaFila, rec: PdvRecebimento) {
     if (!turnoId) return;
@@ -111,6 +130,14 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
       setErro(e instanceof JaRecebidoError ? "Este pedido já foi recebido neste aparelho." : e instanceof CaixaFechadoError ? "O caixa foi fechado. Volte e abra o caixa para receber." : "Não foi possível gravar neste aparelho. Tente de novo.");
     } finally { setSalvando(false); }
   }
+
+  if (faturado) return (
+    <section className="space-y-5 rounded-xl border border-border bg-card p-6">
+      <h2 className="text-2xl font-bold">{faturado.numero} faturado a prazo</h2>
+      <p className="text-muted-foreground">Condição {faturado.condicao}. O título está no Contas a Receber (recebe no financeiro) e os itens estão em Expedição, Itens pendentes.</p>
+      <button type="button" autoFocus onClick={() => { setFaturado(null); buscaRef.current?.focus(); }} className={cn(PRIMARIO, "min-h-12 w-full")}>Próximo cliente</button>
+    </section>
+  );
 
   if (pronto) {
     const atual = recebimentos.find((r) => r.pedidoId === pronto.pedidoId) ?? pronto;
@@ -161,6 +188,29 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
         ) : !turnoId ? (
           <button type="button" className={cn(PRIMARIO, "min-h-14 w-full text-lg")} onClick={abrirCaixa}>Abrir o caixa para receber</button>
         ) : (
+          <div className="space-y-4">
+          {condicoesPrazo.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-border bg-card p-4 text-sm font-semibold">Condição de pagamento
+              <SelectMenu title="Condição" value={condicaoCaixa} onChange={(v) => { setCondicaoCaixa(v); setErro(""); }} triggerClassName="h-11 w-full rounded-lg"
+                options={[{ value: "", label: `${(dados.condicoes ?? []).find((c) => !c.prazo)?.nome ?? "À vista"}: receber agora` }, ...condicoesPrazo.map((c) => ({ value: c.id, label: `${c.nome}: faturar a prazo` }))]} />
+              <span className="block font-normal text-muted-foreground">
+                {condicaoCaixa ? "Não recebe nada agora: o título vai para o Contas a Receber e é recebido no financeiro." : `Sugerido pelo vendedor: ${pedido.condicao ?? "à vista"}. O cliente pode decidir aqui.`}
+              </span>
+            </div>
+          )}
+          {condicaoCaixa ? (
+            <div className="space-y-3 rounded-xl border border-border bg-card p-5">
+              {(!pedido.clienteId || pedido.clienteId === CONSUMIDOR_FINAL_ID) && <p className="text-sm text-danger">Venda a prazo exige cliente cadastrado. Este pedido é de consumidor final: receba à vista ou troque o cliente no ERP.</p>}
+              {!conectado && <p className="text-sm text-danger">Faturar a prazo precisa de internet.</p>}
+              {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
+              <div className="flex flex-wrap gap-3">
+                <button type="button" onClick={voltar} className={cn(SECUNDARIO, "min-h-14")}>Voltar</button>
+                <button type="button" data-f10 disabled={faturando || !conectado || !pedido.clienteId || pedido.clienteId === CONSUMIDOR_FINAL_ID} onClick={() => void faturar(sel)} className={cn(PRIMARIO, "min-h-14 flex-1 text-lg")}>
+                  {faturando ? "Faturando…" : "Faturar a prazo"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
+                </button>
+              </div>
+            </div>
+          ) : (
           <Receber key={pedido.id} caixa={caixa} aPagar={round2(pedido.total - pedido.credito)} credito={pedido.credito} formaInicial={caixa.formas.some((f) => f.nome === pedido.forma) ? pedido.forma! : ""}
             sugestao={{ condicao: pedido.condicao, forma: pedido.forma }}
             documento={
@@ -171,6 +221,8 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
               </div>
             }
             salvando={salvando} erro={erro} voltar={voltar} confirmar={(r) => void confirmar(sel, r)} />
+          )}
+          </div>
         )}
       </section>
     );

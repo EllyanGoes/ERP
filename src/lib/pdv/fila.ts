@@ -10,6 +10,8 @@ export async function filaDoCaixa(empresaId: string): Promise<PdvPedidoFila[]> {
     where: {
       empresaId, status: { in: ["ORCAMENTO", "CONFIRMADO"] }, intragrupo: false,
       minutas: { none: { status: { not: "CANCELADA" } } }, contasReceber: { none: { status: "PAGA" } }, creditosUsados: { none: {} },
+      // Faturado a prazo (confirmado sem passar pelo caixa): recebe no financeiro.
+      NOT: { necessidadePagamento: "A_PRAZO", status: "CONFIRMADO" },
     },
     orderBy: { createdAt: "desc" }, take: 100,
     select: {
