@@ -34,7 +34,8 @@ import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import Popup from "./Popup";
 import Atalhos from "./Atalhos";
 import ColumnResizer from "@/components/shared/ColumnResizer";
-import CaixaDoTurno, { useTurno } from "./CaixaDoTurno";
+import { useTurno } from "./CaixaDoTurno";
+import { abrirTurno } from "@/lib/pdv/banco";
 import EsteAparelho, { useInstalar } from "./EsteAparelho";
 import FilaDoCaixa from "./FilaDoCaixa";
 import PedidosDoDia from "./telas/PedidosDoDia";
@@ -120,7 +121,19 @@ export default function Balcao() {
   const [waId, setWaId] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("wa") ?? ""));
 
   const cx = dados?.caixa ?? null;
-  const { turno, ultimo, recarregar: recarregarTurno } = useTurno(cx?.empresaId);
+  const { turno, pronto: turnoPronto, recarregar: recarregarTurno } = useTurno(cx?.empresaId);
+  // Início simples: sem abrir caixa, sangria ou fechamento na tela. O turno abre
+  // sozinho (troco 0, na conta Caixa da empresa) só para registrar os recebimentos.
+  const abrindoTurno = useRef(false);
+  const gaveta = cx?.contas.find((c) => c.tipo === "CAIXA") ?? null;
+  useEffect(() => {
+    if (!cx || !dados || !turnoPronto || turno || !gaveta || abrindoTurno.current) return;
+    abrindoTurno.current = true;
+    void abrirTurno({
+      chave: crypto.randomUUID(), empresaId: cx.empresaId, aparelho: dados.terminal.nome.slice(0, 60), contaId: gaveta.id, operador: cx.operador,
+      abertoEm: new Date().toISOString(), inicial: 0, entradas: [], movimentos: [], fechamento: null, rev: 1, revEnviada: 0,
+    }).then(recarregarTurno).catch(() => {}).finally(() => { abrindoTurno.current = false; });
+  }, [cx, dados, turnoPronto, turno, gaveta, recarregarTurno]);
 
   const dadosRef = useRef<PdvDados | null>(null);
   dadosRef.current = dados;
@@ -378,15 +391,11 @@ export default function Balcao() {
           </div>
         </div>
         {atual.t === "caixa" && cx && (
-          <div className="grid flex-1 content-start gap-6 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
+          <div className="flex-1 p-4 sm:p-6">
+            {!gaveta && <p role="alert" className="mb-4 rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">Esta empresa não tem conta do tipo Caixa. O gerente cadastra em Financeiro, Contas.</p>}
             <FilaDoCaixa dados={dados} conectado={rede === "conectado" && dados.empresaAtiva !== false} turnoId={turno?.chave ?? null} pedidos={pedidos} clientesNovos={clientesNovos} recebimentos={recebimentos}
               abrirCaixa={() => document.getElementById("caixa-do-turno")?.querySelector("input")?.focus()}
               aoReceber={() => { void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }} />
-            <section id="caixa-do-turno" aria-label="Caixa deste aparelho" className={cn("h-fit rounded-xl border border-border bg-card p-5", !turno && "order-first xl:order-none")}>
-              <CaixaDoTurno empresaId={cx.empresaId} aparelho={dados.terminal.nome} operador={cx.operador} contas={cx.contas} turno={turno} ultimo={ultimo}
-                aoMudar={async () => { await recarregarTurno(); void sincronizar(); }}
-                aoAbrir={() => { if (daVenda.current) setTela({ t: "novo" }); daVenda.current = false; }} />
-            </section>
           </div>
         )}
         {/* Telas já abertas ficam montadas (só escondidas): voltar a elas não recarrega. */}
@@ -1359,11 +1368,14 @@ function ListaDePedidos({ incluir, ...p }: { incluir: () => void; pedidos: PdvPe
   const [daLoja, setDaLoja] = useState(false);
   return (
     <div className="flex-1">
-      <div role="group" aria-label="Quais pedidos" className="flex flex-wrap items-center justify-end gap-2 px-4 pt-4 sm:px-6 sm:pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
+      <h2 className="text-2xl font-bold">Pedidos de venda</h2>
+      <div role="group" aria-label="Quais pedidos" className="flex flex-wrap items-center gap-2">
         <button type="button" aria-pressed={!daLoja} onClick={() => setDaLoja(false)} className={cn(opcao(!daLoja), "px-4")}>Deste aparelho</button>
         <button type="button" aria-pressed={daLoja} onClick={() => setDaLoja(true)} className={cn(opcao(daLoja), "px-4")}>Da loja no dia</button>
         <span className="mx-2 hidden h-6 w-px bg-border sm:block" />
         <button type="button" autoFocus onClick={incluir} className={cn(PRIMARIO, "gap-2 px-5")}><Plus aria-hidden className="h-4 w-4" />Incluir pedido<kbd className="ml-1 hidden text-xs font-normal opacity-80 lg:inline">F2</kbd></button>
+      </div>
       </div>
       {daLoja ? <PedidosDoDia noPrograma /> : <PedidosDoAparelho {...p} />}
     </div>
@@ -1378,10 +1390,9 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
   const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length + faltam + clientesNovos;
   const recebidoHoje = resumoDoDia(pedidos, diaSP(new Date()), (iso) => diaSP(new Date(iso)), recebimentos);
   return (
-    <div className="w-full space-y-5 p-4 sm:p-6">
+    <div className="w-full space-y-5 p-4 pt-2 sm:p-6 sm:pt-2">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold">Pedidos de venda</h2>
           <p className="text-muted-foreground">{pendentes === 0 ? "Últimos 7 dias neste aparelho. Tudo enviado ao ERP." : pendentes === 1 ? "1 para enviar ao ERP. " : `${pendentes} para enviar ao ERP. `}{pendentes === 0 ? "" : `${clientesNovos > 0 ? `${clientesNovos === 1 ? "Inclui 1 cliente novo" : `Inclui ${clientesNovos} clientes novos`}. ` : ""}Não limpe os dados do navegador antes do envio.`}</p>
         </div>
         <div className="flex gap-3">

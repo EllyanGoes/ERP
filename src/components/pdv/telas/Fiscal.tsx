@@ -12,7 +12,7 @@ import { linkEmitirNota } from "@/lib/pdv/documento";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
 import { cn, formatBRL } from "@/lib/utils";
-import { X } from "lucide-react";
+import { Settings2, X } from "lucide-react";
 
 type Nota = { id: string; modelo: string; serie: number; numero: number | null; status: string; total: number; chave: string | null };
 type Emitida = { id: string; modelo: string; serie: number; numero: number; status: string; dia: string; total: number; chave: string | null; natureza: string; origem: string; destinatario: string; doc: string | null; pedido: string | null };
@@ -40,6 +40,7 @@ export default function Fiscal() {
   const [emitidas, setEmitidas] = useState<Emitida[] | null>(null);
   const [diasNotas, setDiasNotas] = usePersistedState("pdv.fiscal.diasNotas", "0");
   const [nova, setNova] = useState(false);
+  const [config, setConfig] = useState(false);
   const [dias, setDias] = usePersistedState("pdv.fiscal.dias", "30");
   const [q, setQ] = useState("");
   const [emitindo, setEmitindo] = useState<Pedido | null>(null);
@@ -98,6 +99,7 @@ export default function Fiscal() {
           <SelectMenu value={dias} onChange={setDias} className="w-44" title="Período"
             options={[{ value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }]} />
         )}
+        <Button variant="outline" onClick={() => setConfig(true)}><Settings2 className="mr-1.5 h-4 w-4" />Configuração fiscal</Button>
         <Button onClick={() => setNova(true)}>Nova NF-e</Button>
       </div>
       {ver === "notas" && (emitidas === null ? (!erro && <p className="text-sm text-muted-foreground">Carregando…</p>) : notasFiltradas.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma nota no período.</p> : (
@@ -184,6 +186,7 @@ export default function Fiscal() {
         </div>
       )}
       </>}
+      {config && <TelaDoFiscal titulo="Configuração fiscal" url={CONFIG_FISCAL[0][1]} abas={CONFIG_FISCAL} fechar={() => setConfig(false)} />}
       {nova && <TelaDoFiscal titulo="Nova NF-e" url="/fiscal/notas?nova=1" fechar={() => { setNova(false); void carregarNotas(); }} />}
       {(emitindo || vendo) && (
         <TelaDoFiscal
@@ -196,7 +199,14 @@ export default function Fiscal() {
 }
 
 /** A tela do módulo Fiscal dentro do PDV, em popup (modo popup do ERP: sem menu). */
-export function TelaDoFiscal({ titulo, url, fechar }: { titulo: string; url: string; fechar: () => void }) {
+// As telas de configuração fiscal do ERP, abertas no PDV.
+const CONFIG_FISCAL: [string, string][] = [
+  ["Configuração", "/fiscal/cadastros/configuracao"], ["Séries", "/fiscal/cadastros/series"],
+  ["Operações fiscais", "/fiscal/cadastros/operacoes"], ["Regras de tributação", "/fiscal/cadastros/regras"],
+];
+
+export function TelaDoFiscal({ titulo, url: inicial, fechar, abas }: { titulo: string; url: string; fechar: () => void; /** [rótulo, url]: troca a tela dentro do popup */ abas?: [string, string][] }) {
+  const [url, setUrl] = useState(inicial);
   const src = `${url}${url.includes("?") ? "&" : "?"}popup=1`;
   // A janela do Fiscal fechou lá dentro (Cancelar/X): fecha o popup também.
   useEffect(() => {
@@ -210,6 +220,14 @@ export function TelaDoFiscal({ titulo, url, fechar }: { titulo: string; url: str
       <div className="mx-auto flex w-full max-w-[1400px] flex-col overflow-hidden rounded-xl bg-card shadow-2xl">
         <div className="flex items-center gap-3 border-b border-border px-4 py-2.5">
           <h3 className="text-lg font-bold">{titulo}</h3>
+          {abas && (
+            <div role="tablist" className="flex flex-wrap gap-1">
+              {abas.map(([r, u]) => (
+                <button key={u} type="button" role="tab" aria-selected={url === u} onClick={() => setUrl(u)}
+                  className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold", url === u ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "hover:bg-muted")}>{r}</button>
+              ))}
+            </div>
+          )}
           <div className="flex-1" />
           <a href={url} target="_blank" rel="noreferrer" className="text-sm font-semibold text-info hover:underline">Abrir no ERP</a>
           <button type="button" aria-label="Fechar" onClick={fechar} className="rounded-lg border border-border p-2 hover:bg-muted"><X aria-hidden className="h-4 w-4" /></button>

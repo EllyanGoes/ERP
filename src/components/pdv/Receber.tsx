@@ -126,6 +126,7 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
                   <input ref={(el) => { campos.current[l.forma] = el; }} aria-label={`Valor em ${l.forma}`} autoFocus={l.forma === inicial} inputMode="decimal" value={l.texto} placeholder="0,00"
                     onFocus={(e) => e.target.select()} onChange={(e) => mudar(l.id, { texto: e.target.value.replace(/[^0-9.,]/g, "") })}
                     className={cn(CAMPO, "h-11 text-right text-xl font-semibold")} />
+                  {v > 0 && opcoes.length === 1 && <p className="text-xs text-muted-foreground">Entra em <span className="font-semibold text-foreground">{opcoes[0].nome}</span></p>}
                   {v > 0 && (opcoes.length === 0 ? <p className="text-xs text-danger">{cartao ? "Sem maquineta com taxa para esta forma." : "Sem conta para esta forma."}</p> : opcoes.length > 1 && (
                     <SelectMenu title={cartao ? "Maquineta" : "Conta"} value={cartao ? l.maquinetaId : l.contaBancariaId} placeholder={cartao ? "Maquineta…" : "Entra em…"} triggerClassName="h-9 w-full text-sm"
                       onChange={(x) => mudar(l.id, cartao ? { maquinetaId: x } : { contaBancariaId: x })} options={opcoes.map((o) => ({ value: o.id, label: o.nome }))} />
