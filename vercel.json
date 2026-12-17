@@ -24,7 +24,9 @@
       "feat/pdv-fiscal-notas": false,
       "feat/pdv-finalizar-faturar": false,
       "feat/pdv-entregas-kanban": false,
-      "feat/pdv-telas-carregadas": false
+      "feat/pdv-telas-carregadas": false,
+      "feat/pdv-intencao-pagamento": false,
+      "feat/pdv-caixa-simples": false
     }
   },
   "crons": [
