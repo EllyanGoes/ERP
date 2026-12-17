@@ -24,6 +24,7 @@ import SelectMenu from "@/components/shared/SelectMenu";
 import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvPedidoFila, PdvPedidoLocal, PdvRecebimento, PdvRecebimentoLocal } from "@/lib/pdv/tipos";
 import Guardado from "./Guardado";
 import Receber from "./Receber";
+import { TelaDoFiscal } from "./telas/Fiscal";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 
 const SAIDA = { AGORA: "", DEPOSITO: "Retira no depósito", ENTREGA: "Entrega" } as const;
@@ -52,6 +53,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [pronto, setPronto] = useState<PdvRecebimentoLocal | null>(null);
+  const [emitir, setEmitir] = useState(false);
   const buscaRef = useRef<HTMLInputElement>(null);
 
   const carregar = useCallback(async () => {
@@ -121,13 +123,14 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
           {atual.conferir ?? (atual.situacao === "ENVIADO" ? "Estoque e caixa já registrados no ERP." : atual.erro ?? "Salvo neste aparelho. O ERP registra quando houver internet.")}
         </p>
         <div className="flex flex-wrap gap-3">
-          <button type="button" autoFocus onClick={() => { setPronto(null); void carregar(); }} className={cn(PRIMARIO, "min-h-12 flex-1")}>Próximo cliente</button>
+          <button type="button" autoFocus onClick={() => { setPronto(null); setEmitir(false); void carregar(); }} className={cn(PRIMARIO, "min-h-12 flex-1")}>Próximo cliente</button>
           <button type="button" onClick={() => void imprimir(atual.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
           {temVale(atual) && <button type="button" onClick={() => void imprimir(valeDe(atual))} className={cn(SECUNDARIO, "min-h-12")}>Vale-retirada</button>}
           {emiteNoFiscal(atual.recebimento.documentoFiscal) && atual.idErp && !atual.conferir && (
-            <a href={linkEmitirNota(atual.idErp, atual.pedido.numero)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12")}>Emitir NF-e no Fiscal</a>
+            <button type="button" onClick={() => setEmitir(true)} className={cn(SECUNDARIO, "min-h-12")}>Emitir NF-e</button>
           )}
         </div>
+        {emitir && atual.idErp && <TelaDoFiscal titulo={`NF-e do pedido ${atual.pedido.numero}`} url={linkEmitirNota(atual.idErp, atual.pedido.numero)} fechar={() => setEmitir(false)} />}
       </section>
     );
   }
@@ -136,8 +139,8 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
     const { pedido } = sel;
     const semCredito = pedido.credito > 0 && !conectado;
     return (
-      <section className="space-y-4">
-        <div className="rounded-xl border border-border bg-card p-5">
+      <section className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div className="rounded-xl border border-border bg-card p-5 lg:sticky lg:top-4">
           <h2 className="text-xl font-bold">{pedido.numero} <span className="font-normal text-muted-foreground">{[pedido.pdvNumero !== pedido.numero && pedido.pdvNumero, pedido.clienteNome].filter(Boolean).join(", ")}</span></h2>
           <ul className="mt-3 divide-y divide-border border-y border-border">
             {pedido.itens.map((i, n) => (
@@ -147,6 +150,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
               </li>
             ))}
           </ul>
+          <dl className="mt-3 flex justify-between text-lg font-bold"><dt>Total do pedido</dt><dd className="tabular-nums">{formatBRL(pedido.total)}</dd></dl>
           <p className="mt-3 text-sm text-muted-foreground">{pedido.itens.every((i) => saidaDe(i, pedido.entrega) === "AGORA") ? "Leva tudo agora." : "O que não sai agora vai para a Expedição."}{(pedido.frete ?? 0) > 0 && ` Frete: ${formatBRL(pedido.frete!)}.`}{pedido.cpfNota && ` CPF na nota: ${pedido.cpfNota}.`}{pedido.observacoes && <span className="block whitespace-pre-line">{pedido.observacoes}</span>}</p>
         </div>
         {semCredito ? (
@@ -157,16 +161,16 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
         ) : !turnoId ? (
           <button type="button" className={cn(PRIMARIO, "min-h-14 w-full text-lg")} onClick={abrirCaixa}>Abrir o caixa para receber</button>
         ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-5">
-              <span className="font-semibold">Documento</span>
-              <SelectMenu title="Documento" value={nota} onChange={(v) => setNota(v as DocumentoFiscal)} triggerClassName="h-11 w-72 rounded-lg"
-                options={opcoesDocumento(!pedido.clienteId || pedido.clienteId === CONSUMIDOR_FINAL_ID)} />
-              <span className="text-sm text-muted-foreground">{avisoDocumento(nota)}</span>
-            </div>
-            <Receber key={pedido.id} caixa={caixa} aPagar={round2(pedido.total - pedido.credito)} credito={pedido.credito} formaInicial={caixa.formas.some((f) => f.nome === pedido.forma) ? pedido.forma! : ""}
-              salvando={salvando} erro={erro} voltar={voltar} confirmar={(r) => void confirmar(sel, r)} />
-          </>
+          <Receber key={pedido.id} caixa={caixa} aPagar={round2(pedido.total - pedido.credito)} credito={pedido.credito} formaInicial={caixa.formas.some((f) => f.nome === pedido.forma) ? pedido.forma! : ""}
+            sugestao={{ condicao: pedido.condicao, forma: pedido.forma }}
+            documento={
+              <div className="space-y-1.5 text-sm font-semibold">Nota fiscal
+                <SelectMenu title="Documento" value={nota} onChange={(v) => setNota(v as DocumentoFiscal)} triggerClassName="h-11 w-full rounded-lg"
+                  options={opcoesDocumento(!pedido.clienteId || pedido.clienteId === CONSUMIDOR_FINAL_ID)} />
+                <span className="block font-normal text-muted-foreground">{avisoDocumento(nota)}</span>
+              </div>
+            }
+            salvando={salvando} erro={erro} voltar={voltar} confirmar={(r) => void confirmar(sel, r)} />
         )}
       </section>
     );

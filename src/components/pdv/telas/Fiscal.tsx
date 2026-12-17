@@ -139,7 +139,7 @@ export default function Fiscal() {
 }
 
 /** A tela do módulo Fiscal dentro do PDV, em popup (modo popup do ERP: sem menu). */
-function TelaDoFiscal({ titulo, url, fechar }: { titulo: string; url: string; fechar: () => void }) {
+export function TelaDoFiscal({ titulo, url, fechar }: { titulo: string; url: string; fechar: () => void }) {
   const src = `${url}${url.includes("?") ? "&" : "?"}popup=1`;
   return (
     <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-50 flex bg-black/40 p-2 sm:p-4">
