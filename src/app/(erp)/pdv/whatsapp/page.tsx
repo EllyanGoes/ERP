@@ -281,7 +281,9 @@ export default function WhatsappPage() {
                 <>
                   <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-2.5">
                     <div className="min-w-0"><p className="truncate font-semibold">{det.contato.lead?.nome || det.contato.nomePerfil || formatarTelefone(det.contato.telefone)}</p><p className="text-xs text-muted-foreground">{formatarTelefone(det.contato.telefone)}</p></div>
-                    <a href={`/balcao?wa=${det.id}`} target="_blank" rel="noopener" data-sem-popup className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted"><ShoppingCart className="h-4 w-4" />Fazer pedido no Balcão</a>
+                    <a href={`/balcao?wa=${det.id}`} target="_blank" rel="noopener" data-sem-popup
+                      onClick={(e) => { if (window.parent !== window) { e.preventDefault(); window.parent.postMessage({ tipo: "pdv-wa-pedido", conversaId: det.id }, window.location.origin); } }}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted"><ShoppingCart className="h-4 w-4" />Fazer pedido no Balcão</a>
                     <a href={waLink(det.contato.telefone)} target="_blank" rel="noopener" data-sem-popup className="inline-flex items-center gap-1.5 rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-white hover:bg-success/90"><Send className="h-4 w-4" />Responder no WhatsApp</a>
                   </div>
                   <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 py-3">
