@@ -2,7 +2,9 @@
 // dados e os pedidos ficam no IndexedDB (src/lib/pdv/banco.ts), não aqui.
 // Abre do cache na hora e atualiza por trás. Uma versão nova só substitui a
 // guardada depois que TODOS os arquivos dela foram baixados — senão um deploy
-// no meio de uma queda deixaria a tela sem um pedaço.
+// no meio de uma queda deixaria a tela sem um pedaço. Quando a versão guardada
+// muda, avisa a tela aberta ("pdv-nova-versao"), que oferece recarregar. A tela
+// também pede uma conferência ("verificar") de tempos em tempos.
 const PREFIXO = "balcao-";
 const CACHE = "balcao-v1";
 const TELA = "/balcao";
@@ -22,16 +24,32 @@ async function buscar(url) {
   return res;
 }
 
+// Os arquivos de uma versão (os nomes mudam a cada deploy).
+function arquivosDa(html) {
+  const arquivos = new Set();
+  for (const m of html.matchAll(/(?:\/_next\/)?static\/(?:chunks|css|media)\/[^"'\\\s)<>]+/g)) {
+    arquivos.add(m[0].startsWith("/") ? m[0] : `/_next/${m[0]}`);
+  }
+  return arquivos;
+}
+const assinatura = (arquivos) => Array.from(arquivos).filter((u) => !u.includes("/media/")).sort().join("|");
+
+let conferindo = null;
+self.addEventListener("message", (e) => {
+  if (e.data?.tipo !== "verificar") return;
+  conferindo ??= atualizar().catch(() => {}).finally(() => { conferindo = null; });
+  e.waitUntil(conferindo);
+});
+
 async function atualizar() {
   const res = await buscar(TELA);
   if (res.redirected) return; // sessão vencida: veio o login, não a tela
   const html = await res.clone().text();
   if (!html.includes("data-balcao")) return; // página de portal de Wi-Fi etc.
   const cache = await caches.open(CACHE);
-  const arquivos = new Set();
-  for (const m of html.matchAll(/(?:\/_next\/)?static\/(?:chunks|css|media)\/[^"'\\\s)<>]+/g)) {
-    arquivos.add(m[0].startsWith("/") ? m[0] : `/_next/${m[0]}`);
-  }
+  const arquivos = arquivosDa(html);
+  const antiga = await cache.match(TELA);
+  const assinaturaAntiga = antiga ? assinatura(arquivosDa(await antiga.text())) : null;
   const baixar = async (url) => {
     if (await cache.match(url)) return;
     const r = await buscar(url);
@@ -45,6 +63,9 @@ async function atualizar() {
   };
   await Promise.all(Array.from(arquivos).map(baixar));
   await cache.put(TELA, res);
+  if (assinaturaAntiga !== null && assinaturaAntiga !== assinatura(arquivos)) {
+    for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage({ tipo: "pdv-nova-versao" });
+  }
   // Sobras de versões antigas (mantém o que a tela atual usa, as fontes e os ícones).
   for (const req of await cache.keys()) {
     const p = new URL(req.url);

@@ -203,6 +203,19 @@ export default function Balcao() {
     await buscarHistorico(terminal);
   }, [sincronizar, buscarHistorico]);
 
+  // Versão nova do programa: o service worker avisa quando terminou de baixar.
+  // A tela não recarrega sozinha (perderia um pedido em digitação): oferece o botão.
+  const [versaoNova, setVersaoNova] = useState(false);
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const aviso = (e: MessageEvent) => { if (e.data?.tipo === "pdv-nova-versao") setVersaoNova(true); };
+    const conferir = () => { if (document.visibilityState === "visible" && navigator.onLine) navigator.serviceWorker.controller?.postMessage({ tipo: "verificar" }); };
+    navigator.serviceWorker.addEventListener("message", aviso);
+    document.addEventListener("visibilitychange", conferir);
+    const t = setInterval(conferir, 5 * 60_000);
+    return () => { navigator.serviceWorker.removeEventListener("message", aviso); document.removeEventListener("visibilitychange", conferir); clearInterval(t); };
+  }, []);
+
   // Abertura: primeiro o que está no aparelho, depois a rede.
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw-balcao.js", { scope: "/balcao" }).catch(() => {});
@@ -403,6 +416,11 @@ export default function Balcao() {
           )}
           {redeLoja.situacao === "permissao" && <button type="button" className={SECUNDARIO} onClick={() => void ligarRede(dados, true)}>Ligar à rede da loja</button>}
           <div className="flex-1" />
+          {versaoNova && (
+            <button type="button" className={cn(PRIMARIO, "min-h-10 px-4 text-sm")} onClick={() => location.reload()}>
+              Versão nova do PDV: atualizar
+            </button>
+          )}
           {dados && pendentes > 0 && <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "venda" })}>{pendentes === 1 ? "1 para enviar" : `${pendentes} para enviar`}</button>}
           {dados && instalacao.pode && <button type="button" className={SECUNDARIO} onClick={() => void instalacao.instalar()}>Baixar neste aparelho</button>}
           {dados && (
