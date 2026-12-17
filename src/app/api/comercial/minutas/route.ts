@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { getUserModulos, hasModulo, requireModulo, requireModuloOuPermissao } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { generateSimpleDocNumber } from "@/lib/utils";
 import { minutaCreateSchema } from "@/lib/validations/minuta";
@@ -128,8 +128,11 @@ class SobreEntregaError extends Error {
 
 // ── POST /api/comercial/minutas ───────────────────────────────────────────────
 export async function POST(req: NextRequest) {
-  const auth = await requireModulo("comercial");
+  // Expedição do PDV (pdv.expedicao.editar) cria minuta só de pedido do PDV,
+  // a partir dos itens pendentes de entrega (Expedição › Itens pendentes).
+  const auth = await requireModuloOuPermissao("comercial", "pdv.expedicao.editar");
   if (!auth.ok) return auth.response;
+  const soExpedicao = auth.session.perfil !== "ADMIN" && !hasModulo(await getUserModulos(auth.session.sub), "comercial");
 
   try {
     const body = await req.json();
@@ -150,7 +153,7 @@ export async function POST(req: NextRequest) {
     const pedidoOrigem = await prisma.pedidoVenda.findUnique({
       where: { id: pedidoVendaId },
       select: {
-        empresaId: true, estoqueOrigemEmpresaId: true, status: true,
+        empresaId: true, estoqueOrigemEmpresaId: true, status: true, pdvChave: true,
         itens: {
           select: {
             id: true, quantidade: true,
@@ -163,6 +166,9 @@ export async function POST(req: NextRequest) {
     });
     if (!pedidoOrigem) {
       return NextResponse.json({ error: "Pedido de venda não encontrado" }, { status: 404 });
+    }
+    if (soExpedicao && !pedidoOrigem.pdvChave) {
+      return NextResponse.json({ error: "Este pedido não é do PDV." }, { status: 403 });
     }
     // Pedido encerrado não recebe novas minutas (e não pode ser "ressuscitado").
     if (pedidoOrigem.status === "CANCELADO" || pedidoOrigem.status === "CONCLUIDO") {

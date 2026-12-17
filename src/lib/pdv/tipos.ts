@@ -93,6 +93,12 @@ export type PdvDados = {
   atualizadoEm: string;
 };
 
+/** Endereço de entrega do pedido; ausente = o do cadastro do cliente. */
+export type PdvEndereco = {
+  cep?: string; logradouro?: string; numero?: string; complemento?: string;
+  bairro?: string; cidade?: string; estado?: string; referencia?: string;
+};
+
 export type PdvPedidoEnvio = {
   chave: string;
   terminalId: string;
@@ -115,6 +121,7 @@ export type PdvPedidoEnvio = {
   /** Condição escolhida na pré-venda (null = a padrão do balcão). */
   condicaoId?: string | null;
   observacoes: string | null;
+  endereco?: PdvEndereco | null;
   /** Vendedor que fez a venda (cadastro Vendedor). */
   vendedorId?: string | null;
   /** Quem está comprando/retirando pelo cliente (texto livre; a tela não pede mais). */
@@ -143,8 +150,6 @@ export type PdvPedidoLocal = {
   aviso?: string;
   /** Enviado, mas o ERP não registrou o recebimento: o caixa confere. */
   conferir?: string;
-  /** Minutas criadas no ERP ao faturar a prazo. */
-  minutas?: string[];
   erro?: string;
   enviadoEm?: string;
 };
@@ -204,7 +209,12 @@ export type PdvOrigemRede = { envio: PdvPedidoEnvio; clienteNovo: PdvClienteNovo
 
 export type PdvClienteNovo = {
   id: string; criadoEm: string;
-  dados: { nome: string; cpfCnpj: string; telefone: string; logradouro: string; numero: string; bairro: string; cidade: string; estado: string };
+  dados: {
+    nome: string; cpfCnpj: string; telefone: string; logradouro: string; numero: string; bairro: string; cidade: string; estado: string;
+    // Cadastro completo (dez/2026). Opcionais: cadastros antigos guardados no aparelho não têm.
+    tipoPessoa?: "FISICA" | "JURIDICA"; nomeFantasia?: string; ie?: string; email?: string; celular?: string;
+    cep?: string; complemento?: string; observacoes?: string;
+  };
 };
 
 export type PdvSituacao = "RECEBIDO" | "A_RECEBER" | "A_PRAZO" | "CONFERIR" | "CANCELADO";

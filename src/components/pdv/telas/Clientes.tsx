@@ -123,7 +123,7 @@ export default function Clientes() {
         </section>
       </div>
       <Dialog open={novo} onOpenChange={setNovo}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto p-6 sm:max-w-lg">
+        <DialogContent className="max-h-[92vh] overflow-y-auto p-6 sm:max-w-3xl">
           <DialogHeader><DialogTitle>Novo cliente</DialogTitle></DialogHeader>
           <NovoCliente cancelar={() => setNovo(false)} aoCriar={(c) => { window.dispatchEvent(new CustomEvent("pdv-cliente", { detail: c })); setNovo(false); setAviso(c.aviso ?? `${c.nome} cadastrado.`); void listar(); void abrir(c.id); }} />
         </DialogContent>

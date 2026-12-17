@@ -19,8 +19,18 @@ import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { calcularLinha, descontarItem, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import { recebimentoSchema, registrarRecebimento, type Recebimento } from "@/lib/pdv/registrar";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
-import { faturarEExpedir } from "@/lib/pdv/faturar";
+import { faturarPedidoPdv } from "@/lib/pdv/faturar";
 import { empresaDaSessao, erro, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO, whereTabelasVigentes } from "@/lib/pdv/servidor";
+
+// Aba Endereço do pedido: só grava o que veio preenchido.
+function enderecoEntrega(e: { cep?: string; logradouro?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; estado?: string; referencia?: string } | null | undefined) {
+  const t = (v?: string) => v?.trim() || null;
+  if (!e) return {};
+  return {
+    entregaCep: t(e.cep), entregaLogradouro: t(e.logradouro), entregaNumero: t(e.numero), entregaComplemento: t(e.complemento),
+    entregaBairro: t(e.bairro), entregaCidade: t(e.cidade), entregaEstado: t(e.estado)?.toUpperCase() ?? null, entregaReferencia: t(e.referencia),
+  };
+}
 
 const schema = z.object({
   chave: z.string().uuid(),
@@ -37,6 +47,11 @@ const schema = z.object({
   prazo: z.boolean(),
   condicaoId: z.string().min(1).nullable().optional(),
   observacoes: z.string().max(500).nullable(),
+  endereco: z.object({
+    cep: z.string().max(9).optional(), logradouro: z.string().max(150).optional(), numero: z.string().max(20).optional(),
+    complemento: z.string().max(100).optional(), bairro: z.string().max(100).optional(), cidade: z.string().max(100).optional(),
+    estado: z.string().max(2).optional(), referencia: z.string().max(300).optional(),
+  }).nullable().optional(),
   vendedorId: z.string().min(1).nullable().optional(),
   comprador: z.string().trim().max(120).nullable().optional(),
   tabelaPrecoId: z.string().min(1).nullable().optional(),
@@ -58,14 +73,15 @@ type Gravado = { id: string; numero: string; empresaId: string };
 
 /** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
 async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number, perfil: string | null) {
-  const ok = (conferir: string | null = null, minutas: string[] = []) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir, minutas } }, { status });
-  // A prazo ("Faturar a prazo"): confirma (gera o título) e já cria as minutas.
+  const ok = (conferir: string | null = null) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir } }, { status });
+  // A prazo ("Faturar a prazo"): confirma (gera o título); os itens vão para
+  // Expedição › Itens pendentes, onde viram entrega.
   if (!rec) {
-    const f = await faturarEExpedir(p.id, perfil).catch((e) => {
-      console.error("[pdv/pedidos] faturarEExpedir", e);
-      return { minutas: [] as string[], erro: "não foi possível faturar agora" };
+    const f = await faturarPedidoPdv(p.id, perfil).catch((e) => {
+      console.error("[pdv/pedidos] faturarPedidoPdv", e);
+      return { erro: "não foi possível faturar agora" };
     });
-    return ok(f.erro ? `O pedido entrou, mas falta faturar no ERP: ${f.erro}.` : null, f.minutas);
+    return ok(f.erro ? `O pedido entrou, mas falta faturar no ERP: ${f.erro}.` : null);
   }
   const r = await registrarRecebimento(req, p.id, rec, credito);
   if (r === "tentar") return erro("O ERP não conseguiu registrar o recebimento.", 500); // o aparelho tenta de novo
@@ -199,6 +215,7 @@ export async function POST(req: NextRequest) {
         necessidadeEntrega: temEntrega ? "ENTREGA" : "RETIRADA",
         modalidade: temEntrega ? "AGENDADA" : "BALCAO",
         cpfNota: cpfNota || null,
+        ...enderecoEntrega(p.endereco),
         comprador: p.comprador?.trim() || null,
         documentoFiscal: p.recebimento?.documentoFiscal ?? null,
         dataEmissao: new Date(`${diaSP(vendido)}T00:00:00.000Z`),

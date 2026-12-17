@@ -2726,6 +2726,15 @@ model PedidoVenda {
   statusFinanceiro        StatusFinanceiroPedido @default(NAO_FATURADO)
   dataEmissao             DateTime               @default(now())
   dataEntrega             DateTime?
+  // Endereço de entrega do pedido (aba Endereço no PDV). Vazio = o do cadastro do cliente.
+  entregaCep              String?
+  entregaLogradouro       String?
+  entregaNumero           String?
+  entregaComplemento      String?
+  entregaBairro           String?
+  entregaCidade           String?
+  entregaEstado           String?
+  entregaReferencia       String?
   dataConclusao           DateTime?
   // Venda à ordem (triangular): estoque sai de OUTRA empresa do grupo. null =
   // normal (estoque da própria empresa). precoTransferencia é informativo na v1.
