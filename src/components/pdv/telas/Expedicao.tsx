@@ -13,6 +13,8 @@ import PageHeader from "@/components/shared/PageHeader";
 import DatePicker from "@/components/shared/DatePicker";
 import Popup from "@/components/pdv/Popup";
 import SelectMenu from "@/components/shared/SelectMenu";
+import SeletorVisao from "@/components/shared/SeletorVisao";
+import { Columns3, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
@@ -77,8 +79,8 @@ export default function Expedicao({ noPrograma = false }: { /** dentro do progra
   const semCarga = (lista ?? []).filter((s) => s.tipo === "ENTREGA" && s.status === "PENDENTE" && !s.motoristaId).length;
   const abas: { a: Aba; rotulo: string; n: number }[] = [
     { a: "pendentes", rotulo: "Itens pendentes de entrega", n: pend?.itens.length ?? 0 },
-    { a: "entregas", rotulo: "Entregas", n: (lista ?? []).filter((s) => s.status !== "ENTREGUE").length },
     { a: "cargas", rotulo: "Cargas", n: semCarga },
+    { a: "entregas", rotulo: "Entregas/Retiradas", n: (lista ?? []).filter((s) => s.status !== "ENTREGUE").length },
   ];
 
   return (
@@ -86,7 +88,7 @@ export default function Expedicao({ noPrograma = false }: { /** dentro do progra
       {noPrograma ? (
         <div className="px-4 pt-4 sm:px-6 sm:pt-6">
           <h2 className="text-2xl font-bold">Expedição</h2>
-          <p className="text-muted-foreground">Itens a entregar, entregas e cargas. Precisa de internet.</p>
+          <p className="text-muted-foreground">Itens pendentes, cargas e entregas/retiradas. Precisa de internet.</p>
         </div>
       ) : (
         <PageHeader title="Expedição" subtitle="Itens a entregar, entregas e cargas dos pedidos do PDV."
@@ -279,8 +281,11 @@ const GRUPOS: { titulo: string; dica: string; filtro: (s: Saida) => boolean }[] 
   { titulo: "Saídas recentes", dica: "Últimos dois dias, para conferência.", filtro: (s) => s.status === "ENTREGUE" },
 ];
 
+const VISOES = [{ key: "lista", label: "Lista", icon: List }, { key: "kanban", label: "Kanban", icon: Columns3 }] as const;
+
 function Entregas({ lista, aviso, recarregar }: { lista: Saida[] | null; aviso: (m: string) => void; recarregar: () => Promise<void> }) {
   const [q, setQ] = useState("");
+  const [visao, setVisao] = usePersistedState<"lista" | "kanban">("pdv.expedicao.entregas.visao", "lista");
   const [conferido, setConferido] = useState<Record<string, boolean>>({});
   const [indo, setIndo] = useState<string | null>(null);
 
@@ -299,12 +304,73 @@ function Entregas({ lista, aviso, recarregar }: { lista: Saida[] | null; aviso: 
     await recarregar();
   }
 
+  const cartao = (s: Saida) => {
+                const pend = s.status === "PENDENTE";
+    const tudo = s.itens.every((i) => conferido[i.id]);
+    return (
+      <article key={s.id} className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <header className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <p className="text-lg font-bold text-foreground">{s.pedido.codigo ?? s.pedido.numero} <span className="text-sm font-normal text-muted-foreground">· {s.numero}</span></p>
+            <p className="text-sm text-foreground">{s.cliente.nome}</p>
+            {s.tipo === "ENTREGA" && s.cliente.endereco && <p className="text-xs text-muted-foreground">{s.cliente.endereco}{s.cliente.telefone ? ` · ${s.cliente.telefone}` : ""}</p>}
+          </div>
+          <span className="text-xs text-muted-foreground">
+            {s.status === "ENTREGUE" ? `saiu ${hora(s.atualizadaEm)}` : s.dataEntrega ? `entrega ${diaIso(s.dataEntrega)}` : `${s.aPrazo ? "faturado a prazo" : "pago"} ${hora(s.criadaEm)}`}
+            {s.motorista ? ` · ${s.motorista}${s.placa ? ` ${s.placa}` : ""}` : ""}
+          </span>
+        </header>
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {s.itens.map((i) => (
+            <li key={i.id}>
+              <label className={cn("flex min-h-11 items-center gap-3 px-3 py-2 text-sm", pend && "cursor-pointer hover:bg-muted")}>
+                {pend && <input type="checkbox" className="h-5 w-5" checked={!!conferido[i.id]} onChange={(e) => setConferido((c) => ({ ...c, [i.id]: e.target.checked }))} />}
+                <span className="min-w-0 flex-1">{i.descricao} <span className="text-xs text-muted-foreground">{i.codigo}</span></span>
+                <span className="whitespace-nowrap text-base font-bold tabular-nums">{qtd(i.quantidade)} {i.un}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        {pend && (
+          <Button className="w-full" disabled={!tudo || indo === s.id} onClick={() => agir(s, "saida")}>
+            {indo === s.id ? "Registrando…" : !tudo ? "Marque os itens conferidos" : s.tipo === "RETIRADA" ? "Entregar ao cliente e dar baixa" : "Carregado: dar baixa na saída"}
+          </Button>
+        )}
+        {s.status === "SAIU_PARA_ENTREGA" && (
+          <Button variant="outline" className="w-full" disabled={indo === s.id} onClick={() => agir(s, "entregue")}>{indo === s.id ? "Registrando…" : "Cliente recebeu"}</Button>
+        )}
+      </article>
+    );
+  };
+
   return (
     <div className="space-y-5">
-      <input type="search" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Código do vale, pedido ou cliente"
-        className="ml-auto block h-10 w-full max-w-md rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <input type="search" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Código do vale, pedido ou cliente"
+          className="h-10 w-full max-w-md rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+        <SeletorVisao opcoes={VISOES} valor={visao} onChange={setVisao} align="end" className="h-10" />
+      </div>
       {lista === null && <p className="text-sm text-muted-foreground">Carregando…</p>}
-      {GRUPOS.map((g) => {
+      {visao === "kanban" && lista && (
+        <div className="flex gap-3 overflow-x-auto pb-2">
+          {GRUPOS.map((g) => {
+            const itens = filtrada.filter(g.filtro);
+            return (
+              <section key={g.titulo} aria-label={g.titulo} className="flex max-h-[calc(100vh-17rem)] w-80 shrink-0 flex-col rounded-xl bg-muted/60 p-2">
+                <header className="flex items-baseline justify-between gap-2 px-2 py-1.5">
+                  <h3 className="font-bold text-foreground">{g.titulo}</h3>
+                  <span className="rounded-full bg-card px-2 text-xs font-semibold tabular-nums">{itens.length}</span>
+                </header>
+                <p className="px-2 pb-2 text-xs text-muted-foreground">{g.dica}</p>
+                <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+                  {itens.length === 0 ? <p className="px-2 py-4 text-center text-sm text-muted-foreground">Nada aqui.</p> : itens.map((s) => cartao(s))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {visao === "lista" && GRUPOS.map((g) => {
         const itens = filtrada.filter(g.filtro);
         if (itens.length === 0 && g.filtro({ status: "ENTREGUE" } as Saida)) return null;
         return (
@@ -315,42 +381,7 @@ function Entregas({ lista, aviso, recarregar }: { lista: Saida[] | null; aviso: 
             </div>
             <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
               {itens.map((s) => {
-                const pend = s.status === "PENDENTE";
-                const tudo = s.itens.every((i) => conferido[i.id]);
-                return (
-                  <article key={s.id} className="space-y-3 rounded-xl border border-border bg-card p-4">
-                    <header className="flex flex-wrap items-baseline justify-between gap-2">
-                      <div>
-                        <p className="text-lg font-bold text-foreground">{s.pedido.codigo ?? s.pedido.numero} <span className="text-sm font-normal text-muted-foreground">· {s.numero}</span></p>
-                        <p className="text-sm text-foreground">{s.cliente.nome}</p>
-                        {s.tipo === "ENTREGA" && s.cliente.endereco && <p className="text-xs text-muted-foreground">{s.cliente.endereco}{s.cliente.telefone ? ` · ${s.cliente.telefone}` : ""}</p>}
-                      </div>
-                      <span className="text-xs text-muted-foreground">
-                        {s.status === "ENTREGUE" ? `saiu ${hora(s.atualizadaEm)}` : s.dataEntrega ? `entrega ${diaIso(s.dataEntrega)}` : `${s.aPrazo ? "faturado a prazo" : "pago"} ${hora(s.criadaEm)}`}
-                        {s.motorista ? ` · ${s.motorista}${s.placa ? ` ${s.placa}` : ""}` : ""}
-                      </span>
-                    </header>
-                    <ul className="divide-y divide-border rounded-lg border border-border">
-                      {s.itens.map((i) => (
-                        <li key={i.id}>
-                          <label className={cn("flex min-h-11 items-center gap-3 px-3 py-2 text-sm", pend && "cursor-pointer hover:bg-muted")}>
-                            {pend && <input type="checkbox" className="h-5 w-5" checked={!!conferido[i.id]} onChange={(e) => setConferido((c) => ({ ...c, [i.id]: e.target.checked }))} />}
-                            <span className="min-w-0 flex-1">{i.descricao} <span className="text-xs text-muted-foreground">{i.codigo}</span></span>
-                            <span className="whitespace-nowrap text-base font-bold tabular-nums">{qtd(i.quantidade)} {i.un}</span>
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                    {pend && (
-                      <Button className="w-full" disabled={!tudo || indo === s.id} onClick={() => agir(s, "saida")}>
-                        {indo === s.id ? "Registrando…" : !tudo ? "Marque os itens conferidos" : s.tipo === "RETIRADA" ? "Entregar ao cliente e dar baixa" : "Carregado: dar baixa na saída"}
-                      </Button>
-                    )}
-                    {s.status === "SAIU_PARA_ENTREGA" && (
-                      <Button variant="outline" className="w-full" disabled={indo === s.id} onClick={() => agir(s, "entregue")}>{indo === s.id ? "Registrando…" : "Cliente recebeu"}</Button>
-                    )}
-                  </article>
-                );
+                return cartao(s);
               })}
             </div>
           </section>
