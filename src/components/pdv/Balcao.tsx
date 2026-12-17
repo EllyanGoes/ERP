@@ -24,19 +24,22 @@ import { entradasDaVenda } from "@/lib/pdv/turno";
 import { vale } from "@/lib/pdv/vale";
 import { temChave } from "@/lib/nav-menu";
 import { SessionContext, type SessionUser } from "@/lib/session-context";
-import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
+import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvEndereco, PdvHistorico, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
 import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
 import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 import Receber from "./Receber";
 import NovoCliente, { type ClienteCriado } from "./NovoCliente";
+import Popup from "./Popup";
 import CaixaDoTurno, { useTurno } from "./CaixaDoTurno";
 import EsteAparelho, { useInstalar } from "./EsteAparelho";
 import FilaDoCaixa from "./FilaDoCaixa";
 import PedidosDoDia from "./telas/PedidosDoDia";
 import Expedicao from "./telas/Expedicao";
-import { Monitor, Plus, Receipt, Settings, Truck, type LucideIcon } from "lucide-react";
+import Clientes from "./telas/Clientes";
+import EstoqueTela from "./telas/Estoque";
+import { Monitor, PackageSearch, Plus, Receipt, Settings, Truck, Users, X, type LucideIcon } from "lucide-react";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
@@ -52,12 +55,14 @@ type Linha = {
 type PedidoWa = { conversaId: string; nome: string | null; telefone: string; clienteId: string | null };
 
 // "venda" é a lista de pedidos; "novo" é a inclusão (a tela do pedido).
-type Nome = "venda" | "novo" | "expedicao" | "caixa" | "aparelho";
+type Nome = "venda" | "novo" | "expedicao" | "caixa" | "clientes" | "estoque" | "aparelho";
 type Tela = { t: Nome } | { t: "salvo"; pedido: PdvPedidoLocal };
 const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permissoes?: string[] }[] = [
   { t: "venda", rotulo: "Pedido de venda", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"] },
   { t: "expedicao", rotulo: "Expedição", icone: Truck, permissoes: ["pdv.expedicao.ver"] },
   { t: "caixa", rotulo: "Caixa", icone: Receipt, tecla: "F3", permissoes: ["pdv.caixa.inserir"] },
+  { t: "estoque", rotulo: "Estoque", icone: PackageSearch, permissoes: ["pdv.estoque.ver"] },
+  { t: "clientes", rotulo: "Clientes", icone: Users, permissoes: ["pdv.clientes.ver"] },
 ];
 
 const SAIDAS: { value: PdvSaida; label: string }[] = [
@@ -312,18 +317,24 @@ export default function Balcao() {
     corpo = (
       <>
         {/* A venda em andamento fica montada ao olhar os pedidos: nada se perde. */}
-        {atual.t === "venda" && (
+        {(atual.t === "venda" || atual.t === "novo" || atual.t === "salvo") && (
           <ListaDePedidos incluir={() => setTela({ t: "novo" })}
             pedidos={pedidos} recebimentos={recebimentos} clientesNovos={clientesNovos.length}
             tentar={async () => { for (const p of pedidos) if (p.situacao === "ERRO") await atualizarPedido(p.chave, { situacao: "PENDENTE", erro: undefined }); await sincronizar(); }}
             excluir={async (p) => { await excluirPedido(p.chave); await recarregarPedidos(); }}
           />
         )}
-        <div className={atual.t === "novo" ? "contents" : "hidden"}>
-          <div className="flex items-center gap-3 px-4 pt-4 sm:px-6">
-            <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "venda" })}>← Pedidos</button>
-            <span className="text-sm text-muted-foreground">Novo pedido de venda. O que já foi lançado fica guardado ao voltar para a lista.</span>
-          </div>
+        {/* Inclusão em popup sobre a lista. Fica montada ao fechar: o que foi lançado não se perde. */}
+        <div role="dialog" aria-modal="true" aria-label="Novo pedido de venda" className={atual.t === "novo" ? "fixed inset-0 z-40 flex bg-black/40 p-2 sm:p-4" : "hidden"}>
+          {atual.t === "novo" && <EscClose onClose={() => setTela({ t: "venda" })} />}
+          <div className="mx-auto flex w-full max-w-[1500px] flex-col overflow-hidden rounded-xl bg-slate-100 shadow-2xl dark:bg-background">
+            <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6">
+              <h2 className="text-lg font-bold">Novo pedido de venda</h2>
+              <span className="hidden text-sm text-muted-foreground sm:inline">Fechar guarda o que já foi lançado.</span>
+              <div className="flex-1" />
+              <button type="button" aria-label="Fechar" className={cn(SECUNDARIO, "min-h-9 px-3")} onClick={() => setTela({ t: "venda" })}><X aria-hidden className="h-4 w-4" /></button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <Venda
             dados={dadosTela}
             aviso={avisoDados}
@@ -335,6 +346,8 @@ export default function Balcao() {
             largarWa={largarWa}
             aoSalvar={(p) => { largarWa(); setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }}
           />
+            </div>
+          </div>
         </div>
         {atual.t === "caixa" && cx && (
           <div className="grid flex-1 content-start gap-6 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
@@ -349,9 +362,14 @@ export default function Balcao() {
           </div>
         )}
         {atual.t === "expedicao" && <Expedicao noPrograma />}
+        {atual.t === "clientes" && <Clientes />}
+        {atual.t === "estoque" && <EstoqueTela />}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
         {atual.t === "salvo" && (
-          <Salvo naRede={redeLoja.pedidos.some((p) => p.envio.numero === atual.pedido.envio.numero)} pedido={pedidos.find((p) => p.chave === atual.pedido.chave) ?? atual.pedido} nova={() => setTela({ t: "novo" })} />
+          <div role="dialog" aria-modal="true" aria-label="Pedido salvo" className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
+            <EscClose onClose={() => setTela({ t: "venda" })} />
+            <Salvo naRede={redeLoja.pedidos.some((p) => p.envio.numero === atual.pedido.envio.numero)} pedido={pedidos.find((p) => p.chave === atual.pedido.chave) ?? atual.pedido} nova={() => setTela({ t: "novo" })} />
+          </div>
         )}
       </>
     );
@@ -360,9 +378,29 @@ export default function Balcao() {
   return (
     <SessionContext.Provider value={sessao}>
       <div data-balcao className="flex min-h-screen flex-col bg-slate-100 text-foreground dark:bg-background">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-2.5 sm:px-6">
-          <p className="text-lg font-bold">{dados ? dados.terminal.nome : "PDV"}</p>
-          <SeloRede rede={rede} loja={redeLoja.situacao} />
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-1.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <p className="text-lg font-bold">{dados ? dados.terminal.nome : "PDV"}</p>
+            <SeloRede rede={rede} loja={redeLoja.situacao} />
+          </div>
+          {/* Barra de ícones (como nos ERPs de balcão): um botão por processo. */}
+          {dados && pronto && (
+            <nav aria-label="PDV" className="flex gap-1 overflow-x-auto border-l border-border pl-3">
+              {menu.map((m) => {
+                const on = atual.t === m.t || ((atual.t === "salvo" || atual.t === "novo") && m.t === "venda");
+                return (
+                  <button key={m.t} type="button" aria-current={on ? "page" : undefined} title={m.tecla ? `${m.rotulo} (${m.tecla})` : m.rotulo}
+                    onClick={() => { daVenda.current = false; setTela({ t: m.t }); }}
+                    className={cn("flex w-24 shrink-0 flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      on ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "text-foreground hover:bg-muted")}>
+                    <m.icone aria-hidden className="h-6 w-6" />
+                    <span className="whitespace-nowrap">{m.rotulo}</span>
+                    <span className="h-3 text-[10px] font-normal leading-3 text-muted-foreground">{m.t === "caixa" && turno ? "aberto" : m.tecla ?? ""}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
           {redeLoja.situacao === "permissao" && <button type="button" className={SECUNDARIO} onClick={() => void ligarRede(dados, true)}>Ligar à rede da loja</button>}
           <div className="flex-1" />
           {dados && pendentes > 0 && <button type="button" className={SECUNDARIO} onClick={() => setTela({ t: "venda" })}>{pendentes === 1 ? "1 para enviar" : `${pendentes} para enviar`}</button>}
@@ -374,26 +412,7 @@ export default function Balcao() {
           )}
         </header>
         {dados?.empresaAtiva === false && rede === "conectado" && <OutraEmpresa dados={dados} trocou={atualizarTudo} />}
-        {dados && pronto ? (
-          <div className="flex flex-1 flex-col lg:flex-row">
-            <nav aria-label="PDV" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-card p-2 lg:w-52 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:p-3">
-              {menu.map((m) => {
-                const on = atual.t === m.t || ((atual.t === "salvo" || atual.t === "novo") && m.t === "venda");
-                return (
-                  <button key={m.t} type="button" aria-current={on ? "page" : undefined} onClick={() => { daVenda.current = false; setTela({ t: m.t }); }}
-                    className={cn("flex min-h-11 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      on ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "text-foreground hover:bg-muted")}>
-                    <m.icone aria-hidden className="h-4 w-4 shrink-0" />
-                    <span className="flex-1 text-left">{m.rotulo}</span>
-                    {m.t === "caixa" && turno && <span className="text-xs font-normal text-muted-foreground">aberto</span>}
-                    {m.tecla && <kbd className="hidden text-xs font-normal text-muted-foreground lg:inline">{m.tecla}</kbd>}
-                  </button>
-                );
-              })}
-            </nav>
-            <main className="flex min-w-0 flex-1 flex-col">{corpo}</main>
-          </div>
-        ) : <main className="flex flex-1 flex-col">{corpo}</main>}
+        <main className="flex min-w-0 flex-1 flex-col">{corpo}</main>
       </div>
     </SessionContext.Provider>
   );
@@ -517,6 +536,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [descTxt, setDescTxt] = useState("");
   const [descPct, setDescPct] = useState(false); // false = R$, true = %
   const [obs, setObs] = useState("");
+  const [abaPedido, setAbaPedido] = useState<"itens" | "endereco">("itens");
+  const [endereco, setEndereco] = useState<PdvEndereco>({});
   const vendedores = dados.vendedores ?? [];
   const [vendedorId, setVendedorId] = useState(() => (dados.vendedorId && vendedores.some((v) => v.id === dados.vendedorId) ? dados.vendedorId : ""));
   // Tabela de preço do pedido: começa na do balcão; "" = preço do cadastro.
@@ -636,6 +657,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           chave, terminalId: dados.terminal.id, numero, vendidoEm: agora.toISOString(),
           clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
           desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, observacoes: obsFinal,
+          endereco: Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
           waConversaId: wa?.conversaId ?? null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
           itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida })),
@@ -646,7 +668,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         turno: recebimento.turnoId, entradas: entradasDaVenda(chave, recebimento.pagamentos, resto, (f) => ehDinheiro(f, caixa)),
       } : undefined);
       setRecebendo(false);
-      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
+      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
       void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
       aoSalvar(pedido);
       await imprimir(pedido.print);
@@ -716,10 +738,25 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
             </div>
           </div>
         </div>
+        <div role="tablist" aria-label="Pedido" className="flex gap-1 border-b border-border">
+          {([["itens", `Itens${linhas.length ? ` (${linhas.length})` : ""}`], ["endereco", "Endereço de entrega"]] as const).map(([a, rotulo]) => (
+            <button key={a} type="button" role="tab" aria-selected={abaPedido === a} onClick={() => setAbaPedido(a)}
+              className={cn("-mb-px flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                abaPedido === a ? "border-blue-700 text-blue-900 dark:text-blue-100" : "border-transparent text-muted-foreground hover:text-foreground")}>
+              {rotulo}
+              {a === "endereco" && linhas.some((l) => l.saida === "ENTREGA") && (
+                <span className={cn("h-2 w-2 rounded-full", Object.values(endereco).some((v) => v?.trim()) ? "bg-green-600" : "bg-amber-500")} aria-label={Object.values(endereco).some((v) => v?.trim()) ? "preenchido" : "tem item para entrega"} />
+              )}
+            </button>
+          ))}
+        </div>
+        <div className={abaPedido === "itens" ? "contents" : "hidden"}>
         <VendaEmLista
           achados={achados} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
           adicionar={adicionar} mudar={mudar} remover={remover}
         />
+        </div>
+        {abaPedido === "endereco" && <AbaEndereco endereco={endereco} mudar={setEndereco} temEntrega={linhas.some((l) => l.saida === "ENTREGA")} />}
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap gap-4">{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
           <span>Produtos, preços e estoque salvos neste aparelho em {hora(dados.atualizadoEm)}.</span>
@@ -855,6 +892,38 @@ const limpaNum = (t: string) => t.replace(/[^0-9.,]/g, "");
  * por unidade em % ou R$, escolhe unidade, quantidade e saída, e Enter inclui.
  * Dá para lançar tudo sem tirar a mão do teclado.
  */
+const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+
+/** Aba Endereço do pedido: onde entregar. Em branco = o endereço do cadastro do cliente. */
+function AbaEndereco({ endereco, mudar, temEntrega }: { endereco: PdvEndereco; mudar: (e: PdvEndereco) => void; temEntrega: boolean }) {
+  const campo = (rotulo: string, chave: keyof PdvEndereco, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, classe = "") => (
+    <label className={cn("block space-y-1 text-sm font-semibold", classe)}>{rotulo}
+      <input value={endereco[chave] ?? ""} onChange={(e) => mudar({ ...endereco, [chave]: e.target.value })} className={cn(CAMPO, "h-11 font-normal")} {...extra} />
+    </label>
+  );
+  return (
+    <div className="space-y-4 rounded-xl border border-border bg-card p-4">
+      <p className="text-sm text-muted-foreground">
+        {temEntrega ? "Onde entregar os itens marcados como Entrega." : "Só precisa se algum item for para entrega."} Em branco, a entrega vai para o endereço do cadastro do cliente.
+      </p>
+      <div className="grid grid-cols-6 gap-3">
+        {campo("CEP", "cep", { inputMode: "numeric", maxLength: 9 }, "col-span-3 sm:col-span-1")}
+        {campo("Rua", "logradouro", { maxLength: 150 }, "col-span-6 sm:col-span-4")}
+        {campo("Número", "numero", { maxLength: 20 }, "col-span-3 sm:col-span-1")}
+        {campo("Complemento", "complemento", { maxLength: 100 }, "col-span-3 sm:col-span-2")}
+        {campo("Bairro", "bairro", { maxLength: 100 }, "col-span-6 sm:col-span-2")}
+        {campo("Cidade", "cidade", { maxLength: 100 }, "col-span-4 sm:col-span-1")}
+        <div className="col-span-2 space-y-1 text-sm font-semibold sm:col-span-1">UF
+          <SelectMenu value={endereco.estado ?? ""} onChange={(v) => mudar({ ...endereco, estado: v })} placeholder="UF" title="UF" triggerClassName="h-11 w-full"
+            options={UFS.map((u) => ({ value: u, label: u }))} />
+        </div>
+        {campo("Referência e quem recebe", "referencia", { maxLength: 300, placeholder: "Ex.: obra ao lado do mercado, falar com Sr. João" }, "col-span-6")}
+      </div>
+      {Object.values(endereco).some((v) => v?.trim()) && <button type="button" className={SECUNDARIO} onClick={() => mudar({})}>Usar o endereço do cadastro</button>}
+    </div>
+  );
+}
+
 function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover }: {
   achados: PdvProduto[]; busca: string; setBusca: (v: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
   linhas: Linha[]; podeDesconto: boolean; adicionar: (p: PdvProduto, extra?: Partial<Linha>) => void; mudar: Mudar; remover: (id: string) => void;
@@ -1099,12 +1168,10 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
     return () => document.removeEventListener("mousedown", fora);
   }, [aberto]);
   if (novo) return (
-    <div className="space-y-3">
-      <EscClose onClose={() => setNovo(false)} />
-      <p className="font-semibold">Novo cliente</p>
+    <Popup titulo="Novo cliente" fechar={() => setNovo(false)} largura="max-w-3xl">
       <NovoCliente nomeInicial={q.trim()} terminalId={dados.terminal.id} cancelar={() => setNovo(false)}
         aoCriar={async (c) => { await aoCriar(c); setNovo(false); escolher(c.id); setAviso(c.aviso ?? ""); }} />
-    </div>
+    </Popup>
   );
   if (!aberto) return (
     <div className="space-y-1.5">
@@ -1167,7 +1234,6 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
   const rec = pedido.envio.recebimento;
   const troco = rec ? trocoDe(rec, round2(pedido.total - pedido.envio.credito)) : 0;
   const faturado = pedido.envio.prazo;
-  const minutas = pedido.minutas?.join(", ");
   return (
     <Centro>
       <div className="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 sm:p-8">
@@ -1180,8 +1246,8 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
         </dl>
         <p aria-live="polite" className="text-muted-foreground">
           {pedido.erro ?? pedido.conferir ?? (faturado ? (enviado
-            ? `Título no Contas a Receber.${minutas ? ` ${pedido.minutas!.length > 1 ? "Minutas" : "Minuta"} ${minutas} na expedição.` : ""}`
-            : "Vai para o ERP sozinho quando a internet voltar: lá nascem o título e a minuta da expedição.") : rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : naRede ? "Já aparece nos caixas pela rede da loja. Vai para o ERP sozinho quando a internet voltar." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
+            ? "Título no Contas a Receber. Os itens estão em Expedição, Itens pendentes."
+            : "Vai para o ERP sozinho quando a internet voltar: lá nasce o título e os itens vão para a expedição.") : rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : naRede ? "Já aparece nos caixas pela rede da loja. Vai para o ERP sozinho quando a internet voltar." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
         </p>
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Nova venda</button>

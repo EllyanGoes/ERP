@@ -1,12 +1,13 @@
 export const dynamic = "force-dynamic";
 // PDV › Expedição: o que já foi pago no caixa e ainda falta sair — retirada no
-// depósito (vale-retirada) e entrega. Cada item é uma minuta PENDENTE criada
-// pelo caixa; quem dá a saída aqui é a mesma regra das minutas do Faturamento.
+// depósito (vale-retirada) e entrega. As minutas nascem no caixa (pago) ou em
+// Expedição › Itens pendentes (a prazo); a saída é a regra das minutas do Faturamento.
 import { NextResponse } from "next/server";
 import { requireModuloOuPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { decimalToNumber as n } from "@/lib/utils";
 import { empresaDaSessao } from "@/lib/pdv/servidor";
+import { enderecoDeEntrega, SELECT_ENTREGA } from "@/lib/pdv/endereco-entrega";
 
 export async function GET() {
   const auth = await requireModuloOuPermissao(null, "pdv.expedicao.ver");
@@ -23,10 +24,10 @@ export async function GET() {
     take: 300,
     select: {
       id: true, numero: true, tipo: true, status: true, createdAt: true, updatedAt: true, dataEntrega: true,
-      motorista: { select: { nome: true } }, localEstoque: { select: { nome: true } },
+      motorista: { select: { id: true, nome: true } }, localEstoque: { select: { nome: true } }, placa: true, ordemEntrega: true,
       pedidoVenda: {
         select: {
-          id: true, numero: true, pdvNumero: true, observacoes: true, necessidadePagamento: true,
+          id: true, numero: true, pdvNumero: true, observacoes: true, necessidadePagamento: true, ...SELECT_ENTREGA,
           cliente: { select: { razaoSocial: true, nomeFantasia: true, telefone: true, logradouro: true, numero: true, bairro: true, cidade: true } },
         },
       },
@@ -36,11 +37,12 @@ export async function GET() {
   return NextResponse.json({
     data: minutas.map((m) => ({
       id: m.id, numero: m.numero, tipo: m.tipo, status: m.status, criadaEm: m.createdAt, atualizadaEm: m.updatedAt,
-      motorista: m.motorista?.nome ?? null, local: m.localEstoque?.nome ?? null, aPrazo: m.pedidoVenda.necessidadePagamento === "A_PRAZO",
+      motorista: m.motorista?.nome ?? null, motoristaId: m.motorista?.id ?? null, placa: m.placa, ordemEntrega: m.ordemEntrega,
+      dataEntrega: m.dataEntrega ? m.dataEntrega.toISOString().slice(0, 10) : null, local: m.localEstoque?.nome ?? null, aPrazo: m.pedidoVenda.necessidadePagamento === "A_PRAZO",
       pedido: { id: m.pedidoVenda.id, numero: m.pedidoVenda.numero, codigo: m.pedidoVenda.pdvNumero },
       cliente: {
         nome: m.pedidoVenda.cliente.nomeFantasia || m.pedidoVenda.cliente.razaoSocial, telefone: m.pedidoVenda.cliente.telefone,
-        endereco: [m.pedidoVenda.cliente.logradouro, m.pedidoVenda.cliente.numero, m.pedidoVenda.cliente.bairro, m.pedidoVenda.cliente.cidade].filter(Boolean).join(", ") || null,
+        endereco: (() => { const e = enderecoDeEntrega(m.pedidoVenda, m.pedidoVenda.cliente); return [e.endereco, e.bairro, e.cidade, e.referencia].filter(Boolean).join(", ") || null; })(),
       },
       itens: m.itens.map((i) => ({ id: i.id, codigo: i.item.codigo, descricao: i.item.descricao, un: i.item.unidade?.sigla ?? i.item.unidadeMedida ?? "", quantidade: n(i.quantidade) })),
     })),

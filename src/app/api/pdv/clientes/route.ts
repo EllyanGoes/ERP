@@ -99,6 +99,11 @@ const schema = z.object({
   cpfCnpj: z.string().refine(documentoValido, "CPF ou CNPJ inválido. Confira os números."),
   telefone: texto(30), logradouro: texto(150), numero: texto(20), bairro: texto(100), cidade: texto(100),
   estado: texto(2).transform((v) => v?.toUpperCase() ?? null),
+  // Cadastro completo. Sem "celular" (aparelho antigo), o telefone vai para o celular.
+  tipoPessoa: z.enum(["FISICA", "JURIDICA"]).optional(),
+  nomeFantasia: texto(150), ie: texto(30), cep: texto(9), complemento: texto(100), observacoes: texto(1000),
+  email: texto(150).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "E-mail inválido."),
+  celular: z.string().trim().max(30).optional().nullable(),
   terminalId: z.string().min(1).optional(), // cadastro feito no balcão: vale a empresa do aparelho
 });
 
@@ -107,7 +112,7 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response;
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return erro(parsed.error.issues[0]?.message ?? "Dados inválidos", 400);
-  const { terminalId, nome, cpfCnpj, telefone, ...endereco } = parsed.data;
+  const { terminalId, nome, cpfCnpj, telefone, celular, tipoPessoa, ...resto } = parsed.data;
   let empresaId = empresaDaSessao(auth.session);
   if (terminalId) {
     const t = await terminalDaSessao(auth.session, terminalId);
@@ -115,6 +120,8 @@ export async function POST(req: NextRequest) {
     empresaId = t.terminal.empresaId;
   }
   const doc = soDigitos(cpfCnpj);
+  if (tipoPessoa && doc.length !== (tipoPessoa === "FISICA" ? 11 : 14)) return erro(tipoPessoa === "FISICA" ? "Pessoa física usa CPF (11 dígitos)." : "Pessoa jurídica usa CNPJ (14 dígitos).", 400);
+  const contato = celular === undefined ? { celular: telefone } : { celular: celular?.trim() || null, telefone };
   const resposta = (c: { id: string; razaoSocial: string; nomeFantasia: string | null }, aviso: string | null, status: number) =>
     NextResponse.json({ data: { id: c.id, nome: nomeDe(c), doc: doc.slice(-4), aviso } }, { status });
 
@@ -132,7 +139,7 @@ export async function POST(req: NextRequest) {
   try {
     const c = await db.cliente.create({
       data: {
-        tipoPessoa: doc.length === 11 ? "FISICA" : "JURIDICA", razaoSocial: nome, cpfCnpj: formatarDocumento(doc), celular: telefone, ...endereco,
+        tipoPessoa: tipoPessoa ?? (doc.length === 11 ? "FISICA" : "JURIDICA"), razaoSocial: nome, cpfCnpj: formatarDocumento(doc), ...contato, ...resto,
         status: "ATIVO", empresas: [empresaId], criadoPor: auth.session.nome,
       },
       select: { id: true, razaoSocial: true, nomeFantasia: true },
