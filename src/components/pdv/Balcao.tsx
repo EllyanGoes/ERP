@@ -925,13 +925,13 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         />
         </div>
         {abaPedido === "endereco" && <AbaEndereco endereco={endereco} mudar={setEndereco} temEntrega={linhas.some((l) => l.saida === "ENTREGA")} />}
-        <Atalhos grupos={[
-          [["F2", "Novo pedido"], ["F4", "Quantidade"], ["F8", "Pesquisar produto"]],
-          [["F9", "Cliente"], ["Enter", "Incluir item"], ["Ctrl+Del", "Tirar último item"]],
-          [["F10", "Finalizar pedido"], ["F6", "Salvar orçamento"], ["Esc", "Fechar"]],
-        ]} />
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-          <span className="flex flex-wrap gap-4">{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
+          <span className="flex flex-wrap items-center gap-4">
+            <Atalhos grupos={[
+              [["F2", "Novo pedido"], ["F4", "Quantidade"], ["F8", "Pesquisar produto"]],
+              [["F9", "Cliente"], ["Enter", "Incluir item"], ["Ctrl+Del", "Tirar último item"]],
+              [["F10", "Finalizar pedido"], ["F6", "Salvar orçamento"], ["Esc", "Fechar"]],
+            ]} />{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
           <span>Produtos, preços e estoque salvos neste aparelho em {hora(dados.atualizadoEm)}.</span>
         </div>
       </section>
