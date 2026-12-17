@@ -8,7 +8,7 @@ export default function Popup({ titulo, descricao, fechar, children, largura = "
   titulo: string; descricao?: string; fechar: () => void; children: React.ReactNode; largura?: string;
 }) {
   return (
-    <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+    <div role="dialog" aria-modal="true" data-popup aria-label={titulo} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
       <EscClose onClose={fechar} />
       <div className={cn("max-h-[92vh] w-full overflow-y-auto rounded-xl border border-border bg-card p-5 text-left shadow-2xl", largura)}>

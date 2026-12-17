@@ -50,6 +50,8 @@ import { FileText, MessageCircle, Monitor, PackageSearch, Plus, Receipt, Setting
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
+  /** Identifica a linha: o mesmo produto pode estar em duas (ex.: leva agora + entrega). */
+  k: string;
   produto: PdvProduto; qtd: string; unidade: number;
   /** Desconto só neste produto. O campo fica escondido até abrir no "⋯". */
   desc?: string; descPct?: boolean;
@@ -119,7 +121,6 @@ export default function Balcao() {
   const [historico, setHistorico] = useState<PdvHistorico | null>(null);
   const instalacao = useInstalar();
   const redeLoja = useRede();
-  const daVenda = useRef(false); // abriu o caixa no meio de uma venda: volta para ela
   const [wa, setWa] = useState<PedidoWa | null>(null);
   const [waId, setWaId] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("wa") ?? ""));
 
@@ -413,7 +414,6 @@ export default function Balcao() {
             conectado={rede === "conectado"}
             aoCriarCliente={clienteCriado}
             turnoId={turno?.chave ?? null}
-            abrirCaixa={() => { daVenda.current = true; setTela({ t: "caixa" }); }}
             wa={wa}
             largarWa={largarWa}
             aoSalvar={(p) => { largarWa(); setOrcAberto(null); setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }}
@@ -427,7 +427,6 @@ export default function Balcao() {
           <div className="flex-1 p-4 sm:p-6">
             {!gaveta && <p role="alert" className="mb-4 rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">Esta empresa não tem conta do tipo Caixa. O gerente cadastra em Financeiro, Contas.</p>}
             <FilaDoCaixa dados={dados} conectado={rede === "conectado" && dados.empresaAtiva !== false} turnoId={turno?.chave ?? null} pedidos={pedidos} clientesNovos={clientesNovos} recebimentos={recebimentos}
-              abrirCaixa={() => document.getElementById("caixa-do-turno")?.querySelector("input")?.focus()}
               aoReceber={() => { void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }} />
           </div>
         )}
@@ -442,7 +441,7 @@ export default function Balcao() {
         {abertas.has("expedicao") && <div className={atual.t === "expedicao" ? "contents" : "hidden"}><Expedicao noPrograma /></div>}
         {abertas.has("clientes") && <div className={atual.t === "clientes" ? "contents" : "hidden"}><Clientes /></div>}
         {abertas.has("estoque") && <div className={atual.t === "estoque" ? "contents" : "hidden"}><EstoqueTela /></div>}
-        {abertas.has("fiscal") && <div className={atual.t === "fiscal" ? "contents" : "hidden"}><Fiscal /></div>}
+        {abertas.has("fiscal") && <div className={atual.t === "fiscal" ? "contents" : "hidden"}><Fiscal admin={usuario?.perfil === "ADMIN"} /></div>}
         {abertas.has("precos") && <div className={atual.t === "precos" ? "contents" : "hidden"}><TabelaPrecos dados={dados} /></div>}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
         {atual.t === "salvo" && (
@@ -471,7 +470,7 @@ export default function Balcao() {
                 const on = atual.t === m.t || ((atual.t === "salvo" || atual.t === "novo") && m.t === "venda");
                 return (
                   <button key={m.t} type="button" aria-current={on ? "page" : undefined} title={m.tecla ? `${m.rotulo} (${m.tecla})` : m.rotulo}
-                    onClick={() => { daVenda.current = false; setTela({ t: m.t }); }}
+                    onClick={() => setTela({ t: m.t })}
                     className={cn("flex w-24 shrink-0 flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       on ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "text-foreground hover:bg-muted")}>
                     <m.icone aria-hidden className="h-6 w-6" />
@@ -599,9 +598,9 @@ function Estoque({ p, className }: { p: PdvProduto; className?: string }) {
   );
 }
 
-function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, abrirCaixa, aoSalvar, orcamento, aoSalvarOrcamento }: {
+function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, aoSalvar, orcamento, aoSalvarOrcamento }: {
   dados: PdvDados; aviso: string; conectado: boolean; aoCriarCliente: (c: ClienteCriado) => Promise<void>; wa: PedidoWa | null; largarWa: () => void;
-  turnoId: string | null; abrirCaixa: () => void; aoSalvar: (p: PdvPedidoLocal) => void;
+  turnoId: string | null; aoSalvar: (p: PdvPedidoLocal) => void;
   /** Orçamento para reabrir na tela (vira pedido ao finalizar). */
   orcamento: PdvOrcamentoLocal | null; aoSalvarOrcamento: (o: PdvOrcamentoLocal) => void;
 }) {
@@ -715,8 +714,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     cpfNota && !documentoValido(cpfNota) ? "CPF ou CNPJ da nota inválido." : "";
   const podeSalvar = linhas.length > 0 && !falta && !salvando;
 
-  const mudar = (id: string, m: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.produto.id === id ? { ...l, ...m } : l)));
-  const remover = (id: string) => setLinhas((ls) => ls.filter((x) => x.produto.id !== id));
+  const mudar = (k: string, m: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.k === k ? { ...l, ...m } : l)));
+  const remover = (k: string) => setLinhas((ls) => ls.filter((x) => x.k !== k));
   // Atalhos do pedido (só com a tela do pedido à vista): F4 quantidade, F8
   // produto, F9 cliente, Ctrl+Delete tira o último item. F10 finaliza (global).
   useEffect(() => {
@@ -727,18 +726,25 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       else if (e.key === "F8" && !e.ctrlKey && !e.altKey) { e.preventDefault(); busca.focus(); }
       else if (e.key === "F9" && !e.ctrlKey && !e.altKey) { e.preventDefault(); document.getElementById("trocar-cliente")?.click(); }
       else if (e.key === "F6" && !e.ctrlKey && !e.altKey) { e.preventDefault(); document.getElementById("salvar-orcamento")?.click(); }
-      else if (e.key === "Delete" && e.ctrlKey) { e.preventDefault(); setLinhas((ls) => ls.slice(0, -1)); }
+      else if (e.key === "Delete" && e.ctrlKey) {
+        // Num campo com texto, Ctrl+Del é "apagar palavra": não tira item do pedido.
+        const el = document.activeElement as HTMLInputElement | null;
+        if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && el.value && el.id !== "busca") return;
+        if (document.querySelector("[data-popup]")) return;
+        e.preventDefault(); setLinhas((ls) => ls.slice(0, -1));
+      }
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   }, [recebendo, finalizando]);
   /** Linha de inclusão: o mesmo produto na mesma unidade soma a quantidade. */
   function adicionar(p: PdvProduto, extra: Partial<Linha> = {}) {
-    const ja = linhas.find((l) => l.produto.id === p.id);
     const nova = { qtd: "1", unidade: 0, saida: "AGORA" as PdvSaida, ...extra };
-    if (!ja) { setLinhas((ls) => [...ls, { produto: p, ...nova }]); return; }
-    const soma = ja.unidade === nova.unidade ? (parseDecimal(ja.qtd) || 0) + (parseDecimal(nova.qtd) || 0) : parseDecimal(nova.qtd) || 0;
-    mudar(p.id, { ...nova, qtd: String(Math.round(soma * 1000) / 1000).replace(".", ",") });
+    // Soma só quando produto, unidade e saída são os mesmos; senão é outra linha.
+    const ja = linhas.find((l) => l.produto.id === p.id && l.unidade === nova.unidade && l.saida === nova.saida);
+    if (!ja) { setLinhas((ls) => [...ls, { k: crypto.randomUUID(), produto: p, ...nova }]); return; }
+    const soma = (parseDecimal(ja.qtd) || 0) + (parseDecimal(nova.qtd) || 0);
+    mudar(ja.k, { ...nova, qtd: String(Math.round(soma * 1000) / 1000).replace(".", ",") });
   }
   const vendedorNome = vendedores.find((v) => v.id === vendedorId)?.nome ?? dados.vendedor;
 
@@ -764,7 +770,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     };
     const novas: Linha[] = [];
     let faltou = 0;
-    for (const l of r.linhas) { const p = atual(l.produtoId); if (p) novas.push({ produto: p, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, saida: l.saida }); else faltou++; }
+    for (const l of r.linhas) { const p = atual(l.produtoId); if (p) novas.push({ k: crypto.randomUUID(), produto: p, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, saida: l.saida }); else faltou++; }
     setLinhas(novas); setClienteId(dados.clientes.some((c) => c.id === r.clienteId) || r.clienteId === CONSUMIDOR_FINAL_ID ? r.clienteId : CONSUMIDOR_FINAL_ID);
     setVendedorId(r.vendedorId); setTabelaId(tb || !r.tabelaId ? r.tabelaId : dados.tabelaPrecoId ?? "");
     const ic = condicoes.findIndex((c) => c.id && c.id === r.condicaoId); setCondicaoIdx(ic >= 0 ? ic : idxInicial);
@@ -860,7 +866,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       // Recebido aqui: o vale-retirada sai junto (o cliente apresenta no depósito).
       if (recebimento && temDeposito) void imprimir(vale(pedido.print, pedido.envio.numero, (i) => pedido.envio.itens[i].saida === "DEPOSITO"));
     } catch (e) {
-      setErro(e instanceof CaixaFechadoError ? "O caixa foi fechado. Volte e abra o caixa para receber." : "O pedido não foi salvo. Confira se há espaço no aparelho e tente de novo.");
+      setErro(e instanceof CaixaFechadoError ? "Não foi possível registrar no caixa deste aparelho. Feche o pedido e tente de novo." : "O pedido não foi salvo. Confira se há espaço no aparelho e tente de novo.");
     } finally { setSalvando(false); }
 
     function comprovante(numero: string): PedidoPrintData {
@@ -893,6 +899,12 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
 
   if (recebendo && caixa && turnoId) return (
     <div className="flex-1 p-4 sm:p-6"><Receber caixa={caixa} aPagar={resto} credito={credito} formaInicial={formaResto} salvando={salvando} erro={erro}
+      documento={
+        <div className="space-y-1.5 text-sm font-semibold">Documento
+          <SelectMenu title="Documento" value={nota} onChange={(v) => setNota(v as DocumentoFiscal)} triggerClassName="h-11 w-full rounded-lg" options={opcoesDocumento(consumidor)} />
+          <span className="block font-normal text-muted-foreground">{avisoDocumento(nota)}</span>
+        </div>
+      }
       voltar={() => setRecebendo(false)} confirmar={(rec) => void finalizar({ ...rec, turnoId })} /></div>
   );
 
@@ -903,7 +915,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     setErro("");
     if (prazo) { void finalizar(); return; }
     if (!podeReceberAqui) return;
-    if (turnoId) { setPerguntar(false); setFinalizando(false); setRecebendo(true); } else abrirCaixa();
+    if (turnoId) { setPerguntar(false); setFinalizando(false); setRecebendo(true); }
+    else setErro("O caixa deste aparelho ainda não está pronto (falta a conta Caixa da empresa). Responda Não para enviar ao caixa.");
   }
   const nao = () => { if (podeSalvar) void finalizar(undefined, false); };
 
@@ -979,16 +992,25 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       {/* Barra fixa: os totais e um botão só. Nada muda de lugar ao mexer no pedido. */}
       <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-border bg-card px-4 py-3 sm:-mx-6 sm:px-6">
         <dl className="flex flex-1 flex-wrap items-baseline gap-x-8 gap-y-1 text-sm">
-          {([["Total produtos", subtotal], ["Desconto", descTotal], ["Despesas adicionais", frete]] as const).map(([r, v]) => (
+          {([["Total produtos", subtotal], ["Desconto", descTotal], ["Frete", frete]] as const).map(([r, v]) => (
             <div key={r}><dt className="text-muted-foreground">{r}</dt><dd className="font-semibold tabular-nums">{formatBRL(v)}</dd></div>
           ))}
           <div><dt className="text-muted-foreground">Total do pedido</dt><dd className="text-2xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</dd></div>
         </dl>
+        {erro && !finalizando && !recebendo && <p role="alert" className="max-w-md rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro}</p>}
         <button id="salvar-orcamento" type="button" disabled={linhas.length === 0 || salvando} onClick={() => void salvarOrcamento()} className={cn(SECUNDARIO, "min-h-14 px-5")}>
           {orcChave ? "Atualizar orçamento" : "Salvar orçamento"}<kbd className="ml-2 hidden text-sm font-normal opacity-70 lg:inline">F6</kbd>
         </button>
         <button type="button" data-f10={finalizando ? undefined : true} disabled={linhas.length === 0 || !dados.configurado}
-          onClick={() => { setErro(""); setPerguntar(false); setFinalizando(true); }} className={cn(PRIMARIO, "min-h-14 min-w-64 text-lg")}>
+          onClick={() => {
+            // O que se corrige na tela do pedido é avisado aqui, antes do popup.
+            const antes = vendedores.length > 0 && !vendedorId ? "Escolha o vendedor do pedido."
+              : linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos."
+              : temEntrega && consumidor ? "Para entregar, escolha um cliente cadastrado (com endereço)." : "";
+            setErro(antes); setPerguntar(false);
+            if (antes) { if (temEntrega && consumidor) document.getElementById("trocar-cliente")?.focus(); return; }
+            setFinalizando(true);
+          }} className={cn(PRIMARIO, "min-h-14 min-w-64 text-lg")}>
           Finalizar pedido<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
         </button>
         {!dados.configurado && <p className="w-full text-sm text-amber-800 dark:text-amber-200">O gerente precisa configurar o PDV (ERP › PDV › Configuração do PDV).</p>}
@@ -1013,7 +1035,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
                   ) : <span className="tabular-nums">{formatBRL(descTotal)}</span>}
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="frete" className="text-muted-foreground">Despesas (frete)</label>
+                  <label htmlFor="frete" className="text-muted-foreground">Frete</label>
                   {temEntrega ? <input id="frete" inputMode="decimal" value={freteTxt} placeholder="0,00" onChange={(e) => setFreteTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-9 w-24 text-right font-semibold")} />
                     : <span className="tabular-nums">{formatBRL(0)}</span>}
                 </div>
@@ -1047,13 +1069,6 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
                   )}
                 </div>
               )}
-              {!prazo && (
-                <div className="space-y-1.5">
-                  <p className="text-sm font-semibold">Documento</p>
-                  <SelectMenu value={nota} triggerClassName="h-12 w-full rounded-lg text-base" onChange={(v) => setNota(v as DocumentoFiscal)} options={opcoesDocumento(consumidor)} />
-                  <p className="text-xs text-muted-foreground">{avisoDocumento(nota)}</p>
-                </div>
-              )}
               {consumidor && (
                 <label className="block space-y-1.5">
                   <span className="text-sm font-semibold">CPF na nota (opcional)</span>
@@ -1071,8 +1086,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
             {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
             <div className="flex flex-wrap justify-end gap-3">
               <button type="button" onClick={() => setFinalizando(false)} className={cn(SECUNDARIO, "min-h-12")}>Cancelar <kbd className="ml-1 text-xs font-normal opacity-70">Esc</kbd></button>
-              <button type="button" data-f10={perguntar ? undefined : true} disabled={!podeSalvar} onClick={() => { setErro(""); setPerguntar(true); }} className={cn(PRIMARIO, "min-h-12 min-w-48 text-base")}>
-                {salvando ? "Salvando…" : "Finalizar"}<kbd className="ml-2 text-sm font-normal opacity-80">F10</kbd>
+              <button type="button" data-f10={perguntar ? undefined : true} disabled={!podeSalvar} onClick={() => { setErro(""); if (!caixa && !prazo) nao(); else setPerguntar(true); }} className={cn(PRIMARIO, "min-h-12 min-w-48 text-base")}>
+                {salvando ? "Salvando…" : !caixa && !prazo ? "Enviar ao caixa" : "Continuar"}<kbd className="ml-2 text-sm font-normal opacity-80">F10</kbd>
               </button>
             </div>
           </div>
@@ -1088,7 +1103,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
             if (k === "s") { e.preventDefault(); sim(); } else if (k === "n") { e.preventDefault(); nao(); }
           }}>
             <button type="button" autoFocus={prazo || podeReceberAqui} disabled={salvando || (!prazo && !podeReceberAqui)} onClick={sim} className={cn(PRIMARIO, "min-h-14 w-full justify-between px-5 text-left text-base")}>
-              <span><span className="block font-bold">Sim</span><span className="block text-sm font-normal opacity-90">{prazo ? "Faturar agora (a prazo)" : !caixa ? "Este aparelho não recebe" : turnoId ? "Receber agora neste caixa" : "Abrir o caixa e receber"}</span></span>
+              <span><span className="block font-bold">Sim</span><span className="block text-sm font-normal opacity-90">{prazo ? "Faturar agora (a prazo)" : !caixa ? "Este aparelho não recebe" : turnoId ? "Receber agora neste caixa" : "O caixa deste aparelho ainda não está pronto"}</span></span>
               <kbd className="text-sm opacity-80">S</kbd>
             </button>
             <button type="button" autoFocus={!prazo && !podeReceberAqui} disabled={salvando} onClick={nao} className={cn(SECUNDARIO, "min-h-14 w-full justify-between px-5 text-left text-base")}>
@@ -1280,19 +1295,19 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
       </div>
 
       <div className="relative overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full min-w-[1080px] text-left text-sm">
+        <table className="w-full min-w-[640px] text-left text-sm xl:min-w-[1080px]">
           <thead>
             <tr className="border-b border-border bg-muted text-xs text-muted-foreground">
               <th scope="col" className="w-3 py-2 pl-3" />
-              <th scope="col" className="px-2 py-2 font-semibold">Código</th>
+              <th scope="col" className="hidden px-2 py-2 font-semibold xl:table-cell">Código</th>
               <th scope="col" className="px-2 py-2 font-semibold">Descrição</th>
               <th scope="col" className="px-2 py-2 font-semibold">UN</th>
               <th scope="col" className="px-2 py-2 text-right font-semibold">Quantidade</th>
               <th scope="col" className="px-2 py-2 font-semibold">Saída</th>
               <th scope="col" className="px-2 py-2 text-right font-semibold">Valor unitário</th>
-              <th scope="col" className="px-2 py-2 text-right font-semibold">Total produtos</th>
+              <th scope="col" className="hidden px-2 py-2 text-right font-semibold xl:table-cell">Total produtos</th>
               <th scope="col" className="px-2 py-2 text-right font-semibold">Total desc.</th>
-              <th scope="col" className="px-2 py-2 text-right font-semibold">Vlr unit. líq.</th>
+              <th scope="col" className="hidden px-2 py-2 text-right font-semibold xl:table-cell">Vlr unit. líq.</th>
               <th scope="col" className="px-2 py-2 text-right font-semibold">Total líquido</th>
               <th scope="col" className="w-12 px-1 py-2"><span className="sr-only">Ações</span></th>
             </tr>
@@ -1306,10 +1321,10 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
             const total = cheio(l), desc = descontoLinha(l), liq = Math.max(0, round2(total - desc));
             const unit = q > 0 ? total / q : round2(p.preco * fatorDe(l));
             return (
-              <tbody key={p.id} className="border-b border-border last:border-0">
+              <tbody key={l.k} className="border-b border-border last:border-0">
                 <tr>
                   <td className="py-1.5 pl-3"><span title={SAIDAS.find((x) => x.value === l.saida)?.label} className={cn("block h-2.5 w-2.5 rounded-full", COR_SAIDA[l.saida])} /></td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">{p.codigo}</td>
+                  <td className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground xl:table-cell">{p.codigo}</td>
                   <th scope="row" className="px-2 py-1.5 font-semibold">{p.descricao}
                     <span className={cn("block text-xs font-normal", passaDoEstoque(l) ? "text-amber-800 dark:text-amber-200" : "text-muted-foreground")}>
                       Estoque {p.estoque == null ? "–" : `${semPontos(p.estoque)} ${p.unidades[0].sigla}`}
@@ -1318,36 +1333,36 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
                   <td className="px-2 py-1.5">
                     {p.unidades.length > 1 ? (
                       <SelectMenu value={String(l.unidade)} title={`Unidade de ${p.descricao}`} triggerClassName="h-9 rounded-lg"
-                        options={p.unidades.map((u, i) => ({ value: String(i), label: u.sigla }))} onChange={(v) => mudar(p.id, { unidade: Number(v) })} />
+                        options={p.unidades.map((u, i) => ({ value: String(i), label: u.sigla }))} onChange={(v) => mudar(l.k, { unidade: Number(v) })} />
                     ) : <span className="text-muted-foreground">{p.unidades[0].sigla}</span>}
                   </td>
                   <td className="px-2 py-1.5 text-right">
                     <input data-qtd={p.id} inputMode="decimal" aria-label={`Quantidade de ${p.descricao}`} value={l.qtd}
-                      onFocus={(e) => e.target.select()} onChange={(e) => mudar(p.id, { qtd: limpaNum(e.target.value) })}
+                      onFocus={(e) => e.target.select()} onChange={(e) => mudar(l.k, { qtd: limpaNum(e.target.value) })}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); buscaRef.current?.focus(); } }}
                       className={cn(CAMPO, "h-9 w-20 text-right font-semibold")} />
                   </td>
                   <td className="px-2 py-1.5">
                     <SelectMenu value={l.saida} triggerClassName="h-9 w-40 rounded-lg" title={`Saída de ${p.descricao}`}
-                      options={SAIDAS} onChange={(v) => mudar(p.id, { saida: v as PdvSaida })} />
+                      options={SAIDAS} onChange={(v) => mudar(l.k, { saida: v as PdvSaida })} />
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{num(unit)}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{num(total)}</td>
+                  <td className="hidden whitespace-nowrap px-2 py-1.5 text-right tabular-nums xl:table-cell">{num(total)}</td>
                   <td className="px-2 py-1.5 text-right">
                     {podeDesconto ? (
                       <input inputMode="decimal" aria-label={`Desconto em R$ de ${p.descricao}`} placeholder="0,00"
                         value={l.descPorUn || l.descPct ? num(desc) : l.desc ?? ""}
                         onFocus={(e) => e.target.select()}
-                        onChange={(e) => mudar(p.id, { desc: limpaNum(e.target.value) || undefined, descPct: false, descPorUn: false })}
+                        onChange={(e) => mudar(l.k, { desc: limpaNum(e.target.value) || undefined, descPct: false, descPorUn: false })}
                         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); buscaRef.current?.focus(); } }}
                         className={cn(CAMPO, "h-9 w-24 text-right tabular-nums")} />
                     ) : <span className="tabular-nums text-muted-foreground">{num(desc)}</span>}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{num(q > 0 ? liq / q : unit)}</td>
+                  <td className="hidden whitespace-nowrap px-2 py-1.5 text-right tabular-nums xl:table-cell">{num(q > 0 ? liq / q : unit)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right font-semibold tabular-nums">{num(liq)}</td>
                   <td className="px-1 py-1.5">
                     <div className="flex justify-end">
-                      <button type="button" aria-label={`Tirar ${p.descricao} do pedido`} onClick={() => { remover(p.id); buscaRef.current?.focus(); }} className={cn(BOTAO, "w-11 px-0 text-xl text-muted-foreground hover:bg-muted")}>×</button>
+                      <button type="button" aria-label={`Tirar ${p.descricao} do pedido`} onClick={() => { remover(l.k); buscaRef.current?.focus(); }} className={cn(BOTAO, "w-11 px-0 text-xl text-muted-foreground hover:bg-muted")}>×</button>
                     </div>
                   </td>
                 </tr>
@@ -1465,20 +1480,21 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
   return (
     <Centro>
       <div className="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 sm:p-8">
-        <h2 className="text-2xl font-bold">{rec ? "Venda recebida" : faturado ? (enviado ? "Pedido faturado" : "Pedido salvo neste aparelho") : enviado || naRede ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
+        <h2 className={cn("text-2xl font-bold", pedido.situacao === "ERRO" && "text-danger")}>{pedido.situacao === "ERRO" ? "Pedido não aceito pelo ERP" : rec ? "Venda recebida" : faturado ? (enviado ? "Pedido faturado" : "Pedido salvo neste aparelho") : enviado || naRede ? "Pedido enviado ao caixa" : "Pedido salvo neste aparelho"}</h2>
         {troco > 0 && <p className="flex items-center justify-between rounded-lg bg-green-100 px-4 py-3 text-lg font-semibold text-green-800 dark:bg-green-500/20 dark:text-green-200"><span>Troco</span><span className="text-3xl tabular-nums">{formatBRL(troco)}</span></p>}
         <dl className="flex flex-wrap justify-between gap-4 border-y border-border py-4">
           <div><dt className="text-sm text-muted-foreground">Pedido</dt><dd className="text-2xl font-bold">{pedido.envio.numero}</dd></div>
           {pedido.numeroErp && <div><dt className="text-sm text-muted-foreground">No ERP</dt><dd className="text-2xl font-bold">{pedido.numeroErp}</dd></div>}
           <div><dt className="text-sm text-muted-foreground">Total</dt><dd className="text-2xl font-bold tabular-nums">{formatBRL(pedido.total)}</dd></div>
         </dl>
-        <p aria-live="polite" className="text-muted-foreground">
+        {pedido.aviso && !pedido.erro && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{pedido.aviso}</p>}
+        <p aria-live="polite" className={pedido.erro ? "rounded-lg bg-red-100 p-3 font-medium text-red-800 dark:bg-red-500/20 dark:text-red-200" : "text-muted-foreground"}>
           {pedido.erro ?? pedido.conferir ?? (faturado ? (enviado
             ? "Título no Contas a Receber. Os itens estão em Expedição, Itens pendentes."
             : "Vai para o ERP sozinho quando a internet voltar: lá nasce o título e os itens vão para a expedição.") : rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : naRede ? "Já aparece nos caixas pela rede da loja. Vai para o ERP sozinho quando a internet voltar." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
         </p>
         <div className="flex flex-wrap gap-3">
-          <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Nova venda</button>
+          <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Novo pedido</button>
           <button type="button" onClick={() => imprimir(pedido.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
           {rec && emiteNoFiscal(rec.documentoFiscal) && enviado && pedido.idErp && pedido.numeroErp && (
             <a href={linkEmitirNota(pedido.idErp, pedido.numeroErp)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12 inline-flex items-center")}>
@@ -1614,7 +1630,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
           </ul>
         </section>
       )}
-      {pedidos.length === 0 && <p className="text-muted-foreground">Nenhuma venda neste aparelho ainda.</p>}
+      {pedidos.length === 0 && <p className="text-muted-foreground">Nenhum pedido neste aparelho ainda.</p>}
       {pedidos.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[760px] text-left text-sm">

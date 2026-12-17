@@ -146,7 +146,7 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
         {(erro || (problema && c.falta === 0)) && <p role="alert" className="text-sm text-danger">{erro || problema}</p>}
         <div className="flex flex-wrap gap-3">
           <button type="button" onClick={voltar} className={cn(SECUNDARIO, "min-h-14")}>Voltar</button>
-          <button type="submit" data-f10 disabled={!!problema || salvando} className={cn(PRIMARIO, "min-h-14 flex-1 text-lg")}>{salvando ? "Salvando…" : "Finalizar: receber e imprimir"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd></button>
+          <button type="submit" data-f10 disabled={!!problema || salvando} className={cn(PRIMARIO, "min-h-14 flex-1 text-lg")}>{salvando ? "Salvando…" : "Receber e imprimir"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd></button>
         </div>
         <Atalhos grupos={[
           caixa.formas.slice(0, 4).filter((f) => letras[f.nome]).map((f) => [letras[f.nome], f.nome] as [string, string]),
