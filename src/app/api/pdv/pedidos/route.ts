@@ -179,10 +179,12 @@ export async function POST(req: NextRequest) {
     if (p.prazo) return erro("Crédito do cliente não combina com venda a prazo.", 422);
     if (resto < 0) return erro("O crédito passa do total do pedido.", 422);
   }
-  if (!p.prazo && resto > 0 && !p.forma) return erro("Informe a forma de pagamento.", 422);
+  // A forma no pedido é só a intenção (o caixa confirma ou troca); recebido aqui,
+  // vale a primeira forma do recebimento.
+  const formaResto = p.forma ?? p.recebimento?.pagamentos.find((x) => x.valor > 0)?.forma ?? null;
   const pagamentos = p.prazo ? [] : [
     ...(credito > 0 ? [{ forma: FORMA_CREDITO, valor: credito }] : []),
-    ...(resto > 0 ? [{ forma: p.forma!, valor: resto }] : []),
+    ...(resto > 0 && formaResto ? [{ forma: formaResto, valor: resto }] : []),
   ].map((x, ordem) => ({ ...x, ordem }));
 
   // A venda já aconteceu: o preço cobrado vale, mesmo que a tabela tenha mudado

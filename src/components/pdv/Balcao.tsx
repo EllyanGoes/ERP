@@ -655,7 +655,6 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     vendedores.length > 0 && !vendedorId ? "Escolha o vendedor do pedido." :
     linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos." :
     avisoDesconto ? avisoDesconto :
-    !prazo && resto > 0 && !forma ? (credito > 0 ? `Faltam ${formatBRL(resto)}. Escolha a outra forma de pagamento.` : "Escolha a forma de pagamento.") :
     prazo && consumidor ? "Para vender a prazo, escolha um cliente cadastrado." :
     prazo && ehClienteNovo(clienteId) ? "Este cliente ainda não chegou ao ERP. A prazo, só depois que a internet voltar." :
     temEntrega && consumidor ? "Para entregar, escolha um cliente cadastrado (com endereço)." :
@@ -887,14 +886,14 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <p className="text-sm font-semibold">Condição de pagamento</p>
+                <p className="text-sm font-semibold">Condição de pagamento <span className="font-normal text-muted-foreground">(intenção)</span></p>
                 <SelectMenu value={String(Math.min(condicaoIdx, condicoes.length - 1))} triggerClassName="h-12 w-full rounded-lg text-base"
                   options={condicoes.map((c, i) => ({ value: String(i), label: c.nome }))}
                   onChange={(v) => { setCondicaoIdx(Number(v)); setForma(""); setUsaCredito(false); setCreditoTxt(""); }} />
               </div>
               <div className={cn("space-y-1.5", credito > 0 && resto <= 0 && "invisible")}>
-                <p className="text-sm font-semibold">{prazo ? "Forma prevista" : "Forma de pagamento"}</p>
-                <SelectMenu value={forma} placeholder="Escolher…" triggerClassName="h-12 w-full rounded-lg text-base"
+                <p className="text-sm font-semibold">Forma de pagamento <span className="font-normal text-muted-foreground">(intenção, opcional)</span></p>
+                <SelectMenu value={forma} placeholder="A combinar" triggerClassName="h-12 w-full rounded-lg text-base"
                   options={formasDaCondicao.map((f) => ({ value: f, label: f }))} onChange={setForma} />
               </div>
               {saldo > 0 && !prazo && (
@@ -931,6 +930,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
               </label>
             </div>
 
+            <p className="text-sm text-muted-foreground">Condição e forma são a intenção do cliente. Só são confirmadas ao faturar: aqui, se responder Sim a seguir, ou no caixa, que pode trocar.</p>
             {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
             <div className="flex flex-wrap justify-end gap-3">
               <button type="button" onClick={() => setFinalizando(false)} className={cn(SECUNDARIO, "min-h-12")}>Cancelar <kbd className="ml-1 text-xs font-normal opacity-70">Esc</kbd></button>
