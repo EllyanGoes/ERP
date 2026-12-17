@@ -87,7 +87,7 @@ export function juntarFila(a: {
   const tem = new Set(a.fila.map(chaveDoPedido));
   const corte = new Date(Date.parse(a.filaEm) - (a.guardada ? FOLGA_MS : 0)).toISOString();
   const falta = (p: { envio: PedidoRede["envio"]; situacao: string; enviadoEm?: string | null }) =>
-    !p.envio.recebimento && !p.envio.prazo && !tem.has(p.envio.numero) && (p.situacao === "PENDENTE" || (p.situacao === "ENVIADO" && (p.enviadoEm ?? "") > corte));
+    !p.envio.recebimento && !(p.envio.prazo && p.envio.faturar !== false) && !tem.has(p.envio.numero) && (p.situacao === "PENDENTE" || (p.situacao === "ENVIADO" && (p.enviadoEm ?? "") > corte));
   for (const p of a.aqui) {
     if (!falta(p)) continue;
     tem.add(p.envio.numero);

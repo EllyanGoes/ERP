@@ -28,6 +28,16 @@ O menu do PDV segue a ordem em que o pedido anda. Cada perfil vê só a sua etap
    Programa do PDV: barra de ícones no topo (Pedido de venda, Expedição, Caixa, Fiscal, Estoque, Tabela de preços, Clientes); "Este aparelho" no canto. Versão nova do programa: o service worker avisa e aparece "Versão nova do PDV: atualizar" (confere a cada 5 min e ao voltar para a aba).
    - **Fiscal** (módulo `fiscal`, online, `GET /api/pdv/fiscal`): pedidos do PDV com o documento escolhido e as notas deles; "NF-e a emitir" = marcado NF-e sem nota autorizada. "Emitir NF-e" abre `/fiscal/notas?pedido=…` em popup (modo `?popup=1`); `?nota=<id>` abre uma nota. NFC-e ainda não é emitida pelo ERP.
    - **Caixa (frente de caixa)**: o vendedor deixa forma e condição sugeridas no pedido (intenção); o caixa confirma ou troca (liquidação). Tela em duas colunas: pedido à esquerda; à direita A receber / Recebido / Falta ou Troco em destaque, botões das formas (clicar soma uma linha com o que falta; com uma linha só, troca a forma), linhas forma + conta/maquineta + valor, nota fiscal e "Finalizar" (F10). Depois de receber, "Emitir NF-e" abre o Fiscal em popup. Fora por ora: TEF/Pix dinâmico, NFC-e, juros/desconto por condição e limite de crédito.
+   - **Fluxo do pedido (estilo Yzidro, 16/12):**
+     1. O pedido tem só os dados gerais e os itens. Uma barra fixa embaixo mostra os totais e o botão "Finalizar pedido" (F10).
+     2. A finalização abre num popup: desconto, frete, condição (todas numa lista), forma, crédito, documento, CPF e observação.
+     3. Depois vem a pergunta "Deseja faturar o pedido?":
+        - Sim (S): à vista, recebe neste caixa; a prazo, fatura.
+        - Não (N): vai para a fila do caixa. Quando é a prazo, vai com `faturar: false` e o caixa abre na condição do vendedor.
+        - Cancelar volta.
+     - "Como o pedido abre" (modoPadrao) saiu da configuração.
+   - **Configuração do PDV** (ERP › PDV › Configurações): é a antiga "Pedidos do dia", agora só com os padrões, aparelhos e instalação.
+   - Colunas das tabelas do PDV redimensionáveis (ColumnResizer com raiz `pdv-main`).
    - **Atalhos** (quadro de legenda na tela, como nos PDVs de balcão): pedido F2 novo, F4 quantidade, F8 pesquisar produto, F9 cliente, Enter inclui, Ctrl+Del tira o último item, F10 finaliza, F3 caixa, Esc fecha. Caixa: um campo por forma com letra (D dinheiro, P Pix, C cheque, X crédito, A débito, B boleto, T transferência; as outras pegam a primeira letra livre); a letra vai ao campo e põe o saldo; F10 finaliza, Esc volta. Evitados F5/F6/F7/F11/F12 (o navegador usa).
    - **Tabela de preços** (offline): as tabelas vigentes do pacote do aparelho lado a lado com o preço do cadastro (diferença %, desconto máximo). Criar e mudar tabela é no ERP.
    Entregas: só pedidos pagos ou faturados com saída pendente. O estoquista confere item a item e dá a saída pela regra das minutas (`PATCH /api/comercial/minutas/[id]`, que aceita `pdv.expedicao.editar` só para mudar status de minuta do PDV). Retirada: PENDENTE→SAIU→ENTREGUE de uma vez; entrega: carregou (SAIU, baixa o estoque) e depois "cliente recebeu" (ENTREGUE, receita).

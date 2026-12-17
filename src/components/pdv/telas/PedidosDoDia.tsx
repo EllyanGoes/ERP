@@ -74,7 +74,7 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
         {erro && <p role="alert" className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
         {d && !d.configurado && (
           <p role="alert" className="rounded-lg bg-warning/10 px-4 py-3 text-sm text-foreground">
-            O balcão ainda não vende nesta empresa: faltam a natureza financeira e a condição à vista.{" "}
+            O balcão ainda não vende nesta empresa: faltam a natureza financeira e a condição à vista (ERP › PDV › Configuração do PDV).{" "}
             {podeConfigurar ? <button type="button" className="font-semibold text-info underline" onClick={() => setConfig(true)}>Configurar agora</button> : "Peça ao gerente para configurar."}
           </p>
         )}
