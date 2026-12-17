@@ -29,7 +29,9 @@
       "feat/pdv-caixa-simples": false,
       "feat/pdv-orcamento": false,
       "feat/pdv-atalhos-botao": false,
-      "feat/pdv-whatsapp-orcamento": false
+      "feat/pdv-whatsapp-orcamento": false,
+      "fix/pdv-seguranca": false,
+      "fix/pdv-uso": false
     }
   },
   "crons": [

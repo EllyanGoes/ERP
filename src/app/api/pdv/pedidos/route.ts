@@ -72,6 +72,7 @@ const schema = z.object({
 });
 
 type Gravado = { id: string; numero: string; empresaId: string };
+const NAO_FATUROU = "Não foi faturado: o caixa confere antes de gerar o título.";
 
 /** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
 async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number, perfil: string | null, faturar = true) {
@@ -113,13 +114,20 @@ export async function POST(req: NextRequest) {
 
   // Reenvio (a resposta anterior se perdeu no caminho): devolve o mesmo pedido.
   const jaGravado = () => db.pedidoVenda.findUnique({
-    where: { pdvChave: p.chave }, select: { id: true, numero: true, empresaId: true },
+    where: { pdvChave: p.chave }, select: { id: true, numero: true, empresaId: true, observacoes: true },
   });
+  // No reenvio vale a mesma trava: pedido marcado para conferência não fatura sozinho.
+  const podeFaturar = (g: { observacoes: string | null }) => p.faturar !== false && !g.observacoes?.includes(NAO_FATUROU);
   const existente = await jaGravado();
-  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito), auth.session.perfil, p.faturar !== false) : erro("Pedido já enviado por outra empresa.", 409);
+  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito), auth.session.perfil, podeFaturar(existente)) : erro("Pedido já enviado por outra empresa.", 409);
 
   // O pedido continua sendo de quem vendeu, com o limite de desconto dele.
-  const emissor = deOutro ? await db.usuario.findUnique({ where: { id: p.emitidoPor }, select: { id: true, nome: true, perfil: true } }) : null;
+  // Quem vendeu precisa existir, estar ativo e poder vender: senão qualquer caixa
+  // criaria pedido em nome (e com o limite de desconto) de outra pessoa.
+  const emissor = deOutro ? await db.usuario.findFirst({ where: { id: p.emitidoPor, ativo: true }, select: { id: true, nome: true, perfil: true } }) : null;
+  if (deOutro && (!emissor || !(emissor.perfil === "ADMIN" || (await temPermissao(emissor.id, "pdv.vendas.inserir"))))) {
+    return erro("Quem fez este pedido não pode mais vender no PDV. Fale com o gerente.", 403);
+  }
   const quem = emissor ? { ...auth.session, sub: emissor.id, nome: emissor.nome, perfil: emissor.perfil } : auth.session;
 
   const config = await db.pdvConfig.findUnique({ where: { empresaId } });
@@ -135,8 +143,8 @@ export async function POST(req: NextRequest) {
   const itemIds = Array.from(new Set(p.itens.map((i) => i.itemId)));
   const [condicao, cliente, itens, vendedor, precos] = await Promise.all([
     condicaoId ? db.condicaoPagamento.findFirst({ where: { id: condicaoId, ...(condicaoId === config?.condicaoVistaId ? {} : { ativo: true, pagamentoAntecipado: false }) }, select: { id: true, nome: true } }) : null,
-    db.cliente.findUnique({ where: { id: p.clienteId }, select: { id: true } }),
-    db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, descricao: true, precoVenda: true } }),
+    db.cliente.findUnique({ where: { id: p.clienteId }, select: { id: true, status: true } }),
+    db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, descricao: true, precoVenda: true, ativo: true, vendavel: true } }),
     // Vendedor escolhido no pedido; sem escolha (aparelho antigo), o do usuário.
     (p.vendedorId ? db.vendedor.findFirst({ where: { id: p.vendedorId, ativo: true }, select: { id: true } }) : Promise.resolve(null))
       .then((v) => v ?? db.vendedor.findUnique({ where: { usuarioId: quem.sub }, select: { id: true } })),
@@ -151,6 +159,13 @@ export async function POST(req: NextRequest) {
     ? await db.waConversa.findFirst({ where: { id: p.waConversaId, empresaId }, select: { id: true, contatoId: true, contato: { select: { clienteId: true } } } })
     : null;
   if (itens.length !== itemIds.length) return erro("Um produto deste pedido não existe mais no ERP.", 422);
+  // Recebido no aparelho, a venda já aconteceu e entra assim mesmo. Sem
+  // recebimento, cadastro inativo não vira pedido novo.
+  if (!p.recebimento) {
+    if (cliente.status !== "ATIVO") return erro("O cliente deste pedido está inativo no ERP.", 422);
+    const fora = itens.find((i) => !i.ativo || !i.vendavel);
+    if (fora) return erro(`"${fora.descricao}" não está mais à venda.`, 422);
+  }
   if (p.prazo && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Venda a prazo exige cliente cadastrado.", 422);
   if (p.prazo && !config.permitePrazo) return erro("A venda a prazo está desligada no balcão.", 422);
   // Saída por item: aparelho antigo (sem `saida`) usa a entrega do pedido inteiro.
@@ -206,6 +221,10 @@ export async function POST(req: NextRequest) {
     mudou.length > 0 ? `Preço diferente da tabela atual: ${mudou.map((i) => i.descricao).join(", ")}.` : "",
     fora === null ? "" : `Desconto de ${pct(fora)}%${fora === "pedido" ? "" : ` em ${itens.find((i) => i.id === p.itens[fora].itemId)?.descricao}`}, acima do limite de ${String(limite).replace(".", ",")}%.`,
   ].filter(Boolean).join(" ") || null;
+  // Preço ou desconto fora da regra: o pedido entra, mas NÃO fatura sozinho.
+  // Fica na fila do caixa, que confere antes de gerar o título.
+  const faturar = p.faturar !== false && !(aviso && p.prazo && !p.recebimento);
+  const avisoFinal = aviso && p.prazo && !p.recebimento && p.faturar !== false ? `${aviso} ${NAO_FATUROU}` : aviso;
 
   const vendido = new Date(Math.min(Date.parse(p.vendidoEm), Date.now())); // relógio adiantado não cria venda futura
   const numero = generateSimpleDocNumber("PV", await proximaSequenciaDaEmpresa(empresaId, "PV"));
@@ -229,7 +248,7 @@ export async function POST(req: NextRequest) {
         naturezaFinanceiraId: config.naturezaFinanceiraId,
         // A prazo: a forma é só a prevista (boleto, Pix…); o título nasce no faturamento.
         formaPagamento: (p.prazo ? p.forma : pagamentos.map((x) => x.forma).join(" + ")) || null,
-        observacoes: [p.observacoes?.trim(), aviso, quem.sub !== auth.session.sub && `Enviado ao ERP por ${auth.session.nome}, pela rede da loja.`].filter(Boolean).join("\n") || null,
+        observacoes: [p.observacoes?.trim(), avisoFinal, quem.sub !== auth.session.sub && `Enviado ao ERP por ${auth.session.nome}, pela rede da loja.`].filter(Boolean).join("\n") || null,
         valorProdutos: valorItens,
         valorFrete: frete,
         valorTotal: valor,
@@ -254,12 +273,12 @@ export async function POST(req: NextRequest) {
       await db.waContato.update({ where: { id: conversa.contatoId }, data: { clienteId: p.clienteId } }).catch(() => {});
     }
     await notifyPedidoVendaCriado(pedido);
-    return responder(req, pedido, aviso, 201, p.recebimento, credito, auth.session.perfil, p.faturar !== false);
+    return responder(req, pedido, avisoFinal, 201, p.recebimento, credito, auth.session.perfil, faturar);
   } catch (e) {
     // Dois envios simultâneos da mesma venda: o índice único barra o segundo.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       const outro = await jaGravado();
-      if (outro) return responder(req, outro, null, 200, p.recebimento, credito, auth.session.perfil, p.faturar !== false);
+      if (outro) return responder(req, outro, null, 200, p.recebimento, credito, auth.session.perfil, podeFaturar(outro));
     }
     console.error("[POST /api/pdv/pedidos]", e);
     return erro("O ERP não conseguiu gravar o pedido.", 500);

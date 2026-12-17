@@ -25,6 +25,7 @@ import { formaEletronicaNoCaixa } from "@/lib/roteamento-conta";
 import { naturezaSistema } from "@/lib/natureza-sistema";
 import { z } from "zod";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
+import { MSG_FORMA_NAO_RECEBE, recebeNoAto } from "@/lib/formas-recebimento";
 
 const pagamentoSchema = z.object({
   forma: z.string().min(1),
@@ -178,6 +179,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // maquinetas informadas ANTES de montar as linhas.
   const formasInfo = await prisma.formaPagamento.findMany({ select: { nome: true, tipo: true } });
   const tipoDaForma = (nome: string) => formasInfo.find((f) => f.nome === nome)?.tipo ?? null;
+  // Só entra como recebido o que é dinheiro no ato: boleto, permuta, "outros" e
+  // forma fora do cadastro não baixam título aqui (incidente de 12/08).
+  for (const p of pagamentosIn ?? []) {
+    if (p.valor > 0 && !recebeNoAto(tipoDaForma(p.forma))) {
+      return NextResponse.json({ error: MSG_FORMA_NAO_RECEBE(p.forma) }, { status: 422 });
+    }
+  }
   const maqIds = Array.from(new Set((pagamentosIn ?? []).map((p) => p.maquinetaId).filter((id): id is string => !!id)));
   const maquinetas = maqIds.length > 0
     ? await prisma.maquineta.findMany({
@@ -225,6 +233,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         troco: false,
         maquinetaId: null as string | null,
       }] : []);
+
+  // A conta de destino é da EMPRESA DA VENDA, ativa e não é conta de cartão
+  // (essa só entra pela maquineta). O id vem do aparelho: confere aqui.
+  {
+    const ids = Array.from(new Set(linhas.filter((l) => l.valor > 0 && !l.maquinetaId).map((l) => l.contaBancariaId)));
+    if (ids.length > 0) {
+      const validas = await prisma.contaBancaria.findMany({
+        where: { id: { in: ids }, empresaId: pedido.empresaId, ativo: true, tipo: { not: "CARTAO" } }, select: { id: true },
+      });
+      if (validas.length !== ids.length) {
+        return NextResponse.json({ error: "A conta de destino do recebimento não é desta empresa ou está inativa. Escolha outra conta." }, { status: 422 });
+      }
+    }
+  }
 
   // Guarda de roteamento: forma eletrônica (Pix, transferência…) não pode cair
   // em conta tipo CAIXA (dinheiro físico) — trava compartilhada em

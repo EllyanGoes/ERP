@@ -27,13 +27,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (empresaDaSessao(auth.session) !== empresaId) return erro("Entre no ERP na empresa deste aparelho para enviar os recebimentos.", 409);
 
   const ok = (conferir: string | null = null) => NextResponse.json({ data: { ok: true, conferir } });
-  const ler = () => db.pedidoVenda.findFirst({ where: { id: params.id, empresaId }, select: { numero: true, status: true, observacoes: true, pdvRecebimento: true } });
+  const ler = () => db.pedidoVenda.findFirst({ where: { id: params.id, empresaId }, select: { numero: true, status: true, observacoes: true, pdvRecebimento: true, necessidadePagamento: true } });
   const meu = (p: { pdvRecebimento: unknown }) => (p.pdvRecebimento as { chave?: string } | null)?.chave === chave;
 
   let pedido = await ler();
   if (!pedido) return ok("Este pedido não existe mais no ERP. Devolva o dinheiro ou fale com o gerente.");
   if (!meu(pedido)) {
     if (pedido.status === "CANCELADO") return ok(`${pedido.numero} foi cancelado no ERP. Devolva o dinheiro ou fale com o gerente.`);
+    // Faturado a prazo: o título já existe e é baixado no Financeiro, não no caixa.
+    if (pedido.necessidadePagamento === "A_PRAZO" && pedido.status !== "ORCAMENTO") {
+      return ok(`${pedido.numero} já foi faturado a prazo: o recebimento é no Financeiro. Fale com o gerente sobre o valor recebido aqui.`);
+    }
     // Só um pagamento fica com o pedido; quem chegar depois é aviso, não registro.
     const pego = (await jaRecebido(params.id)) ? { count: 0 } : await db.pedidoVenda.updateMany({
       where: { id: params.id, empresaId, pdvRecebimento: { equals: Prisma.DbNull } },
