@@ -23,7 +23,8 @@
       "feat/pdv-tabela-matriz": false,
       "feat/pdv-fiscal-notas": false,
       "feat/pdv-finalizar-faturar": false,
-      "feat/pdv-entregas-kanban": false
+      "feat/pdv-entregas-kanban": false,
+      "feat/pdv-telas-carregadas": false
     }
   },
   "crons": [

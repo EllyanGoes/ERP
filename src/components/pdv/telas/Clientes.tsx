@@ -27,7 +27,6 @@ export default function Clientes() {
   useTabTitle("Clientes");
   const { user } = useSession();
   const [q, setQ] = useState("");
-  const [soCredito, setSoCredito] = useState(false);
   const [clientes, setClientes] = useState<Cliente[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [ficha, setFicha] = useState<Ficha | null>(null);
@@ -38,9 +37,9 @@ export default function Clientes() {
   const [guardado, setGuardado] = useState<string | null>(null);
 
   const listar = useCallback(async () => {
-    const r = await lerPdv<Cliente[]>(`/api/pdv/clientes?q=${encodeURIComponent(q)}${soCredito ? "&credito=1" : ""}`);
+    const r = await lerPdv<Cliente[]>(`/api/pdv/clientes?q=${encodeURIComponent(q)}`);
     if (r.ok) { setClientes(r.data); setGuardado(r.guardado); setErro(""); } else setErro(r.erro);
-  }, [q, soCredito]);
+  }, [q]);
   useEffect(() => { const t = setTimeout(listar, q ? 300 : 0); return () => clearTimeout(t); }, [listar, q]);
 
   const atual = useRef<string | null>(null);
@@ -66,7 +65,6 @@ export default function Clientes() {
           <div className="space-y-2 border-b border-border p-3">
             <input type="search" aria-label="Buscar cliente" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome ou CPF/CNPJ"
               className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
-            <label className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={soCredito} onChange={(e) => setSoCredito(e.target.checked)} /> Só quem tem crédito</label>
           </div>
           <div className="flex-1 divide-y divide-border overflow-y-auto">
             {clientes?.length === 0 && <p className="px-4 py-8 text-sm text-muted-foreground">Nenhum cliente encontrado.</p>}
