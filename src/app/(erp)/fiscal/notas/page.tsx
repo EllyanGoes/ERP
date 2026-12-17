@@ -69,6 +69,7 @@ export default function NotasEmitidasPage() {
     if (pedidoId) setDoPdv({ pedidoId, numero: sp.get("numero") ?? "" });
     const notaId = sp.get("nota");
     if (notaId) setAberta(notaId);
+    if (sp.get("nova") === "1") setNova(true); // PDV › Fiscal › Nova NF-e
   }, []);
 
   const [visual, setVisual] = useState<number | null>(null); // visualizador (DANFE)
