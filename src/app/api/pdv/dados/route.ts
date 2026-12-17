@@ -23,11 +23,13 @@ export async function GET(req: NextRequest) {
   const [vendedores, tabela, vigentes] = await Promise.all([
     db.vendedor.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
     config?.tabelaPrecoId ? db.tabelaPreco.findUnique({ where: { id: config.tabelaPrecoId }, select: { codigo: true, descricao: true } }) : null,
-    db.tabelaPreco.findMany({ where: whereTabelasVigentes(empresaId), orderBy: { descricao: "asc" }, select: { id: true, codigo: true, descricao: true } }),
+    db.tabelaPreco.findMany({ where: whereTabelasVigentes(empresaId), orderBy: { descricao: "asc" }, select: { id: true, codigo: true, descricao: true, updatedAt: true, itens: { orderBy: { updatedAt: "desc" }, take: 1, select: { updatedAt: true } } } }),
   ]);
   // Preços de cada tabela vigente: o pedido troca de tabela mesmo sem internet.
   const tabelas = await Promise.all(vigentes.map(async (tb) => ({
     id: tb.id, nome: tb.descricao || tb.codigo,
+    // Última mudança na tabela ou em algum preço dela.
+    atualizadaEm: new Date(Math.max(tb.updatedAt.getTime(), tb.itens[0]?.updatedAt.getTime() ?? 0)).toISOString(),
     precos: Object.fromEntries(await precosDoBalcao(tb.id)),
   })));
   const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques, locais] = await Promise.all([

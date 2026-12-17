@@ -69,7 +69,7 @@ export type PdvDados = {
   /** Tabela padrão do balcão (`produtos[].preco` já vem nela); null = cadastro. */
   tabelaPrecoId?: string | null;
   /** Tabelas vigentes para trocar no pedido: preço/desconto por item. */
-  tabelas?: { id: string; nome: string; precos: Record<string, { preco: number; descontoPct: number }> }[];
+  tabelas?: { id: string; nome: string; atualizadaEm?: string; precos: Record<string, { preco: number; descontoPct: number }> }[];
   configurado: boolean;
   permitePrazo: boolean;
   /** Como o pedido abre: CAIXA (pagar agora) ou FATURAR (a prazo, direto p/ expedição). */
