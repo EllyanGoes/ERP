@@ -26,7 +26,8 @@
       "feat/pdv-entregas-kanban": false,
       "feat/pdv-telas-carregadas": false,
       "feat/pdv-intencao-pagamento": false,
-      "feat/pdv-caixa-simples": false
+      "feat/pdv-caixa-simples": false,
+      "feat/pdv-orcamento": false
     }
   },
   "crons": [

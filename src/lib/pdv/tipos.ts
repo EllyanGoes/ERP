@@ -235,3 +235,27 @@ export type PdvHistorico = {
   /** Totais de cada cliente que já comprou ou deve. */
   clientes: Record<string, { compras: number; total: number; ultima: string | null; aberto: number; vencido: number }>;
 };
+
+/** O que foi lançado na tela do pedido, para reabrir o orçamento (preços reconferidos ao abrir). */
+export type PdvRascunho = {
+  linhas: { produtoId: string; qtd: string; unidade: number; desc?: string; descPct?: boolean; descPorUn?: boolean; saida: PdvSaida }[];
+  clienteId: string; vendedorId: string; tabelaId: string; condicaoId: string | null; forma: string;
+  freteTxt: string; cpfTxt: string; descTxt: string; descPct: boolean; obs: string; endereco: PdvEndereco;
+};
+
+/** Orçamento do PDV: rascunho com validade, guardado no aparelho até virar pedido. */
+export type PdvOrcamentoLocal = {
+  chave: string;
+  numero: string;
+  criadoEm: string;
+  /** "YYYY-MM-DD" (horário de Brasília). */
+  validoAte: string;
+  clienteId: string;
+  clienteNome: string;
+  total: number;
+  rascunho: PdvRascunho;
+  print: PedidoPrintData;
+  /** Virou pedido: número do balcão e quando. */
+  pedidoNumero?: string;
+  convertidoEm?: string;
+};

@@ -14,6 +14,7 @@ import { calcularLinha, descontarItem, descontoMaximo, diaSP, foraDoLimite, FORM
 import {
   atualizarPedido, CaixaFechadoError, ehClienteNovo, excluirPedido, gravarDados, gravarHistorico, lerDados, lerHistorico, limparEnviados,
   listarClientesNovos, listarPedidos, listarRecebimentos, listarTurnos, proximoNumero, salvarVenda,
+  listarOrcamentos, salvarOrcamento as salvarOrcamentoLocal, mudarOrcamento, excluirOrcamento,
 } from "@/lib/pdv/banco";
 import { chamar, enviarPendentes } from "@/lib/pdv/envio";
 import { ligarLeituraLocal } from "@/lib/pdv/leitura";
@@ -24,11 +25,12 @@ import { entradasDaVenda } from "@/lib/pdv/turno";
 import { vale } from "@/lib/pdv/vale";
 import { temChave } from "@/lib/nav-menu";
 import { SessionContext, type SessionUser } from "@/lib/session-context";
-import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvEndereco, PdvHistorico, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
+import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvEndereco, PdvHistorico, PdvOrcamentoLocal, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
 import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
 import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
+import { usePersistedState } from "@/lib/use-persisted-state";
 import Receber from "./Receber";
 import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import Popup from "./Popup";
@@ -143,9 +145,11 @@ export default function Balcao() {
   redeRef.current = rede;
   const pendentesRef = useRef(0);
 
+  const [orcamentos, setOrcamentos] = useState<PdvOrcamentoLocal[]>([]);
+  const [orcAberto, setOrcAberto] = useState<PdvOrcamentoLocal | null>(null);
   const recarregarPedidos = useCallback(async () => {
-    const [p, r, c] = await Promise.all([listarPedidos(), listarRecebimentos(), listarClientesNovos()]);
-    setPedidos(p); setRecebimentos(r); setClientesNovos(c);
+    const [p, r, c, o] = await Promise.all([listarPedidos(), listarRecebimentos(), listarClientesNovos(), listarOrcamentos().catch(() => [])]);
+    setPedidos(p); setRecebimentos(r); setClientesNovos(c); setOrcamentos(o);
   }, []);
 
   // As telas do ERP, aqui dentro, caem no aparelho quando não há internet.
@@ -363,6 +367,9 @@ export default function Balcao() {
             pedidos={pedidos} recebimentos={recebimentos} clientesNovos={clientesNovos.length}
             tentar={async () => { for (const p of pedidos) if (p.situacao === "ERRO") await atualizarPedido(p.chave, { situacao: "PENDENTE", erro: undefined }); await sincronizar(); }}
             excluir={async (p) => { await excluirPedido(p.chave); await recarregarPedidos(); }}
+            orcamentos={orcamentos}
+            abrirOrcamento={(o) => { setOrcAberto(o); setTela({ t: "novo" }); }}
+            excluirOrcamento={async (o) => { await excluirOrcamento(o.chave); await recarregarPedidos(); }}
           />
         )}
         {/* Inclusão em popup sobre a lista. Fica montada ao fechar: o que foi lançado não se perde. */}
@@ -385,7 +392,9 @@ export default function Balcao() {
             abrirCaixa={() => { daVenda.current = true; setTela({ t: "caixa" }); }}
             wa={wa}
             largarWa={largarWa}
-            aoSalvar={(p) => { largarWa(); setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }}
+            aoSalvar={(p) => { largarWa(); setOrcAberto(null); setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }}
+            orcamento={orcAberto}
+            aoSalvarOrcamento={() => { setOrcAberto(null); setTela({ t: "venda" }); void recarregarPedidos(); }}
           />
             </div>
           </div>
@@ -559,9 +568,11 @@ function Estoque({ p, className }: { p: PdvProduto; className?: string }) {
   );
 }
 
-function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, abrirCaixa, aoSalvar }: {
+function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, abrirCaixa, aoSalvar, orcamento, aoSalvarOrcamento }: {
   dados: PdvDados; aviso: string; conectado: boolean; aoCriarCliente: (c: ClienteCriado) => Promise<void>; wa: PedidoWa | null; largarWa: () => void;
   turnoId: string | null; abrirCaixa: () => void; aoSalvar: (p: PdvPedidoLocal) => void;
+  /** Orçamento para reabrir na tela (vira pedido ao finalizar). */
+  orcamento: PdvOrcamentoLocal | null; aoSalvarOrcamento: (o: PdvOrcamentoLocal) => void;
 }) {
   const [busca, setBusca] = useState("");
   const buscaRef = useRef<HTMLInputElement>(null);
@@ -610,6 +621,9 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
   const [recebendo, setRecebendo] = useState(false);
+  // Orçamento aberto nesta tela (ao finalizar, fica marcado como convertido).
+  const [orcChave, setOrcChave] = useState<string | null>(null);
+  const [avisoOrc, setAvisoOrc] = useState("");
   // Finalização (popup): condição, forma, desconto, documento; depois "Deseja faturar?".
   const [finalizando, setFinalizando] = useState(false);
   const [perguntar, setPerguntar] = useState(false);
@@ -681,6 +695,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       if (e.key === "F4" && !e.ctrlKey && !e.altKey) { e.preventDefault(); const q = document.getElementById("qtd") as HTMLInputElement | null; if (q && !q.disabled) q.focus(); else busca.focus(); }
       else if (e.key === "F8" && !e.ctrlKey && !e.altKey) { e.preventDefault(); busca.focus(); }
       else if (e.key === "F9" && !e.ctrlKey && !e.altKey) { e.preventDefault(); document.getElementById("trocar-cliente")?.click(); }
+      else if (e.key === "F6" && !e.ctrlKey && !e.altKey) { e.preventDefault(); document.getElementById("salvar-orcamento")?.click(); }
       else if (e.key === "Delete" && e.ctrlKey) { e.preventDefault(); setLinhas((ls) => ls.slice(0, -1)); }
     };
     window.addEventListener("keydown", tecla);
@@ -699,6 +714,77 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   // Crédito sem internet poderia ser gasto duas vezes (aqui e em outro lugar).
   const caixa = dados.caixa ?? null;
   const naoRecebe = !caixa || prazo ? "" : credito > 0 && !conectado ? "Sem internet, o crédito do cliente só pode ser usado no caixa. Tire o crédito para receber aqui." : "";
+
+  function limpar() {
+    setRecebendo(false); setFinalizando(false); setPerguntar(false); setOrcChave(null); setAvisoOrc("");
+    setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
+    void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
+  }
+
+  // Reabrir um orçamento: preços e estoque vêm do que está salvo agora no aparelho.
+  useEffect(() => {
+    if (!orcamento) return;
+    const r = orcamento.rascunho;
+    const tb = r.tabelaId === (dados.tabelaPrecoId ?? "") ? null : tabelas.find((t) => t.id === r.tabelaId);
+    const atual = (id: string) => {
+      const p = dados.produtos.find((x) => x.id === id);
+      if (!p || !r.tabelaId || r.tabelaId === (dados.tabelaPrecoId ?? "")) return p;
+      return { ...p, ...(tb?.precos[p.id] ?? { preco: p.precoCadastro ?? p.preco, descontoPct: 0 }) };
+    };
+    const novas: Linha[] = [];
+    let faltou = 0;
+    for (const l of r.linhas) { const p = atual(l.produtoId); if (p) novas.push({ produto: p, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, saida: l.saida }); else faltou++; }
+    setLinhas(novas); setClienteId(dados.clientes.some((c) => c.id === r.clienteId) || r.clienteId === CONSUMIDOR_FINAL_ID ? r.clienteId : CONSUMIDOR_FINAL_ID);
+    setVendedorId(r.vendedorId); setTabelaId(tb || !r.tabelaId ? r.tabelaId : dados.tabelaPrecoId ?? "");
+    const ic = condicoes.findIndex((c) => c.id && c.id === r.condicaoId); setCondicaoIdx(ic >= 0 ? ic : idxInicial);
+    setForma(r.forma); setFreteTxt(r.freteTxt); setCpfTxt(r.cpfTxt); setDescTxt(r.descTxt); setDescPct(r.descPct); setObs(r.obs); setEndereco(r.endereco ?? {});
+    setUsaCredito(false); setCreditoTxt(""); setAbaPedido("itens"); setFinalizando(false); setPerguntar(false); setErro("");
+    setOrcChave(orcamento.convertidoEm ? null : orcamento.chave);
+    const vencido = orcamento.validoAte < diaSP(new Date());
+    setAvisoOrc([
+      `Orçamento ${orcamento.numero}${orcamento.convertidoEm ? ` (já virou o pedido ${orcamento.pedidoNumero}: isto será um pedido novo)` : ""}. Preços conferidos pela tabela de hoje.`,
+      vencido ? `Venceu em ${new Date(`${orcamento.validoAte}T12:00:00`).toLocaleDateString("pt-BR")}.` : "",
+      faltou ? `${faltou === 1 ? "1 produto não está" : `${faltou} produtos não estão`} mais à venda e ${faltou === 1 ? "saiu" : "saíram"}.` : "",
+    ].filter(Boolean).join(" "));
+    // só quando outro orçamento é aberto
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orcamento?.chave, orcamento?.convertidoEm]);
+
+  /** Salva como orçamento (validade de 7 dias), imprime e limpa a tela. */
+  async function salvarOrcamento() {
+    if (linhas.length === 0 || salvando) return;
+    setSalvando(true); setErro("");
+    try {
+      const agora = new Date();
+      const validoAte = diaSP(new Date(agora.getTime() + 7 * 86_400_000));
+      const liquidas = ratearDesconto(linhas.map((l, i) => descontarItem(calcularLinha(calculo(l)), porItem[i].desconto)), desconto);
+      const chave = orcChave ?? crypto.randomUUID();
+      const o = await salvarOrcamentoLocal(dados.terminal.numero, {
+        chave, criadoEm: agora.toISOString(), validoAte, clienteId, clienteNome: cliente?.nome ?? "Consumidor final", total,
+        rascunho: {
+          linhas: linhas.map((l) => ({ produtoId: l.produto.id, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, saida: l.saida })),
+          clienteId, vendedorId, tabelaId, condicaoId: condicao?.id ?? null, forma, freteTxt, cpfTxt, descTxt, descPct, obs, endereco,
+        },
+        print: {
+          numero: "", status: "ORCAMENTO", dataEmissao: `${diaSP(agora)}T00:00:00.000Z`, condicaoPagamento: condicao?.nome ?? null, formaPagamento: forma || null,
+          vendedor: vendedorNome, observacoes: [obs.trim(), `Válido até ${new Date(`${validoAte}T12:00:00`).toLocaleDateString("pt-BR")}. Preços sujeitos à confirmação no pedido.`].filter(Boolean).join("\n"),
+          valorProdutos: totalItens, valorDesconto: 0, valorFrete: frete, valorTotal: total,
+          cliente: { razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: null },
+          empresa: dados.empresa,
+          itens: linhas.map((l, i) => {
+            const c = calculo(l);
+            return { codigo: l.produto.codigo, descricao: l.produto.descricao, un: l.produto.unidades[0].sigla, quantidade: c.quantidade, precoUnitario: c.precoUnitario, valorDesconto: liquidas[i].valorDesconto, valorTotal: liquidas[i].valorTotal };
+          }),
+        },
+      });
+      const comNumero = { ...o, print: { ...o.print, numero: o.numero } };
+      await mudarOrcamento(o.chave, { print: comNumero.print });
+      limpar();
+      aoSalvarOrcamento(comNumero);
+      await imprimir(comNumero.print);
+    } catch { setErro("O orçamento não foi salvo. Confira se há espaço no aparelho e tente de novo."); }
+    finally { setSalvando(false); }
+  }
 
   async function finalizar(recebimento?: PdvRecebimento, faturar = true) {
     if (!podeSalvar) return;
@@ -728,9 +814,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       }), recebimento?.turnoId && caixa ? {
         turno: recebimento.turnoId, entradas: entradasDaVenda(chave, recebimento.pagamentos, resto, (f) => ehDinheiro(f, caixa)),
       } : undefined);
-      setRecebendo(false); setFinalizando(false); setPerguntar(false);
-      setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
-      void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
+      if (orcChave) void mudarOrcamento(orcChave, { pedidoNumero: pedido.envio.numero, convertidoEm: new Date().toISOString() });
+      limpar();
       aoSalvar(pedido);
       await imprimir(pedido.print);
       // Recebido aqui: o vale-retirada sai junto (o cliente apresenta no depósito).
@@ -796,6 +881,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
             <button type="button" onClick={largarWa} className="shrink-0 rounded px-2 py-1 text-xs font-medium underline">Desvincular</button>
           </div>
         )}
+        {avisoOrc && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-500/15 dark:text-blue-100">{avisoOrc}</p>}
         {aviso && <p role="alert" className="rounded-lg bg-red-100 p-3 text-sm text-red-800 dark:bg-red-500/20 dark:text-red-200">{aviso}</p>}
         <div className="space-y-4 rounded-xl border border-border bg-card p-4">
           <dl className="flex flex-wrap gap-x-8 gap-y-1 text-sm">
@@ -842,7 +928,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         <Atalhos grupos={[
           [["F2", "Novo pedido"], ["F4", "Quantidade"], ["F8", "Pesquisar produto"]],
           [["F9", "Cliente"], ["Enter", "Incluir item"], ["Ctrl+Del", "Tirar último item"]],
-          [["F10", "Finalizar pedido"], ["F3", "Caixa"], ["Esc", "Fechar"]],
+          [["F10", "Finalizar pedido"], ["F6", "Salvar orçamento"], ["Esc", "Fechar"]],
         ]} />
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap gap-4">{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
@@ -859,6 +945,9 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           ))}
           <div><dt className="text-muted-foreground">Total do pedido</dt><dd className="text-2xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</dd></div>
         </dl>
+        <button id="salvar-orcamento" type="button" disabled={linhas.length === 0 || salvando} onClick={() => void salvarOrcamento()} className={cn(SECUNDARIO, "min-h-14 px-5")}>
+          {orcChave ? "Atualizar orçamento" : "Salvar orçamento"}<kbd className="ml-2 hidden text-sm font-normal opacity-70 lg:inline">F6</kbd>
+        </button>
         <button type="button" data-f10={finalizando ? undefined : true} disabled={linhas.length === 0 || !dados.configurado}
           onClick={() => { setErro(""); setPerguntar(false); setFinalizando(true); }} className={cn(PRIMARIO, "min-h-14 min-w-64 text-lg")}>
           Finalizar pedido<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
@@ -1364,20 +1453,80 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
 }
 
 /** Tela padrão do Pedido de venda: os últimos pedidos; "Incluir" abre a tela do pedido. */
-function ListaDePedidos({ incluir, ...p }: { incluir: () => void; pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void> }) {
-  const [daLoja, setDaLoja] = useState(false);
+function ListaDePedidos({ incluir, orcamentos, abrirOrcamento, excluirOrcamento, ...p }: {
+  incluir: () => void; pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void>;
+  orcamentos: PdvOrcamentoLocal[]; abrirOrcamento: (o: PdvOrcamentoLocal) => void; excluirOrcamento: (o: PdvOrcamentoLocal) => Promise<void>;
+}) {
+  const [ver, setVer] = usePersistedState<"aparelho" | "loja" | "orcamentos">("pdv.pedidos.ver", "aparelho");
+  const daLoja = ver === "loja";
+  const abertos = orcamentos.filter((o) => !o.convertidoEm).length;
   return (
     <div className="flex-1">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
       <h2 className="text-2xl font-bold">Pedidos de venda</h2>
       <div role="group" aria-label="Quais pedidos" className="flex flex-wrap items-center gap-2">
-        <button type="button" aria-pressed={!daLoja} onClick={() => setDaLoja(false)} className={cn(opcao(!daLoja), "px-4")}>Deste aparelho</button>
-        <button type="button" aria-pressed={daLoja} onClick={() => setDaLoja(true)} className={cn(opcao(daLoja), "px-4")}>Da loja no dia</button>
+        <button type="button" aria-pressed={ver === "aparelho"} onClick={() => setVer("aparelho")} className={cn(opcao(ver === "aparelho"), "px-4")}>Deste aparelho</button>
+        <button type="button" aria-pressed={daLoja} onClick={() => setVer("loja")} className={cn(opcao(daLoja), "px-4")}>Da loja no dia</button>
+        <button type="button" aria-pressed={ver === "orcamentos"} onClick={() => setVer("orcamentos")} className={cn(opcao(ver === "orcamentos"), "px-4")}>Orçamentos{abertos > 0 ? ` (${abertos})` : ""}</button>
         <span className="mx-2 hidden h-6 w-px bg-border sm:block" />
         <button type="button" autoFocus onClick={incluir} className={cn(PRIMARIO, "gap-2 px-5")}><Plus aria-hidden className="h-4 w-4" />Incluir pedido<kbd className="ml-1 hidden text-xs font-normal opacity-80 lg:inline">F2</kbd></button>
       </div>
       </div>
-      {daLoja ? <PedidosDoDia noPrograma /> : <PedidosDoAparelho {...p} />}
+      {daLoja ? <PedidosDoDia noPrograma /> : ver === "orcamentos" ? <Orcamentos orcamentos={orcamentos} abrir={abrirOrcamento} excluir={excluirOrcamento} /> : <PedidosDoAparelho {...p} />}
+    </div>
+  );
+}
+
+function Orcamentos({ orcamentos, abrir, excluir }: { orcamentos: PdvOrcamentoLocal[]; abrir: (o: PdvOrcamentoLocal) => void; excluir: (o: PdvOrcamentoLocal) => Promise<void> }) {
+  const hoje = diaSP(new Date());
+  const [busca, setBusca] = useState("");
+  const [confirmar, setConfirmar] = useState<string | null>(null);
+  const q = busca.trim().toLowerCase();
+  const lista = orcamentos.filter((o) => !q || o.numero.toLowerCase().includes(q) || o.clienteNome.toLowerCase().includes(q));
+  const data = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("pt-BR");
+  return (
+    <div className="w-full space-y-4 p-4 pt-2 sm:p-6 sm:pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-muted-foreground">Guardados neste aparelho por 60 dias. Não entram no caixa nem reservam estoque. Abra para conferir os preços e finalizar como pedido.</p>
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar número ou cliente" aria-label="Buscar orçamento" className={cn(CAMPO, "h-10 w-64")} />
+      </div>
+      {lista.length === 0 ? <p className="text-muted-foreground">{orcamentos.length === 0 ? "Nenhum orçamento ainda. No pedido, use \"Salvar orçamento\" (F6)." : "Nada encontrado."}</p> : (
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground"><tr className="border-b border-border">
+              <th className="px-3 py-2 font-medium">Orçamento</th><th className="px-3 py-2 font-medium">Criado</th><th className="px-3 py-2 font-medium">Cliente</th>
+              <th className="px-3 py-2 font-medium">Validade</th><th className="px-3 py-2 text-right font-medium">Total</th><th className="px-3 py-2 font-medium">Situação</th><th className="px-3 py-2" />
+            </tr></thead>
+            <tbody className="divide-y divide-border">
+              {lista.map((o) => {
+                const vencido = !o.convertidoEm && o.validoAte < hoje;
+                return (
+                  <tr key={o.chave} className="cursor-pointer hover:bg-muted/40" onClick={() => abrir(o)}>
+                    <td className="px-3 py-2 font-semibold">{o.numero}</td>
+                    <td className="px-3 py-2 tabular-nums text-muted-foreground">{new Date(o.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td className="px-3 py-2">{o.clienteNome}</td>
+                    <td className="px-3 py-2 tabular-nums">{data(o.validoAte)}</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatBRL(o.total)}</td>
+                    <td className="px-3 py-2">
+                      <span className={cn("rounded px-2 py-0.5 text-xs font-semibold", o.convertidoEm ? "bg-green-100 text-green-900 dark:bg-green-500/20 dark:text-green-200" : vencido ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" : "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>
+                        {o.convertidoEm ? `Virou ${o.pedidoNumero}` : vencido ? "Vencido" : "Aberto"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex justify-end gap-2">
+                        <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} onClick={() => void imprimir(o.print)}>Imprimir</button>
+                        {confirmar === o.chave
+                          ? <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs text-danger")} onClick={() => { setConfirmar(null); void excluir(o); }}>Confirmar exclusão</button>
+                          : <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} onClick={() => setConfirmar(o.chave)}>Excluir</button>}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -1386,6 +1535,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
   pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void>;
 }) {
   const [indo, setIndo] = useState(false);
+  const [detalhe, setDetalhe] = useState<PdvPedidoLocal | null>(null);
   const faltam = recebimentos.filter((r) => r.situacao !== "ENVIADO").length;
   const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length + faltam + clientesNovos;
   const recebidoHoje = resumoDoDia(pedidos, diaSP(new Date()), (iso) => diaSP(new Date(iso)), recebimentos);
@@ -1439,7 +1589,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
             </thead>
             <tbody className="divide-y divide-border">
               {pedidos.map((p) => (
-                <tr key={p.chave} className="align-top">
+                <tr key={p.chave} className="cursor-pointer align-top hover:bg-muted/40" onClick={() => setDetalhe(p)}>
                   <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{p.envio.numero}{p.numeroErp && <span className="block text-xs font-normal text-muted-foreground">{p.numeroErp}</span>}</th>
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{hora(p.envio.vendidoEm)}</td>
                   <td className="px-3 py-2">{p.clienteNome}{(p.erro || p.conferir || p.aviso) && <span className="block text-xs text-muted-foreground">{p.erro ?? p.conferir ?? p.aviso}</span>}</td>
@@ -1456,7 +1606,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
                       {p.conferir ? "Conferir no caixa" : p.situacao === "ENVIADO" ? "Enviado" : p.situacao === "ERRO" ? "Não aceito" : "Para enviar"}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-right">
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
                     <button type="button" className={cn(SECUNDARIO, "min-h-9 px-3 text-sm")} onClick={() => imprimir(p.print)}>Imprimir</button>
                     {/* Venda com dinheiro já recebido não pode ser apagada do aparelho. */}
                     {p.situacao === "ERRO" && !p.envio.recebimento && (
@@ -1472,6 +1622,57 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
           </table>
         </div>
       )}
+      {detalhe && <DetalhePedido pedido={detalhe} fechar={() => setDetalhe(null)} />}
     </div>
+  );
+}
+
+/** Detalhes do pedido com o que o aparelho guardou (abre sem internet). */
+function DetalhePedido({ pedido: p, fechar }: { pedido: PdvPedidoLocal; fechar: () => void }) {
+  const pr = p.print, rec = p.envio.recebimento;
+  const pagamento = p.envio.prazo ? `A prazo${pr.condicaoPagamento ? ` (${pr.condicaoPagamento})` : ""}` : rec
+    ? [...(p.envio.credito > 0 ? [`${FORMA_CREDITO} ${formatBRL(p.envio.credito)}`] : []), ...rec.pagamentos.map((x) => `${x.forma} ${formatBRL(x.valor)}`)].join(" + ")
+    : `No caixa${pr.condicaoPagamento ? ` · intenção: ${pr.condicaoPagamento}${pr.formaPagamento ? `, ${pr.formaPagamento}` : ""}` : ""}`;
+  return (
+    <Popup titulo={`Pedido ${p.envio.numero}${p.numeroErp ? ` · ${p.numeroErp}` : ""}`} descricao={`${p.clienteNome} · ${hora(p.envio.vendidoEm)}`} largura="max-w-3xl" fechar={fechar}>
+      <div className="space-y-4">
+        <dl className="grid gap-3 text-sm sm:grid-cols-3">
+          <div><dt className="text-muted-foreground">Pagamento</dt><dd className="font-semibold">{pagamento}</dd></div>
+          <div><dt className="text-muted-foreground">Vendedor</dt><dd className="font-semibold">{pr.vendedor ?? "—"}</dd></div>
+          <div><dt className="text-muted-foreground">Situação</dt><dd className="font-semibold">{p.conferir ? "Conferir no caixa" : p.situacao === "ENVIADO" ? "Enviado ao ERP" : p.situacao === "ERRO" ? "Não aceito pelo ERP" : "Para enviar"}</dd></div>
+          {pr.cliente.cpfCnpj && <div><dt className="text-muted-foreground">CPF/CNPJ na nota</dt><dd className="font-semibold">{pr.cliente.cpfCnpj}</dd></div>}
+        </dl>
+        {(p.erro || p.aviso) && <p className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{p.erro ?? p.aviso}</p>}
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted text-left text-xs text-muted-foreground"><tr>
+              <th className="px-3 py-2 font-semibold">Produto</th><th className="px-3 py-2 text-right font-semibold">Qtd</th>
+              <th className="px-3 py-2 text-right font-semibold">Unitário</th><th className="px-3 py-2 text-right font-semibold">Desconto</th><th className="px-3 py-2 text-right font-semibold">Total</th>
+            </tr></thead>
+            <tbody className="divide-y divide-border">
+              {pr.itens.map((i, k) => (
+                <tr key={k}>
+                  <td className="px-3 py-2">{i.codigo && <span className="mr-1 text-muted-foreground">{i.codigo}</span>}{i.descricao}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{i.quantidade.toLocaleString("pt-BR")} {i.un}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatBRL(i.precoUnitario)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{i.valorDesconto ? formatBRL(i.valorDesconto) : "—"}</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatBRL(i.valorTotal)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <dl className="ml-auto w-full max-w-xs space-y-1 text-sm">
+          <div className="flex justify-between"><dt className="text-muted-foreground">Produtos</dt><dd className="tabular-nums">{formatBRL(pr.valorProdutos)}</dd></div>
+          {pr.valorFrete > 0 && <div className="flex justify-between"><dt className="text-muted-foreground">Frete</dt><dd className="tabular-nums">{formatBRL(pr.valorFrete)}</dd></div>}
+          <div className="flex justify-between border-t border-border pt-1 text-base font-bold"><dt>Total</dt><dd className="tabular-nums">{formatBRL(p.total)}</dd></div>
+        </dl>
+        {pr.observacoes && <div className="text-sm"><p className="text-muted-foreground">Observações e entrega</p><p className="whitespace-pre-line">{pr.observacoes}</p></div>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className={SECUNDARIO} onClick={() => void imprimir(pr)}>Imprimir</button>
+          <button type="button" className={PRIMARIO} onClick={fechar}>Fechar</button>
+        </div>
+      </div>
+    </Popup>
   );
 }
