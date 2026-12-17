@@ -300,3 +300,18 @@ export async function excluirOrcamento(chave: string): Promise<void> {
   tx.objectStore("orcamentos").delete(chave);
   await fim;
 }
+
+/**
+ * Saiu do ERP neste navegador: apaga o que o PDV guardou para vender (clientes,
+ * preços, estoque, contas, histórico). As filas ficam: pedido, recebimento e
+ * orçamento ainda não enviados não podem se perder.
+ */
+export async function esquecerDados(): Promise<void> {
+  const existe = (await indexedDB.databases?.().catch(() => []))?.some((d) => d.name === NOME);
+  if (existe === false) return; // nunca abriu o PDV aqui: não cria o banco
+  const tx = (await abrir()).transaction("meta", "readwrite");
+  const fim = concluir(tx);
+  tx.objectStore("meta").delete("dados");
+  tx.objectStore("meta").delete("historico");
+  await fim;
+}

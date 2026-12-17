@@ -30,6 +30,8 @@ export default function UserMenu() {
     : "?";
   async function onLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
+    // O PDV guarda clientes, preços e contas no aparelho: saem junto com a sessão.
+    await import("@/lib/pdv/banco").then((b) => b.esquecerDados()).catch(() => {});
     window.location.href = "/login";
   }
   // O painel de Configurações vive na barra lateral: pede para ela abrir.

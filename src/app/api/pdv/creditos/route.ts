@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 // Crédito do cliente no PDV: extrato e entrada de dinheiro
 // (adiantamento/conta corrente). Troca e devolução nascem de uma venda, pela
 // rota de devoluções, porque também voltam o estoque.
+import { MSG_FORMA_NAO_RECEBE, recebeNoAto } from "@/lib/formas-recebimento";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -84,6 +85,7 @@ export async function POST(req: NextRequest) {
   if (!cliente) return erro("Cliente não encontrado.", 404);
   if (!conta) return erro("A conta escolhida não é desta empresa.", 422);
   if (!forma) return erro("Forma de pagamento não encontrada.", 422);
+  if (!recebeNoAto(forma.tipo)) return erro(MSG_FORMA_NAO_RECEBE(d.forma), 422);
   // Cartão cai líquido de taxa na administradora; aqui o crédito é pelo valor cheio.
   if (forma.tipo === "CARTAO_CREDITO" || forma.tipo === "CARTAO_DEBITO") return erro("Crédito não pode ser recebido em cartão. Use dinheiro, Pix ou transferência.", 422);
   if (await formaEletronicaNoCaixa(db, empresaId, [{ forma: d.forma, contaBancariaId: conta.id }])) {

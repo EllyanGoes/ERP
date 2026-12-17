@@ -370,6 +370,17 @@ export default function Balcao() {
   else if (semBanco) corpo = (
     <Centro><p className="max-w-md text-center">Este navegador não deixa guardar pedidos no aparelho. Abra fora da janela anônima, no Chrome ou no Edge.</p></Centro>
   );
+  // Sessão encerrada (saiu do ERP ou venceu): a tela trava até entrar de novo.
+  // O que já foi vendido continua guardado e é enviado depois do login.
+  else if (rede === "login" && dados) corpo = (
+    <Centro>
+      <div className="max-w-md space-y-4 text-center">
+        <p className="text-lg font-semibold">Sua sessão terminou</p>
+        <p className="text-muted-foreground">Entre de novo para continuar vendendo. {pendentes > 0 ? "Os pedidos que faltam enviar estão guardados neste aparelho." : "Nada se perdeu."}</p>
+        <a href="/login?next=/balcao" className={cn(PRIMARIO, "inline-flex min-h-12 px-6")}>Entrar de novo</a>
+      </div>
+    </Centro>
+  );
   else if (!dados || !dadosTela) corpo = <Registrar aoRegistrar={async (id) => { const r = await buscarDados(id); setRede(r); if (r === "conectado") void buscarHistorico(id); return r; }} />;
   else {
     corpo = (

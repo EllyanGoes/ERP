@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 // Pacote que o balcão guarda no aparelho para vender sem internet.
+import { recebeNoAto } from "@/lib/formas-recebimento";
 import { NextRequest, NextResponse } from "next/server";
 import { getUserModulos, temPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
@@ -141,7 +142,8 @@ async function dadosDoCaixa(empresaId: string, operador: string, formas: { nome:
   ]);
   return {
     empresaId, operador,
-    formas: formas.map((f) => ({ nome: f.nome, tipo: f.tipo })), contas, locais,
+    // Boleto e permuta não são recebimento no caixa: faturam a prazo.
+    formas: formas.filter((f) => recebeNoAto(f.tipo)).map((f) => ({ nome: f.nome, tipo: f.tipo })), contas, locais,
     maquinetas: maquinetas.map((m) => ({ id: m.id, nome: m.nome, tipos: m.taxas.map((t) => String(t.tipoForma)) })),
   };
 }
