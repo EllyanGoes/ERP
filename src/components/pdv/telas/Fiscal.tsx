@@ -33,7 +33,7 @@ const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-�
 const ativa = (n: Nota) => n.status !== "CANCELADA";
 const TH = "px-3 py-2 font-semibold";
 
-export default function Fiscal() {
+export default function Fiscal({ admin = false }: { /** só o administrador mexe na configuração fiscal */ admin?: boolean }) {
   const [lista, setLista] = useState<Pedido[] | null>(null);
   const [erro, setErro] = useState("");
   const [ver, setVer] = usePersistedState<"notas" | "emitir" | "todos">("pdv.fiscal.ver2", "notas");
@@ -99,7 +99,7 @@ export default function Fiscal() {
           <SelectMenu value={dias} onChange={setDias} className="w-44" title="Período"
             options={[{ value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }]} />
         )}
-        <Button variant="outline" onClick={() => setConfig(true)}><Settings2 className="mr-1.5 h-4 w-4" />Configuração fiscal</Button>
+        {admin && <Button variant="outline" onClick={() => setConfig(true)}><Settings2 className="mr-1.5 h-4 w-4" />Configuração fiscal</Button>}
         <Button onClick={() => setNova(true)}>Nova NF-e</Button>
       </div>
       {ver === "notas" && (emitidas === null ? (!erro && <p className="text-sm text-muted-foreground">Carregando…</p>) : notasFiltradas.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma nota no período.</p> : (

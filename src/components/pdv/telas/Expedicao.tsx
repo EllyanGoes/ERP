@@ -379,11 +379,57 @@ function Entregas({ lista, aviso, recarregar }: { lista: Saida[] | null; aviso: 
               <h3 className="font-bold text-foreground">{g.titulo}</h3>
               <span className="text-sm text-muted-foreground">{itens.length ? `${itens.length} · ${g.dica}` : "Nada aqui."}</span>
             </div>
-            <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-              {itens.map((s) => {
-                return cartao(s);
-              })}
-            </div>
+            {itens.length > 0 && (
+              <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                <table className="w-full min-w-[760px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-muted text-xs text-muted-foreground">
+                      <th scope="col" className="px-3 py-2 font-semibold">Pedido</th>
+                      <th scope="col" className="px-3 py-2 font-semibold">Cliente</th>
+                      <th scope="col" className="px-3 py-2 font-semibold">Itens</th>
+                      <th scope="col" className="px-3 py-2 font-semibold">Quando</th>
+                      <th scope="col" className="px-3 py-2 font-semibold">Motorista</th>
+                      <th scope="col" className="px-3 py-2"><span className="sr-only">Ação</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {itens.map((s) => {
+                      const pend = s.status === "PENDENTE";
+                      const tudo = s.itens.every((i) => conferido[i.id]);
+                      return (
+                        <tr key={s.id} className="align-top">
+                          <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{s.pedido.codigo ?? s.pedido.numero}<span className="block text-xs font-normal text-muted-foreground">{s.numero}</span></th>
+                          <td className="px-3 py-2">{s.cliente.nome}
+                            {s.tipo === "ENTREGA" && s.cliente.endereco && <span className="block text-xs text-muted-foreground">{s.cliente.endereco}{s.cliente.telefone ? ` · ${s.cliente.telefone}` : ""}</span>}
+                          </td>
+                          <td className="px-3 py-1">
+                            {s.itens.map((i) => (
+                              <label key={i.id} className={cn("flex min-h-9 items-center gap-2 py-0.5", pend && "cursor-pointer")}>
+                                {pend && <input type="checkbox" className="h-5 w-5 shrink-0" checked={!!conferido[i.id]} onChange={(e) => setConferido((c) => ({ ...c, [i.id]: e.target.checked }))} />}
+                                <span className="min-w-0 flex-1">{i.descricao}</span>
+                                <span className="whitespace-nowrap font-bold tabular-nums">{qtd(i.quantidade)} {i.un}</span>
+                              </label>
+                            ))}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                            {s.status === "ENTREGUE" ? `saiu ${hora(s.atualizadaEm)}` : s.dataEntrega ? `entrega ${diaIso(s.dataEntrega)}` : `${s.aPrazo ? "faturado a prazo" : "pago"} ${hora(s.criadaEm)}`}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{s.motorista ? `${s.motorista}${s.placa ? ` · ${s.placa}` : ""}` : "—"}</td>
+                          <td className="whitespace-nowrap px-3 py-1.5 text-right">
+                            {pend && (
+                              <Button size="sm" disabled={!tudo || indo === s.id} title={tudo ? undefined : "Marque os itens conferidos"} onClick={() => agir(s, "saida")}>
+                                {indo === s.id ? "Registrando…" : !tudo ? "Marque os itens" : s.tipo === "RETIRADA" ? "Entregar e dar baixa" : "Carregado: dar baixa"}
+                              </Button>
+                            )}
+                            {s.status === "SAIU_PARA_ENTREGA" && <Button size="sm" variant="outline" disabled={indo === s.id} onClick={() => agir(s, "entregue")}>{indo === s.id ? "Registrando…" : "Cliente recebeu"}</Button>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         );
       })}

@@ -38,8 +38,8 @@ async function imprimir(p: PedidoPrintData) {
 const temVale = (r: PdvRecebimentoLocal) => r.pedido.itens.some((i) => saidaDe(i, r.pedido.entrega) === "DEPOSITO");
 const valeDe = (r: PdvRecebimentoLocal) => vale(r.print, r.pedido.pdvNumero ?? r.pedido.numero, (i) => saidaDe(r.pedido.itens[i], r.pedido.entrega) === "DEPOSITO");
 
-export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, clientesNovos, recebimentos, abrirCaixa, aoReceber }: {
-  dados: PdvDados; conectado: boolean; turnoId: string | null; pedidos: PdvPedidoLocal[]; clientesNovos: PdvClienteNovo[]; recebimentos: PdvRecebimentoLocal[]; abrirCaixa: () => void; aoReceber: () => void;
+export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, clientesNovos, recebimentos, aoReceber }: {
+  dados: PdvDados; conectado: boolean; turnoId: string | null; pedidos: PdvPedidoLocal[]; clientesNovos: PdvClienteNovo[]; recebimentos: PdvRecebimentoLocal[]; aoReceber: () => void;
 }) {
   const caixa = dados.caixa!;
   const [fila, setFila] = useState<PdvPedidoFila[] | null>(null);
@@ -129,7 +129,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
       await imprimir(print);
       if (temVale(novo)) void imprimir(valeDe(novo));
     } catch (e) {
-      setErro(e instanceof JaRecebidoError ? "Este pedido já foi recebido neste aparelho." : e instanceof CaixaFechadoError ? "O caixa foi fechado. Volte e abra o caixa para receber." : "Não foi possível gravar neste aparelho. Tente de novo.");
+      setErro(e instanceof JaRecebidoError ? "Este pedido já foi recebido neste aparelho." : e instanceof CaixaFechadoError ? "Não foi possível registrar no caixa deste aparelho. Volte e tente de novo." : "Não foi possível gravar neste aparelho. Tente de novo.");
     } finally { setSalvando(false); }
   }
 
@@ -188,7 +188,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
             <button type="button" className={SECUNDARIO} onClick={voltar}>Voltar</button>
           </div>
         ) : !turnoId ? (
-          <button type="button" className={cn(PRIMARIO, "min-h-14 w-full text-lg")} onClick={abrirCaixa}>Abrir o caixa para receber</button>
+          <p role="alert" className="rounded-xl border border-border bg-card p-5">O caixa deste aparelho ainda não está pronto: a empresa precisa de uma conta do tipo Caixa (Financeiro › Contas). Depois de cadastrada, toque em Atualizar em &quot;Este aparelho&quot;.</p>
         ) : (
           <div className="space-y-4">
           {condicoesPrazo.length > 0 && (
@@ -216,7 +216,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
           <Receber key={pedido.id} caixa={caixa} aPagar={round2(pedido.total - pedido.credito)} credito={pedido.credito} formaInicial={caixa.formas.some((f) => f.nome === pedido.forma) ? pedido.forma! : ""}
             sugestao={{ condicao: pedido.condicao, forma: pedido.forma }}
             documento={
-              <div className="space-y-1.5 text-sm font-semibold">Nota fiscal
+              <div className="space-y-1.5 text-sm font-semibold">Documento
                 <SelectMenu title="Documento" value={nota} onChange={(v) => setNota(v as DocumentoFiscal)} triggerClassName="h-11 w-full rounded-lg"
                   options={opcoesDocumento(!pedido.clienteId || pedido.clienteId === CONSUMIDOR_FINAL_ID)} />
                 <span className="block font-normal text-muted-foreground">{avisoDocumento(nota)}</span>
