@@ -339,6 +339,9 @@ export default function Balcao() {
   // Fechou a tela do pedido com um orçamento aberto: ele continua salvo na aba
   // Orçamentos, e "Incluir pedido" volta a abrir um pedido em branco.
   useEffect(() => { if (atual.t !== "novo") setOrcAberto(null); }, [atual.t]);
+  // Abriu a tela do pedido por qualquer caminho (botão, "Novo pedido", orçamento):
+  // o cursor vai para a busca de produto, para digitar direto.
+  useEffect(() => { if (atual.t === "novo") document.getElementById("busca")?.focus(); }, [atual.t]);
   const [abertas, setAbertas] = useState<Set<string>>(() => new Set());
   useEffect(() => { setAbertas((x) => (x.has(atual.t) ? x : new Set(x).add(atual.t))); }, [atual.t]);
   // Pouco depois de abrir, já carrega as outras telas do menu por trás (prontas no 1º clique).

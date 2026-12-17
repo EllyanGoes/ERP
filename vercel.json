@@ -31,7 +31,8 @@
       "feat/pdv-atalhos-botao": false,
       "feat/pdv-whatsapp-orcamento": false,
       "fix/pdv-seguranca": false,
-      "fix/pdv-uso": false
+      "fix/pdv-uso": false,
+      "fix/pdv-foco-novo-pedido": false
     }
   },
   "crons": [
