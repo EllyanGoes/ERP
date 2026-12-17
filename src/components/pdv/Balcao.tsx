@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
-import { buildPedidoEscPos, printPedidoTermicaDialog, type PedidoPrintData } from "@/lib/print-pedido";
+import { buildPedidoEscPos, enviarPedidoWhatsApp, printPedidoA4, printPedidoTermicaDialog, type PedidoPrintData } from "@/lib/print-pedido";
 import { printEscPosUSB } from "@/lib/webusb-print";
 import { calcularLinha, descontarItem, descontoMaximo, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import {
@@ -46,7 +46,7 @@ import Clientes from "./telas/Clientes";
 import EstoqueTela from "./telas/Estoque";
 import Fiscal from "./telas/Fiscal";
 import TabelaPrecos from "./telas/TabelaPrecos";
-import { FileText, Monitor, PackageSearch, Plus, Receipt, Settings, Tag, Truck, Users, X, type LucideIcon } from "lucide-react";
+import { FileText, MessageCircle, Monitor, PackageSearch, Plus, Receipt, Settings, Tag, Truck, Users, X, type LucideIcon } from "lucide-react";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
@@ -62,9 +62,10 @@ type Linha = {
 type PedidoWa = { conversaId: string; nome: string | null; telefone: string; clienteId: string | null };
 
 // "venda" é a lista de pedidos; "novo" é a inclusão (a tela do pedido).
-type Nome = "venda" | "novo" | "expedicao" | "caixa" | "fiscal" | "estoque" | "precos" | "clientes" | "aparelho";
+type Nome = "whatsapp" | "venda" | "novo" | "expedicao" | "caixa" | "fiscal" | "estoque" | "precos" | "clientes" | "aparelho";
 type Tela = { t: Nome } | { t: "salvo"; pedido: PdvPedidoLocal };
 const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permissoes?: string[] }[] = [
+  { t: "whatsapp", rotulo: "WhatsApp", icone: MessageCircle, permissoes: ["pdv.whatsapp.ver"] },
   { t: "venda", rotulo: "Pedido de venda", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"] },
   { t: "expedicao", rotulo: "Expedição", icone: Truck, permissoes: ["pdv.expedicao.ver"] },
   { t: "caixa", rotulo: "Caixa", icone: Receipt, tecla: "F3", permissoes: ["pdv.caixa.inserir"] },
@@ -269,6 +270,15 @@ export default function Balcao() {
     })();
     return () => { vivo = false; };
   }, [waId, terminalId, wa?.conversaId, rede]);
+  // "Fazer pedido" na aba WhatsApp (tela do ERP aqui dentro): abre o pedido já com a conversa.
+  useEffect(() => {
+    const ouvir = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.data?.tipo !== "pdv-wa-pedido" || typeof e.data.conversaId !== "string") return;
+      setWaId(e.data.conversaId); setTela({ t: "novo" });
+    };
+    window.addEventListener("message", ouvir);
+    return () => window.removeEventListener("message", ouvir);
+  }, []);
   const largarWa = useCallback(() => {
     setWa(null); setWaId("");
     const u = new URL(window.location.href);
@@ -324,7 +334,10 @@ export default function Balcao() {
   const menu = useMemo(() => MENU.filter((m) => !m.permissoes || (usuario ? m.permissoes.some((p) => temChave(usuario, p)) : m.t === "venda" || (m.t === "caixa" && !!cx))), [usuario, cx]);
   // Quem não vende começa no caixa; quem perdeu uma permissão sai da tela dela.
   const vende = menu.some((m) => m.t === "venda");
-  const atual: Tela = tela.t === "salvo" || tela.t === "aparelho" || (tela.t === "novo" && vende) || menu.some((m) => m.t === tela.t) ? tela : { t: menu[0].t };
+  const atual: Tela = tela.t === "salvo" || tela.t === "aparelho" || (tela.t === "novo" && vende) || menu.some((m) => m.t === tela.t) ? tela : { t: (menu.find((m) => m.t !== "whatsapp") ?? menu[0]).t };
+  // Fechou a tela do pedido com um orçamento aberto: ele continua salvo na aba
+  // Orçamentos, e "Incluir pedido" volta a abrir um pedido em branco.
+  useEffect(() => { if (atual.t !== "novo") setOrcAberto(null); }, [atual.t]);
   const [abertas, setAbertas] = useState<Set<string>>(() => new Set());
   useEffect(() => { setAbertas((x) => (x.has(atual.t) ? x : new Set(x).add(atual.t))); }, [atual.t]);
   // Pouco depois de abrir, já carrega as outras telas do menu por trás (prontas no 1º clique).
@@ -378,7 +391,7 @@ export default function Balcao() {
           <div className="mx-auto flex w-full max-w-[1500px] flex-col overflow-hidden rounded-xl bg-slate-100 shadow-2xl dark:bg-background">
             <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6">
               <h2 className="text-lg font-bold">Novo pedido de venda</h2>
-              <span className="hidden text-sm text-muted-foreground sm:inline">Fechar guarda o que já foi lançado.</span>
+              <span className="hidden text-sm text-muted-foreground sm:inline">{orcAberto ? "Orçamento aberto: fechar não muda o que está salvo." : "Fechar guarda o que já foi lançado."}</span>
               <div className="flex-1" />
               <button type="button" aria-label="Fechar" className={cn(SECUNDARIO, "min-h-9 px-3")} onClick={() => setTela({ t: "venda" })}><X aria-hidden className="h-4 w-4" /></button>
             </div>
@@ -408,6 +421,13 @@ export default function Balcao() {
           </div>
         )}
         {/* Telas já abertas ficam montadas (só escondidas): voltar a elas não recarrega. */}
+        {abertas.has("whatsapp") && (
+          <div className={atual.t === "whatsapp" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+            {rede === "conectado"
+              ? <iframe title="WhatsApp" src="/pdv/whatsapp?popup=1" className="min-h-[70vh] w-full flex-1 border-0 bg-background" />
+              : <p className="p-6 text-muted-foreground">O WhatsApp precisa de internet. Os pedidos continuam funcionando sem ela.</p>}
+          </div>
+        )}
         {abertas.has("expedicao") && <div className={atual.t === "expedicao" ? "contents" : "hidden"}><Expedicao noPrograma /></div>}
         {abertas.has("clientes") && <div className={atual.t === "clientes" ? "contents" : "hidden"}><Clientes /></div>}
         {abertas.has("estoque") && <div className={atual.t === "estoque" ? "contents" : "hidden"}><EstoqueTela /></div>}
@@ -445,7 +465,7 @@ export default function Balcao() {
                       on ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "text-foreground hover:bg-muted")}>
                     <m.icone aria-hidden className="h-6 w-6" />
                     <span className="whitespace-nowrap">{m.rotulo}</span>
-                    <span className="h-3 text-[10px] font-normal leading-3 text-muted-foreground">{m.t === "caixa" && turno ? "aberto" : m.tecla ?? ""}</span>
+                    <span className="h-3 text-[10px] font-normal leading-3 text-muted-foreground">{m.tecla ?? ""}</span>
                   </button>
                 );
               })}
@@ -750,6 +770,14 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orcamento?.chave, orcamento?.convertidoEm]);
 
+  // O orçamento saiu da tela (fechou sem finalizar): limpa para o próximo pedido.
+  const tinhaOrc = useRef(false);
+  useEffect(() => {
+    if (tinhaOrc.current && !orcamento) limpar();
+    tinhaOrc.current = !!orcamento;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orcamento]);
+
   /** Salva como orçamento (validade de 7 dias), imprime e limpa a tela. */
   async function salvarOrcamento() {
     if (linhas.length === 0 || salvando) return;
@@ -769,7 +797,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           numero: "", status: "ORCAMENTO", dataEmissao: `${diaSP(agora)}T00:00:00.000Z`, condicaoPagamento: condicao?.nome ?? null, formaPagamento: forma || null,
           vendedor: vendedorNome, observacoes: [obs.trim(), `Válido até ${new Date(`${validoAte}T12:00:00`).toLocaleDateString("pt-BR")}. Preços sujeitos à confirmação no pedido.`].filter(Boolean).join("\n"),
           valorProdutos: totalItens, valorDesconto: 0, valorFrete: frete, valorTotal: total,
-          cliente: { razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: null },
+          cliente: { razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: wa?.telefone ?? null },
           empresa: dados.empresa,
           itens: linhas.map((l, i) => {
             const c = calculo(l);
@@ -832,7 +860,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       const liquidas = ratearDesconto(linhas.map((l, i) => descontarItem(calcularLinha(calculo(l)), porItem[i].desconto)), desconto);
       return {
         numero, status: "CONFIRMADO", dataEmissao: `${diaSP(agora)}T00:00:00.000Z`,
-        condicaoPagamento: prazo ? dados.condicaoPrazo : dados.condicaoVista, formaPagamento: prazo ? null : [
+        condicaoPagamento: condicao?.nome ?? (prazo ? dados.condicaoPrazo : dados.condicaoVista), formaPagamento: prazo ? null : [
           credito > 0 ? `${FORMA_CREDITO} ${formatBRL(credito)}` : "",
           ...(recebimento ? recebimento.pagamentos.map((x) => (recebimento.pagamentos.length > 1 ? `${x.forma} ${formatBRL(x.valor)}` : x.forma)) : [formaResto]),
         ].filter(Boolean).join(" + "),
@@ -1048,11 +1076,11 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
             const k = e.key.toLowerCase();
             if (k === "s") { e.preventDefault(); sim(); } else if (k === "n") { e.preventDefault(); nao(); }
           }}>
-            <button type="button" autoFocus disabled={salvando || (!prazo && !podeReceberAqui)} onClick={sim} className={cn(PRIMARIO, "min-h-14 w-full justify-between px-5 text-left text-base")}>
+            <button type="button" autoFocus={prazo || podeReceberAqui} disabled={salvando || (!prazo && !podeReceberAqui)} onClick={sim} className={cn(PRIMARIO, "min-h-14 w-full justify-between px-5 text-left text-base")}>
               <span><span className="block font-bold">Sim</span><span className="block text-sm font-normal opacity-90">{prazo ? "Faturar agora (a prazo)" : !caixa ? "Este aparelho não recebe" : turnoId ? "Receber agora neste caixa" : "Abrir o caixa e receber"}</span></span>
               <kbd className="text-sm opacity-80">S</kbd>
             </button>
-            <button type="button" disabled={salvando} onClick={nao} className={cn(SECUNDARIO, "min-h-14 w-full justify-between px-5 text-left text-base")}>
+            <button type="button" autoFocus={!prazo && !podeReceberAqui} disabled={salvando} onClick={nao} className={cn(SECUNDARIO, "min-h-14 w-full justify-between px-5 text-left text-base")}>
               <span><span className="block font-bold">Não</span><span className="block text-sm font-normal text-muted-foreground">Enviar para o caixa {prazo ? "faturar" : "receber"}</span></span>
               <kbd className="text-sm opacity-70">N</kbd>
             </button>
@@ -1174,7 +1202,7 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
                 if (e.key === "ArrowDown") { e.preventDefault(); if (!aberta) setAberta(true); else marcar(Math.min(atual + 1, sugestoes.length - 1)); }
                 else if (e.key === "ArrowUp") { e.preventDefault(); marcar(Math.max(atual - 1, 0)); }
                 else if (e.key === "Enter") { e.preventDefault(); if (aberta) escolher(sugestoes[atual]); else if (sel) qtdRef.current?.focus(); }
-                else if (e.key === "Escape") { limparEntrada(); setAberta(false); }
+                else if (e.key === "Escape") { if (aberta || busca || sel) e.nativeEvent.stopImmediatePropagation(); /* só limpa a busca: o pedido fica aberto */ limparEntrada(); setAberta(false); }
               }}
               className={cn(CAMPO, "h-11")}
             />
@@ -1487,7 +1515,7 @@ function Orcamentos({ orcamentos, abrir, excluir }: { orcamentos: PdvOrcamentoLo
   return (
     <div className="w-full space-y-4 p-4 pt-2 sm:p-6 sm:pt-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-muted-foreground">Guardados neste aparelho por 60 dias. Não entram no caixa nem reservam estoque. Abra para conferir os preços e finalizar como pedido.</p>
+        <p className="text-muted-foreground">Guardados neste aparelho por 60 dias. Não entram no caixa nem reservam estoque. &quot;Virar pedido&quot; abre com os preços conferidos para finalizar.</p>
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar número ou cliente" aria-label="Buscar orçamento" className={cn(CAMPO, "h-10 w-64")} />
       </div>
       {lista.length === 0 ? <p className="text-muted-foreground">{orcamentos.length === 0 ? "Nenhum orçamento ainda. No pedido, use \"Salvar orçamento\" (F6)." : "Nada encontrado."}</p> : (
@@ -1514,6 +1542,9 @@ function Orcamentos({ orcamentos, abrir, excluir }: { orcamentos: PdvOrcamentoLo
                     </td>
                     <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex justify-end gap-2">
+                        <button type="button" className={cn(PRIMARIO, "min-h-8 px-3 text-xs")} onClick={() => abrir(o)}>{o.convertidoEm ? "Novo pedido igual" : "Virar pedido"}</button>
+                        <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} title="Abre o WhatsApp com o orçamento escrito, para escolher ou confirmar o contato" onClick={() => enviarPedidoWhatsApp(o.print)}>WhatsApp</button>
+                        <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} title="Folha A4: na janela de impressão, escolha Salvar como PDF" onClick={() => printPedidoA4(o.print)}>PDF</button>
                         <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} onClick={() => void imprimir(o.print)}>Imprimir</button>
                         {confirmar === o.chave
                           ? <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs text-danger")} onClick={() => { setConfirmar(null); void excluir(o); }}>Confirmar exclusão</button>

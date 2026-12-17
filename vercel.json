@@ -28,7 +28,8 @@
       "feat/pdv-intencao-pagamento": false,
       "feat/pdv-caixa-simples": false,
       "feat/pdv-orcamento": false,
-      "feat/pdv-atalhos-botao": false
+      "feat/pdv-atalhos-botao": false,
+      "feat/pdv-whatsapp-orcamento": false
     }
   },
   "crons": [
