@@ -1,6 +1,7 @@
 "use client";
 
-// PDV › Fiscal: as notas dos pedidos da loja. Mostra o que foi vendido com NF-e
+// PDV › Fiscal: as notas emitidas pela empresa (todas, do ERP ou importadas) e
+// as notas dos pedidos da loja. Mostra o que foi vendido com NF-e
 // e ainda não tem nota autorizada, e as notas já feitas. "Emitir NF-e" abre a
 // tela do módulo Fiscal em popup, já com o pedido escolhido. Precisa de internet.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -14,6 +15,7 @@ import { cn, formatBRL } from "@/lib/utils";
 import { X } from "lucide-react";
 
 type Nota = { id: string; modelo: string; serie: number; numero: number | null; status: string; total: number; chave: string | null };
+type Emitida = { id: string; modelo: string; serie: number; numero: number; status: string; dia: string; total: number; chave: string | null; natureza: string; origem: string; destinatario: string; doc: string | null; pedido: string | null };
 type Pedido = { id: string; numero: string; codigo: string | null; dia: string; total: number; documento: string; cliente: string; doc: string | null; notas: Nota[] };
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -34,7 +36,10 @@ const TH = "px-3 py-2 font-semibold";
 export default function Fiscal() {
   const [lista, setLista] = useState<Pedido[] | null>(null);
   const [erro, setErro] = useState("");
-  const [ver, setVer] = usePersistedState<"emitir" | "todos">("pdv.fiscal.ver", "emitir");
+  const [ver, setVer] = usePersistedState<"notas" | "emitir" | "todos">("pdv.fiscal.ver2", "notas");
+  const [emitidas, setEmitidas] = useState<Emitida[] | null>(null);
+  const [diasNotas, setDiasNotas] = usePersistedState("pdv.fiscal.diasNotas", "0");
+  const [nova, setNova] = useState(false);
   const [dias, setDias] = usePersistedState("pdv.fiscal.dias", "30");
   const [q, setQ] = useState("");
   const [emitindo, setEmitindo] = useState<Pedido | null>(null);
@@ -47,6 +52,17 @@ export default function Fiscal() {
     else setErro(r?.status === 403 ? "Sem acesso ao módulo Fiscal." : j?.error ?? "Sem conexão com o ERP. O Fiscal precisa de internet.");
   }, [dias]);
   useEffect(() => { void carregar(); }, [carregar]);
+  const carregarNotas = useCallback(async () => {
+    const r = await fetch(`/api/pdv/fiscal/notas?dias=${diasNotas}`).catch(() => null);
+    const j = await r?.json().catch(() => null);
+    if (r?.ok) { setEmitidas(j.data); setErro(""); }
+    else setErro(r?.status === 403 ? "Sem acesso ao módulo Fiscal." : j?.error ?? "Sem conexão com o ERP. O Fiscal precisa de internet.");
+  }, [diasNotas]);
+  useEffect(() => { if (ver === "notas") void carregarNotas(); }, [carregarNotas, ver]);
+  const notasFiltradas = useMemo(() => {
+    const t = semAcento(q.trim());
+    return (emitidas ?? []).filter((x) => !t || semAcento([x.numero, x.serie, x.destinatario, x.doc, x.natureza, x.pedido, x.chave].filter(Boolean).join(" ")).includes(t));
+  }, [emitidas, q]);
   usePollingVisivel(carregar, 30_000, true, false);
 
   const filtrada = useMemo(() => {
@@ -63,20 +79,59 @@ export default function Fiscal() {
     <div className="space-y-4 p-4 pb-10 sm:p-6">
       <div>
         <h2 className="text-2xl font-bold">Fiscal</h2>
-        <p className="text-muted-foreground">Notas dos pedidos da loja. A NF-e é emitida pelo módulo Fiscal do ERP. Precisa de internet.</p>
+        <p className="text-muted-foreground">Notas da empresa e dos pedidos da loja. A emissão é a do módulo Fiscal do ERP. Precisa de internet.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Quais pedidos" className="flex gap-1">
-          {([["emitir", `NF-e a emitir${aEmitir ? ` (${aEmitir})` : ""}`], ["todos", "Todos os pedidos"]] as const).map(([v, r]) => (
+          {([["notas", "Notas emitidas"], ["emitir", `NF-e a emitir${aEmitir ? ` (${aEmitir})` : ""}`], ["todos", "Todos os pedidos"]] as const).map(([v, r]) => (
             <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)}
               className={cn("rounded-lg px-4 py-2 text-sm font-semibold", ver === v ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "hover:bg-muted")}>{r}</button>
           ))}
         </div>
         <input type="search" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, cliente, documento ou nº da nota"
           className="h-10 w-full max-w-sm rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
-        <SelectMenu value={dias} onChange={setDias} className="w-44" title="Período"
-          options={[{ value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }]} />
+        {ver === "notas" ? (
+          <SelectMenu value={diasNotas} onChange={setDiasNotas} className="w-44" title="Período"
+            options={[{ value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }, { value: "365", label: "Últimos 12 meses" }, { value: "0", label: "Todas" }]} />
+        ) : (
+          <SelectMenu value={dias} onChange={setDias} className="w-44" title="Período"
+            options={[{ value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }]} />
+        )}
+        <div className="flex-1" />
+        <Button onClick={() => setNova(true)}>Nova NF-e</Button>
       </div>
+      {ver === "notas" && (emitidas === null ? (!erro && <p className="text-sm text-muted-foreground">Carregando…</p>) : notasFiltradas.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma nota no período.</p> : (
+        <div className="max-h-[calc(100vh-15rem)] overflow-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[960px] text-left text-sm">
+            <thead className="sticky top-0 z-10">
+              <tr className="border-b border-border bg-muted text-xs text-muted-foreground">
+                <th scope="col" className={TH}>Nota</th>
+                <th scope="col" className={TH}>Emissão</th>
+                <th scope="col" className={TH}>Destinatário</th>
+                <th scope="col" className={TH}>Natureza da operação</th>
+                <th scope="col" className={TH}>Pedido</th>
+                <th scope="col" className={cn(TH, "text-right")}>Total</th>
+                <th scope="col" className={TH}>Situação</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {notasFiltradas.map((x) => (
+                <tr key={x.id} onClick={() => setVendo(x.id)} className="cursor-pointer hover:bg-muted/50">
+                  <th scope="row" className="whitespace-nowrap px-3 py-1.5 font-semibold tabular-nums">{x.modelo === "NFCE" ? "NFC-e" : x.modelo === "NFSE" ? "NFS-e" : "NF-e"} {x.serie}-{x.numero}{x.origem === "IMPORTADA" && <span className="block text-xs font-normal text-muted-foreground">importada</span>}</th>
+                  <td className="whitespace-nowrap px-3 py-1.5 tabular-nums text-muted-foreground">{new Date(x.dia).toLocaleDateString("pt-BR")}</td>
+                  <td className="px-3 py-1.5">{x.destinatario}{x.doc && <span className="block text-xs text-muted-foreground">{x.doc}</span>}</td>
+                  <td className="px-3 py-1.5 text-muted-foreground">{x.natureza}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{x.pedido ?? "–"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums">{formatBRL(x.total)}</td>
+                  <td className="px-3 py-1.5"><span className={cn("rounded px-1.5 py-0.5 text-xs font-semibold", STATUS[x.status]?.cls)}>{STATUS[x.status]?.label ?? x.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{notasFiltradas.length} notas · {formatBRL(notasFiltradas.filter((x) => x.status === "AUTORIZADA").reduce((s, x) => s + x.total, 0))} autorizadas</p>
+        </div>
+      ))}
+      {ver !== "notas" && <>
       {nfce > 0 && ver === "todos" && <p className="text-sm text-muted-foreground">A NFC-e ainda não é emitida pelo ERP: o pedido fica registrado como NFC-e.</p>}
       {erro && <p role="alert" className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
       {lista === null && !erro && <p className="text-sm text-muted-foreground">Carregando…</p>}
@@ -128,11 +183,13 @@ export default function Fiscal() {
           </table>
         </div>
       )}
+      </>}
+      {nova && <TelaDoFiscal titulo="Nova NF-e" url="/fiscal/notas?nova=1" fechar={() => { setNova(false); void carregarNotas(); }} />}
       {(emitindo || vendo) && (
         <TelaDoFiscal
           titulo={emitindo ? `NF-e do pedido ${emitindo.codigo ?? emitindo.numero}` : "Nota fiscal"}
           url={emitindo ? (emitindo.notas.some(ativa) ? `/fiscal/notas?nota=${emitindo.notas.find(ativa)!.id}` : linkEmitirNota(emitindo.id, emitindo.numero)) : `/fiscal/notas?nota=${vendo}`}
-          fechar={() => { setEmitindo(null); setVendo(null); void carregar(); }} />
+          fechar={() => { setEmitindo(null); setVendo(null); void carregar(); if (ver === "notas") void carregarNotas(); }} />
       )}
     </div>
   );

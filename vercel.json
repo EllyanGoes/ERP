@@ -20,7 +20,8 @@
       "feat/pdv-atalhos": false,
       "feat/pdv-caixa-condicao": false,
       "feat/pdv-finalizar-pedido": false,
-      "feat/pdv-tabela-matriz": false
+      "feat/pdv-tabela-matriz": false,
+      "feat/pdv-fiscal-notas": false
     }
   },
   "crons": [
