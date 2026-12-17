@@ -13,7 +13,8 @@
       "feat/pdv-faturar-expedir": false,
       "fix/pdv-droplists": false,
       "feat/pdv-app-tres-processos": false,
-      "feat/pdv-expedicao-pendentes": false
+      "feat/pdv-expedicao-pendentes": false,
+      "fix/pdv-versao-nova": false
     }
   },
   "crons": [
