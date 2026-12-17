@@ -32,6 +32,7 @@ import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 import Receber from "./Receber";
 import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import Popup from "./Popup";
+import Atalhos from "./Atalhos";
 import CaixaDoTurno, { useTurno } from "./CaixaDoTurno";
 import EsteAparelho, { useInstalar } from "./EsteAparelho";
 import FilaDoCaixa from "./FilaDoCaixa";
@@ -649,6 +650,20 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
 
   const mudar = (id: string, m: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.produto.id === id ? { ...l, ...m } : l)));
   const remover = (id: string) => setLinhas((ls) => ls.filter((x) => x.produto.id !== id));
+  // Atalhos do pedido (só com a tela do pedido à vista): F4 quantidade, F8
+  // produto, F9 cliente, Ctrl+Delete tira o último item. F10 finaliza (global).
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      const busca = document.getElementById("busca");
+      if (!busca?.offsetParent || recebendo) return;
+      if (e.key === "F4" && !e.ctrlKey && !e.altKey) { e.preventDefault(); const q = document.getElementById("qtd") as HTMLInputElement | null; if (q && !q.disabled) q.focus(); else busca.focus(); }
+      else if (e.key === "F8" && !e.ctrlKey && !e.altKey) { e.preventDefault(); busca.focus(); }
+      else if (e.key === "F9" && !e.ctrlKey && !e.altKey) { e.preventDefault(); document.getElementById("trocar-cliente")?.click(); }
+      else if (e.key === "Delete" && e.ctrlKey) { e.preventDefault(); setLinhas((ls) => ls.slice(0, -1)); }
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [recebendo]);
   /** Linha de inclusão: o mesmo produto na mesma unidade soma a quantidade. */
   function adicionar(p: PdvProduto, extra: Partial<Linha> = {}) {
     const ja = linhas.find((l) => l.produto.id === p.id);
@@ -781,6 +796,11 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         />
         </div>
         {abaPedido === "endereco" && <AbaEndereco endereco={endereco} mudar={setEndereco} temEntrega={linhas.some((l) => l.saida === "ENTREGA")} />}
+        <Atalhos grupos={[
+          [["F2", "Novo pedido"], ["F4", "Quantidade"], ["F8", "Pesquisar produto"]],
+          [["F9", "Cliente"], ["Enter", "Incluir item"], ["Ctrl+Del", "Tirar último item"]],
+          [["F10", "Finalizar"], ["F3", "Caixa"], ["Esc", "Fechar"]],
+        ]} />
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap gap-4">{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
           <span>Produtos, preços e estoque salvos neste aparelho em {hora(dados.atualizadoEm)}.</span>
@@ -1063,7 +1083,7 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
           </div>
           <label>
             <span className={rotulo}>Quantidade</span>
-            <input ref={qtdRef} inputMode="decimal" value={qtd} disabled={!sel} onFocus={(e) => e.target.select()} onKeyDown={enterInclui}
+            <input id="qtd" ref={qtdRef} inputMode="decimal" value={qtd} disabled={!sel} onFocus={(e) => e.target.select()} onKeyDown={enterInclui}
               onChange={(e) => setQtd(limpaNum(e.target.value))} className={cn(CAMPO, "h-11 text-right font-semibold")} />
           </label>
           <div>
@@ -1200,7 +1220,7 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
   if (!aberto) return (
     <div className="space-y-1.5">
       <p className="text-sm font-semibold">Cliente</p>
-      <button type="button" onClick={() => setAberto(true)} aria-label={`Cliente: ${atual?.nome ?? "Consumidor final"}. Trocar`}
+      <button id="trocar-cliente" type="button" onClick={() => setAberto(true)} aria-label={`Cliente: ${atual?.nome ?? "Consumidor final"}. Trocar`}
         className="flex h-12 w-full items-center justify-between gap-3 rounded-lg border border-input bg-background px-3 text-left text-base hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="truncate">{atual?.nome ?? "Consumidor final"}</span>
         <span className="shrink-0 text-sm font-semibold text-blue-700 dark:text-blue-300">Trocar</span>
