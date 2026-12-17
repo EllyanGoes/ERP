@@ -1,13 +1,14 @@
 // Banco local do balcão (IndexedDB). Sem dependência: "meta" (dados para vender,
 // sequência, histórico), "pedidos" (fila de envio), "turnos" (caixa aberto e
 // fechados), "clientes" (cadastrados sem internet) e "recebimentos" (pagamento
-// de pedidos que já estavam no ERP).
+// de pedidos que já estavam no ERP) e "orcamentos" (rascunhos com validade,
+// guardados neste aparelho até virarem pedido).
 import { numeroBalcao } from "./calculo";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
-import type { PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoLocal, PdvRecebimentoLocal, PdvTurnoLocal, TurnoEntrada } from "./tipos";
+import type { PdvClienteNovo, PdvDados, PdvOrcamentoLocal, PdvHistorico, PdvPedidoLocal, PdvRecebimentoLocal, PdvTurnoLocal, TurnoEntrada } from "./tipos";
 
 const NOME = "erp-balcao";
-const VERSAO = 3;
+const VERSAO = 4;
 const GUARDAR_ENVIADOS_MS = 7 * 86_400_000;
 const GUARDAR_TURNOS_MS = 30 * 86_400_000;
 
@@ -26,6 +27,7 @@ function abrir(): Promise<IDBDatabase> {
         req.result.createObjectStore("clientes", { keyPath: "id" });
         req.result.createObjectStore("recebimentos", { keyPath: "pedidoId" });
       }
+      if (e.oldVersion < 4) req.result.createObjectStore("orcamentos", { keyPath: "chave" });
     };
     req.onsuccess = () => {
       req.result.onversionchange = () => { req.result.close(); conexao = null; };
@@ -248,5 +250,53 @@ export async function atualizarRecebimento(pedidoId: string, mudanca: Partial<Pd
   const loja = tx.objectStore("recebimentos");
   const atual = (await pedir(loja.get(pedidoId))) as PdvRecebimentoLocal | undefined;
   if (atual) loja.put({ ...atual, ...mudanca });
+  await fim;
+}
+
+// ── Orçamentos ──────────────────────────────────────────────────────────────
+// Ficam neste aparelho: não entram na fila do caixa, não reservam estoque nem
+// geram título. Ao virar pedido, guardam o número do pedido.
+const GUARDAR_ORCAMENTOS_MS = 60 * 86_400_000;
+
+export async function listarOrcamentos(): Promise<PdvOrcamentoLocal[]> {
+  const tx = (await abrir()).transaction("orcamentos", "readwrite");
+  const loja = tx.objectStore("orcamentos");
+  const todos = (await pedir(loja.getAll())) as PdvOrcamentoLocal[];
+  const corte = new Date(Date.now() - GUARDAR_ORCAMENTOS_MS).toISOString();
+  for (const o of todos) if (o.criadoEm < corte) loja.delete(o.chave);
+  return todos.filter((o) => o.criadoEm >= corte).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+}
+
+/** Grava (novo ganha número O<aparelho>-0001) ou atualiza um orçamento. */
+export async function salvarOrcamento(terminalNumero: number, o: Omit<PdvOrcamentoLocal, "numero"> & { numero?: string }): Promise<PdvOrcamentoLocal> {
+  const tx = (await abrir()).transaction(["meta", "orcamentos"], "readwrite", { durability: "strict" });
+  const fim = concluir(tx);
+  const loja = tx.objectStore("orcamentos"), meta = tx.objectStore("meta");
+  const antes = (await pedir(loja.get(o.chave))) as PdvOrcamentoLocal | undefined;
+  let numero = o.numero ?? antes?.numero;
+  if (!numero) {
+    const seq = ((await pedir(meta.get(`orc:${terminalNumero}`))) ?? 0) + 1;
+    meta.put(seq, `orc:${terminalNumero}`);
+    numero = `O${terminalNumero}-${String(seq).padStart(4, "0")}`;
+  }
+  const salvo = { ...o, numero } as PdvOrcamentoLocal;
+  loja.put(salvo);
+  await fim;
+  return salvo;
+}
+
+export async function mudarOrcamento(chave: string, mudanca: Partial<PdvOrcamentoLocal>): Promise<void> {
+  const tx = (await abrir()).transaction("orcamentos", "readwrite");
+  const fim = concluir(tx);
+  const loja = tx.objectStore("orcamentos");
+  const atual = (await pedir(loja.get(chave))) as PdvOrcamentoLocal | undefined;
+  if (atual) loja.put({ ...atual, ...mudanca });
+  await fim;
+}
+
+export async function excluirOrcamento(chave: string): Promise<void> {
+  const tx = (await abrir()).transaction("orcamentos", "readwrite");
+  const fim = concluir(tx);
+  tx.objectStore("orcamentos").delete(chave);
   await fim;
 }
