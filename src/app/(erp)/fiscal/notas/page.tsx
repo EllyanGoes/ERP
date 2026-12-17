@@ -59,14 +59,18 @@ export default function NotasEmitidasPage() {
   const [busca, setBusca] = usePersistedState("fiscal-notas:busca", "");
   const [etiqueta, setEtiqueta] = usePersistedState("fiscal-notas:etiqueta", "");
   const [nova, setNova] = useState(false);
+  const [aberta, setAberta] = useState<string | null>(null); // emissão pelo ERP (rascunho/acompanhamento)
   // Vindo do PDV (?pedido=<id>&numero=PV-…): abre a nova NF-e com o pedido escolhido.
+  // ?nota=<id>: abre a emissão/acompanhamento dessa nota.
   const [doPdv, setDoPdv] = useState<{ pedidoId: string; numero: string } | null>(null);
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
     const pedidoId = sp.get("pedido");
     if (pedidoId) setDoPdv({ pedidoId, numero: sp.get("numero") ?? "" });
+    const notaId = sp.get("nota");
+    if (notaId) setAberta(notaId);
   }, []);
-  const [aberta, setAberta] = useState<string | null>(null); // emissão pelo ERP (rascunho/acompanhamento)
+
   const [visual, setVisual] = useState<number | null>(null); // visualizador (DANFE)
   const [faltantes, setFaltantes] = useState(false);
   const [pdf, setPdf] = useState<ArquivoVisualizavel | null>(null); // NFS-e: PDF em popup

@@ -39,7 +39,9 @@ import PedidosDoDia from "./telas/PedidosDoDia";
 import Expedicao from "./telas/Expedicao";
 import Clientes from "./telas/Clientes";
 import EstoqueTela from "./telas/Estoque";
-import { Monitor, PackageSearch, Plus, Receipt, Settings, Truck, Users, X, type LucideIcon } from "lucide-react";
+import Fiscal from "./telas/Fiscal";
+import TabelaPrecos from "./telas/TabelaPrecos";
+import { FileText, Monitor, PackageSearch, Plus, Receipt, Settings, Tag, Truck, Users, X, type LucideIcon } from "lucide-react";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
@@ -55,13 +57,15 @@ type Linha = {
 type PedidoWa = { conversaId: string; nome: string | null; telefone: string; clienteId: string | null };
 
 // "venda" é a lista de pedidos; "novo" é a inclusão (a tela do pedido).
-type Nome = "venda" | "novo" | "expedicao" | "caixa" | "clientes" | "estoque" | "aparelho";
+type Nome = "venda" | "novo" | "expedicao" | "caixa" | "fiscal" | "estoque" | "precos" | "clientes" | "aparelho";
 type Tela = { t: Nome } | { t: "salvo"; pedido: PdvPedidoLocal };
 const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permissoes?: string[] }[] = [
   { t: "venda", rotulo: "Pedido de venda", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"] },
   { t: "expedicao", rotulo: "Expedição", icone: Truck, permissoes: ["pdv.expedicao.ver"] },
   { t: "caixa", rotulo: "Caixa", icone: Receipt, tecla: "F3", permissoes: ["pdv.caixa.inserir"] },
+  { t: "fiscal", rotulo: "Fiscal", icone: FileText, permissoes: ["fiscal"] },
   { t: "estoque", rotulo: "Estoque", icone: PackageSearch, permissoes: ["pdv.estoque.ver"] },
+  { t: "precos", rotulo: "Tabela de preços", icone: Tag, permissoes: ["pdv.vendas.inserir", "comercial"] },
   { t: "clientes", rotulo: "Clientes", icone: Users, permissoes: ["pdv.clientes.ver"] },
 ];
 
@@ -377,6 +381,8 @@ export default function Balcao() {
         {atual.t === "expedicao" && <Expedicao noPrograma />}
         {atual.t === "clientes" && <Clientes />}
         {atual.t === "estoque" && <EstoqueTela />}
+        {atual.t === "fiscal" && <Fiscal />}
+        {atual.t === "precos" && <TabelaPrecos dados={dados} />}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
         {atual.t === "salvo" && (
           <div role="dialog" aria-modal="true" aria-label="Pedido salvo" className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
