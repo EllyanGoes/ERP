@@ -118,6 +118,8 @@ export type PdvPedidoEnvio = {
   /** Forma do restante (null = a prazo ou tudo no crédito). */
   forma: string | null;
   prazo: boolean;
+  /** "Deseja faturar?" false = vai para a fila do caixa (que fatura ou recebe). Ausente = fatura. */
+  faturar?: boolean;
   /** Condição escolhida na pré-venda (null = a padrão do balcão). */
   condicaoId?: string | null;
   observacoes: string | null;

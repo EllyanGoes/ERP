@@ -1,4 +1,3 @@
-import PedidosDoDia from "@/components/pdv/telas/PedidosDoDia";
+import ConfiguracaoPdv from "@/components/pdv/telas/ConfiguracaoPdv";
 
-// A mesma tela abre no programa do PDV (/balcao), com ou sem internet.
-export default function Page() { return <PedidosDoDia />; }
+export default function Page() { return <ConfiguracaoPdv />; }

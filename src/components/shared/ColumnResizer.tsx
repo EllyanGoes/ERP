@@ -65,7 +65,8 @@ function measure(table: HTMLTableElement): number[] {
   return headerCells(table).map((th) => Math.round(th.getBoundingClientRect().width));
 }
 
-export default function ColumnResizer() {
+/** `raiz`: id do elemento cujas tabelas ganham alças (ERP: erp-main; PDV: pdv-main). */
+export default function ColumnResizer({ raiz = "erp-main" }: { raiz?: string } = {}) {
   const pathname = usePathname();
   const { user } = useSession();
   const uid = user?.id ?? "anon";
@@ -114,7 +115,7 @@ export default function ColumnResizer() {
       try {
         Object.keys(localStorage).filter((k) => k.startsWith(prefixo)).forEach((k) => localStorage.removeItem(k));
       } catch { /* ignore */ }
-      const root = document.getElementById("erp-main") || document.body;
+      const root = document.getElementById(raiz) || document.body;
       root.querySelectorAll("table").forEach((t) => {
         const table = t as HTMLTableElement;
         if (table.dataset.colw !== "1") return;
@@ -126,11 +127,11 @@ export default function ColumnResizer() {
     }
     window.addEventListener("erp:colw-reset", reset);
     return () => window.removeEventListener("erp:colw-reset", reset);
-  }, [uid, pathname]);
+  }, [uid, pathname, raiz]);
 
   // ── Reaplica larguras salvas às tabelas da tela (e quando o React re-renderiza)
   const applyStored = useCallback(() => {
-    const root = document.getElementById("erp-main") || document.body;
+    const root = document.getElementById(raiz) || document.body;
     root.querySelectorAll("table").forEach((t) => {
       const table = t as HTMLTableElement;
       const ths = headerCells(table);
@@ -141,19 +142,19 @@ export default function ColumnResizer() {
       // então nossos writes não disparam o observer → sem loop).
       if (table.style.tableLayout !== "fixed" || !ths[0].style.width) applyWidths(table, stored);
     });
-  }, [load]);
+  }, [load, raiz]);
 
   useEffect(() => {
     if (!mounted) return;
     applyStored();
-    const root = document.getElementById("erp-main") || document.body;
+    const root = document.getElementById(raiz) || document.body;
     const obs = new MutationObserver(() => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       rafRef.current = requestAnimationFrame(applyStored);
     });
     obs.observe(root, { childList: true, subtree: true });
     return () => { obs.disconnect(); if (rafRef.current) cancelAnimationFrame(rafRef.current); };
-  }, [mounted, applyStored]);
+  }, [mounted, applyStored, raiz]);
 
   // ── Alças de redimensionamento (posições calculadas do DOM, sem injetar nada)
   const computeHandles = useCallback(() => {
@@ -178,7 +179,7 @@ export default function ColumnResizer() {
     function onOver(e: MouseEvent) {
       if (dragRef.current) return;
       const el = e.target as HTMLElement;
-      const table = el.closest?.("#erp-main table") as HTMLTableElement | null;
+      const table = el.closest?.(`#${raiz} table`) as HTMLTableElement | null;
       if (table && table !== activeRef.current && headerCells(table).length >= 2) {
         activeRef.current = table;
         computeHandles();
@@ -192,7 +193,7 @@ export default function ColumnResizer() {
       window.removeEventListener("scroll", scheduleCompute, true);
       window.removeEventListener("resize", scheduleCompute);
     };
-  }, [mounted, computeHandles, scheduleCompute]);
+  }, [mounted, computeHandles, scheduleCompute, raiz]);
 
   // ── Arrastar
   const onDragMove = useCallback((e: MouseEvent) => {

@@ -45,6 +45,8 @@ const schema = z.object({
   credito: z.number().min(0).default(0),
   forma: z.string().min(1).nullable(),
   prazo: z.boolean(),
+  /** "Deseja faturar?" Não = a prazo, mas vai para a fila do caixa faturar (padrão: fatura). */
+  faturar: z.boolean().optional(),
   condicaoId: z.string().min(1).nullable().optional(),
   observacoes: z.string().max(500).nullable(),
   endereco: z.object({
@@ -72,11 +74,12 @@ const schema = z.object({
 type Gravado = { id: string; numero: string; empresaId: string };
 
 /** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
-async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number, perfil: string | null) {
+async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number, perfil: string | null, faturar = true) {
   const ok = (conferir: string | null = null) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir } }, { status });
   // A prazo ("Faturar a prazo"): confirma (gera o título); os itens vão para
   // Expedição › Itens pendentes, onde viram entrega.
   if (!rec) {
+    if (!faturar) return ok(); // fica na fila do caixa, que fatura
     const f = await faturarPedidoPdv(p.id, perfil).catch((e) => {
       console.error("[pdv/pedidos] faturarPedidoPdv", e);
       return { erro: "não foi possível faturar agora" };
@@ -113,7 +116,7 @@ export async function POST(req: NextRequest) {
     where: { pdvChave: p.chave }, select: { id: true, numero: true, empresaId: true },
   });
   const existente = await jaGravado();
-  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito), auth.session.perfil) : erro("Pedido já enviado por outra empresa.", 409);
+  if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito), auth.session.perfil, p.faturar !== false) : erro("Pedido já enviado por outra empresa.", 409);
 
   // O pedido continua sendo de quem vendeu, com o limite de desconto dele.
   const emissor = deOutro ? await db.usuario.findUnique({ where: { id: p.emitidoPor }, select: { id: true, nome: true, perfil: true } }) : null;
@@ -140,7 +143,7 @@ export async function POST(req: NextRequest) {
     precosDoBalcao(tabelaPrecoId, itemIds),
   ]);
   if (!config?.naturezaFinanceiraId || !condicao) {
-    return erro("Faltam os padrões do balcão. O gerente define em PDV, Pedidos do dia, Configurar.", 422);
+    return erro("Faltam os padrões do balcão. O gerente define em PDV › Configuração do PDV.", 422);
   }
   if (!cliente) return erro("O cliente deste pedido não existe mais no ERP.", 422);
   // Conversa de outra empresa (ou apagada) não impede a venda: só fica sem o vínculo.
@@ -249,12 +252,12 @@ export async function POST(req: NextRequest) {
       await db.waContato.update({ where: { id: conversa.contatoId }, data: { clienteId: p.clienteId } }).catch(() => {});
     }
     await notifyPedidoVendaCriado(pedido);
-    return responder(req, pedido, aviso, 201, p.recebimento, credito, auth.session.perfil);
+    return responder(req, pedido, aviso, 201, p.recebimento, credito, auth.session.perfil, p.faturar !== false);
   } catch (e) {
     // Dois envios simultâneos da mesma venda: o índice único barra o segundo.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       const outro = await jaGravado();
-      if (outro) return responder(req, outro, null, 200, p.recebimento, credito, auth.session.perfil);
+      if (outro) return responder(req, outro, null, 200, p.recebimento, credito, auth.session.perfil, p.faturar !== false);
     }
     console.error("[POST /api/pdv/pedidos]", e);
     return erro("O ERP não conseguiu gravar o pedido.", 500);

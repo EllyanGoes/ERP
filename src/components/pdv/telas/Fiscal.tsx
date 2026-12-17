@@ -88,6 +88,7 @@ export default function Fiscal() {
               className={cn("rounded-lg px-4 py-2 text-sm font-semibold", ver === v ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "hover:bg-muted")}>{r}</button>
           ))}
         </div>
+        <div className="flex-1" />
         <input type="search" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, cliente, documento ou nº da nota"
           className="h-10 w-full max-w-sm rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
         {ver === "notas" ? (
@@ -97,7 +98,6 @@ export default function Fiscal() {
           <SelectMenu value={dias} onChange={setDias} className="w-44" title="Período"
             options={[{ value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }]} />
         )}
-        <div className="flex-1" />
         <Button onClick={() => setNova(true)}>Nova NF-e</Button>
       </div>
       {ver === "notas" && (emitidas === null ? (!erro && <p className="text-sm text-muted-foreground">Carregando…</p>) : notasFiltradas.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma nota no período.</p> : (
@@ -198,6 +198,12 @@ export default function Fiscal() {
 /** A tela do módulo Fiscal dentro do PDV, em popup (modo popup do ERP: sem menu). */
 export function TelaDoFiscal({ titulo, url, fechar }: { titulo: string; url: string; fechar: () => void }) {
   const src = `${url}${url.includes("?") ? "&" : "?"}popup=1`;
+  // A janela do Fiscal fechou lá dentro (Cancelar/X): fecha o popup também.
+  useEffect(() => {
+    const ouvir = (e: MessageEvent) => { if (e.origin === window.location.origin && e.data?.tipo === "pdv-fiscal-fechar") fechar(); };
+    window.addEventListener("message", ouvir);
+    return () => window.removeEventListener("message", ouvir);
+  }, [fechar]);
   return (
     <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-50 flex bg-black/40 p-2 sm:p-4">
       <EscClose onClose={fechar} />

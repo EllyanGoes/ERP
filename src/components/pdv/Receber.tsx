@@ -13,6 +13,7 @@ import { conferir, contasDa, ehCartao, ehDinheiro, maquinetasDa, type LinhaReceb
 import type { PdvCaixa, PdvRecebimento } from "@/lib/pdv/tipos";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 import Atalhos from "./Atalhos";
+import EscClose from "@/components/shared/EscClose";
 
 type Linha = { id: number; forma: string; texto: string; contaBancariaId: string; maquinetaId: string };
 
@@ -73,7 +74,6 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
     requestAnimationFrame(() => { campos.current[forma]?.focus(); campos.current[forma]?.select(); });
   }
   function teclas(e: React.KeyboardEvent) {
-    if (e.key === "Escape") { e.preventDefault(); voltar(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
     const forma = Object.keys(letras).find((f) => letras[f] === e.key.toUpperCase());
     if (forma) { e.preventDefault(); irPara(forma); }
@@ -98,6 +98,8 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
   const inicial = linhas.find((l) => valor(l.texto) > 0)?.forma ?? linhas[0]?.forma;
   return (
     <div className="w-full flex-1">
+      {/* Esc volta (topo da pilha: não fecha o popup do pedido por trás). */}
+      <EscClose onClose={voltar} />
       <form onSubmit={(e) => { e.preventDefault(); concluir(); }} onKeyDown={teclas} className="space-y-4 rounded-xl border border-border bg-card p-5">
         <dl className="grid grid-cols-3 gap-3">
           <div className="rounded-lg bg-muted px-4 py-3"><dt className="text-sm text-muted-foreground">{credito > 0 ? "A receber (sem o crédito)" : "A receber"}</dt><dd className="text-3xl font-bold tabular-nums tracking-tight">{formatBRL(aPagar)}</dd></div>

@@ -221,13 +221,15 @@ export const mainModules: Module[] = [
         { href: "/pdv/fechamento", label: "Fechamento", icon: Lock, permissoes: ["pdv.caixa.inserir", "pdv.fechamentos.ver"] },
       ]},
       { kind: "Consultas", items: [
-        { href: "/pdv/balcao", label: "Pedidos do dia", icon: ClipboardList, permissoes: ["pdv.vendas.inserir", "pdv.caixa.ver", "pdv.configuracao.ver"] },
         { href: "/pdv/clientes", label: "Clientes", icon: Users, permissoes: ["pdv.clientes.ver"] },
         { href: "/pdv/estoque", label: "Estoque", icon: PackageSearch, permissoes: ["pdv.estoque.ver"] },
         { href: "/pdv/whatsapp", label: "WhatsApp", icon: MessageCircle, permissoes: ["pdv.whatsapp.ver"] },
       ]},
       { kind: "Relatórios", items: [
         { href: "/pdv/resumo", label: "Resumo da loja", icon: BarChart3, permissoes: ["pdv.fechamentos.ver"] },
+      ]},
+      { kind: "Configurações", items: [
+        { href: "/pdv/balcao", label: "Configuração do PDV", icon: Settings, permissoes: ["pdv.configuracao.ver"] },
       ]},
     ],
   },

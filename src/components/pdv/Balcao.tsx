@@ -33,6 +33,7 @@ import Receber from "./Receber";
 import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import Popup from "./Popup";
 import Atalhos from "./Atalhos";
+import ColumnResizer from "@/components/shared/ColumnResizer";
 import CaixaDoTurno, { useTurno } from "./CaixaDoTurno";
 import EsteAparelho, { useInstalar } from "./EsteAparelho";
 import FilaDoCaixa from "./FilaDoCaixa";
@@ -397,7 +398,8 @@ export default function Balcao() {
 
   return (
     <SessionContext.Provider value={sessao}>
-      <div data-balcao className="flex min-h-screen flex-col bg-slate-100 text-foreground dark:bg-background">
+      <div id="pdv-main" data-balcao className="flex min-h-screen flex-col bg-slate-100 text-foreground dark:bg-background">
+        <ColumnResizer raiz="pdv-main" />
         <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-1.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <p className="text-lg font-bold">{dados ? dados.terminal.nome : "PDV"}</p>
@@ -547,9 +549,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [clienteId, setClienteId] = useState(CONSUMIDOR_FINAL_ID);
   const condicoes = condicoesDe(dados);
-  // Modo da empresa: "Faturar a prazo" abre na primeira condição a prazo.
-  const temPrazo = condicoes.some((c) => c.prazo);
-  const idxInicial = dados.modoPadrao === "FATURAR" && temPrazo ? condicoes.findIndex((c) => c.prazo) : Math.max(0, condicoes.findIndex((c) => !c.prazo));
+  // Abre na condição à vista; a condição é escolhida na finalização.
+  const idxInicial = Math.max(0, condicoes.findIndex((c) => !c.prazo));
   const [condicaoIdx, setCondicaoIdx] = useState(idxInicial);
   const condicao = condicoes[Math.min(condicaoIdx, condicoes.length - 1)];
   const [forma, setForma] = useState("");
@@ -590,6 +591,9 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
   const [recebendo, setRecebendo] = useState(false);
+  // Finalização (popup): condição, forma, desconto, documento; depois "Deseja faturar?".
+  const [finalizando, setFinalizando] = useState(false);
+  const [perguntar, setPerguntar] = useState(false);
   // Contato do WhatsApp já é cliente: entra escolhido (se o aparelho conhece).
   useEffect(() => {
     if (wa?.clienteId && dados.clientes.some((c) => c.id === wa.clienteId)) { setClienteId(wa.clienteId); setUsaCredito(false); setCreditoTxt(""); }
@@ -636,7 +640,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const resto = round2(total - credito);
   const formaResto = resto > 0 ? forma : "";
   const falta =
-    !dados.configurado ? "O gerente precisa definir os padrões em PDV, Pedidos do dia, Configurar." :
+    !dados.configurado ? "O gerente precisa definir os padrões em PDV › Configuração do PDV." :
     linhas.length === 0 ? "" :
     vendedores.length > 0 && !vendedorId ? "Escolha o vendedor do pedido." :
     linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos." :
@@ -655,7 +659,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
       const busca = document.getElementById("busca");
-      if (!busca?.offsetParent || recebendo) return;
+      if (!busca?.offsetParent || recebendo || finalizando) return;
       if (e.key === "F4" && !e.ctrlKey && !e.altKey) { e.preventDefault(); const q = document.getElementById("qtd") as HTMLInputElement | null; if (q && !q.disabled) q.focus(); else busca.focus(); }
       else if (e.key === "F8" && !e.ctrlKey && !e.altKey) { e.preventDefault(); busca.focus(); }
       else if (e.key === "F9" && !e.ctrlKey && !e.altKey) { e.preventDefault(); document.getElementById("trocar-cliente")?.click(); }
@@ -663,7 +667,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [recebendo]);
+  }, [recebendo, finalizando]);
   /** Linha de inclusão: o mesmo produto na mesma unidade soma a quantidade. */
   function adicionar(p: PdvProduto, extra: Partial<Linha> = {}) {
     const ja = linhas.find((l) => l.produto.id === p.id);
@@ -678,7 +682,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const caixa = dados.caixa ?? null;
   const naoRecebe = !caixa || prazo ? "" : credito > 0 && !conectado ? "Sem internet, o crédito do cliente só pode ser usado no caixa. Tire o crédito para receber aqui." : "";
 
-  async function finalizar(recebimento?: PdvRecebimento) {
+  async function finalizar(recebimento?: PdvRecebimento, faturar = true) {
     if (!podeSalvar) return;
     setSalvando(true); setErro("");
     const agora = new Date();
@@ -695,7 +699,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         envio: {
           chave, terminalId: dados.terminal.id, numero, vendidoEm: agora.toISOString(),
           clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
-          desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, observacoes: obsFinal,
+          desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, ...(prazo && !faturar ? { faturar: false } : {}), observacoes: obsFinal,
           endereco: Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
           waConversaId: wa?.conversaId ?? null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
@@ -706,7 +710,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       }), recebimento?.turnoId && caixa ? {
         turno: recebimento.turnoId, entradas: entradasDaVenda(chave, recebimento.pagamentos, resto, (f) => ehDinheiro(f, caixa)),
       } : undefined);
-      setRecebendo(false);
+      setRecebendo(false); setFinalizando(false); setPerguntar(false);
       setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
       void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
       aoSalvar(pedido);
@@ -750,9 +754,30 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       voltar={() => setRecebendo(false)} confirmar={(rec) => void finalizar({ ...rec, turnoId })} /></div>
   );
 
+  // Pergunta final: Sim = recebe aqui (à vista) ou fatura (a prazo); Não = vai para a fila do caixa.
+  const podeReceberAqui = !!caixa && !prazo && !naoRecebe;
+  function sim() {
+    if (!podeSalvar) return;
+    setErro("");
+    if (prazo) { void finalizar(); return; }
+    if (!podeReceberAqui) return;
+    if (turnoId) { setPerguntar(false); setFinalizando(false); setRecebendo(true); } else abrirCaixa();
+  }
+  const nao = () => { if (podeSalvar) void finalizar(undefined, false); };
+
   return (
-    <div className="flex flex-1 flex-col gap-5 p-4 sm:p-6 xl:flex-row xl:items-start">
-      <section className="min-w-0 flex-1 space-y-4">
+    <div className="flex flex-1 flex-col p-4 pb-0 sm:p-6 sm:pb-0">
+      <section className="min-w-0 flex-1 space-y-4 pb-4">
+        {wa && (
+          <div className="flex items-start gap-3 rounded-lg bg-green-100 p-3 text-sm text-green-900 dark:bg-green-500/20 dark:text-green-100">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Pedido do WhatsApp</p>
+              <p className="truncate">{[wa.nome, formatarFone(wa.telefone)].filter(Boolean).join(" · ")}</p>
+              {!wa.clienteId && <p className="mt-1 text-xs">Ainda não é cliente. Escolha o cadastro abaixo ou venda como consumidor final.</p>}
+            </div>
+            <button type="button" onClick={largarWa} className="shrink-0 rounded px-2 py-1 text-xs font-medium underline">Desvincular</button>
+          </div>
+        )}
         {aviso && <p role="alert" className="rounded-lg bg-red-100 p-3 text-sm text-red-800 dark:bg-red-500/20 dark:text-red-200">{aviso}</p>}
         <div className="space-y-4 rounded-xl border border-border bg-card p-4">
           <dl className="flex flex-wrap gap-x-8 gap-y-1 text-sm">
@@ -799,7 +824,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         <Atalhos grupos={[
           [["F2", "Novo pedido"], ["F4", "Quantidade"], ["F8", "Pesquisar produto"]],
           [["F9", "Cliente"], ["Enter", "Incluir item"], ["Ctrl+Del", "Tirar último item"]],
-          [["F10", "Finalizar"], ["F3", "Caixa"], ["Esc", "Fechar"]],
+          [["F10", "Finalizar pedido"], ["F3", "Caixa"], ["Esc", "Fechar"]],
         ]} />
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap gap-4">{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
@@ -807,116 +832,128 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         </div>
       </section>
 
-      <section aria-label="Pedido" className="w-full shrink-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5 xl:sticky xl:top-4 xl:w-[400px]">
-        {wa && (
-          <div className="flex items-start gap-3 rounded-lg bg-green-100 p-3 text-sm text-green-900 dark:bg-green-500/20 dark:text-green-100">
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">Pedido do WhatsApp</p>
-              <p className="truncate">{[wa.nome, formatarFone(wa.telefone)].filter(Boolean).join(" · ")}</p>
-              {!wa.clienteId && <p className="mt-1 text-xs">Ainda não é cliente. Escolha o cadastro abaixo ou venda como consumidor final.</p>}
+
+      {/* Barra fixa: os totais e um botão só. Nada muda de lugar ao mexer no pedido. */}
+      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-border bg-card px-4 py-3 sm:-mx-6 sm:px-6">
+        <dl className="flex flex-1 flex-wrap items-baseline gap-x-8 gap-y-1 text-sm">
+          {([["Total produtos", subtotal], ["Desconto", descTotal], ["Despesas adicionais", frete]] as const).map(([r, v]) => (
+            <div key={r}><dt className="text-muted-foreground">{r}</dt><dd className="font-semibold tabular-nums">{formatBRL(v)}</dd></div>
+          ))}
+          <div><dt className="text-muted-foreground">Total do pedido</dt><dd className="text-2xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</dd></div>
+        </dl>
+        <button type="button" data-f10={finalizando ? undefined : true} disabled={linhas.length === 0 || !dados.configurado}
+          onClick={() => { setErro(""); setPerguntar(false); setFinalizando(true); }} className={cn(PRIMARIO, "min-h-14 min-w-64 text-lg")}>
+          Finalizar pedido<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
+        </button>
+        {!dados.configurado && <p className="w-full text-sm text-amber-800 dark:text-amber-200">O gerente precisa configurar o PDV (ERP › PDV › Configuração do PDV).</p>}
+      </div>
+
+      {finalizando && (
+        <Popup titulo={`Finalização do pedido ${numeroPrevisto}`} descricao={cliente?.nome ?? "Consumidor final"} largura="max-w-4xl"
+          fechar={() => { if (perguntar) setPerguntar(false); else setFinalizando(false); }}>
+          <div className="space-y-5">
+            <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr_1fr]">
+              <div className="rounded-lg bg-muted px-4 py-3"><p className="text-sm text-muted-foreground">Total produtos</p><p className="text-2xl font-bold tabular-nums">{formatBRL(subtotal)}</p></div>
+              <div className="space-y-2 rounded-lg bg-muted px-4 py-3 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="desconto" className="text-muted-foreground">Desconto</label>
+                  {limitePct > 0 ? (
+                    <span className="flex items-center gap-1.5">
+                      <TipoDesconto pct={descPct} mudar={(v) => { setDescPct(v); setDescTxt(""); }} />
+                      <input id="desconto" inputMode="decimal" value={descTxt} placeholder="0" aria-invalid={!!avisoDesconto && desconto > 0}
+                        onChange={(e) => setDescTxt(e.target.value.replace(/[^0-9.,]/g, ""))}
+                        className={cn(CAMPO, "h-9 w-24 text-right font-semibold", avisoDesconto && desconto > 0 && "border-red-600")} />
+                    </span>
+                  ) : <span className="tabular-nums">{formatBRL(descTotal)}</span>}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="frete" className="text-muted-foreground">Despesas (frete)</label>
+                  {temEntrega ? <input id="frete" inputMode="decimal" value={freteTxt} placeholder="0,00" onChange={(e) => setFreteTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-9 w-24 text-right font-semibold")} />
+                    : <span className="tabular-nums">{formatBRL(0)}</span>}
+                </div>
+              </div>
+              <div className="rounded-lg bg-blue-50 px-4 py-3 dark:bg-blue-500/10"><p className="text-sm text-muted-foreground">Total do pedido</p><p className="text-3xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</p></div>
             </div>
-            <button type="button" onClick={largarWa} className="shrink-0 rounded px-2 py-1 text-xs font-medium underline">Desvincular</button>
-          </div>
-        )}
-        {linhas.length > 0 && limitePct > 0 && (
-          <div className="flex items-center justify-between gap-3">
-            <label htmlFor="desconto" className="text-sm font-semibold">Desconto no pedido</label>
-            <div className="flex items-center gap-2">
-              <TipoDesconto pct={descPct} mudar={(v) => { setDescPct(v); setDescTxt(""); }} />
-              <input id="desconto" inputMode="decimal" value={descTxt} placeholder="0" aria-invalid={!!avisoDesconto && desconto > 0}
-                onChange={(e) => setDescTxt(e.target.value.replace(/[^0-9.,]/g, ""))}
-                className={cn(CAMPO, "h-11 w-28 text-right text-lg font-semibold", avisoDesconto && desconto > 0 && "border-red-600")} />
-            </div>
-          </div>
-        )}
-        {consumidor && (
-          <label className="block space-y-1.5">
-            <span className="text-sm font-semibold">CPF na nota (opcional)</span>
-            <input inputMode="numeric" value={cpfTxt} maxLength={18} placeholder="Só se o cliente pedir"
-              onChange={(e) => setCpfTxt(e.target.value.replace(/[^0-9./-]/g, ""))} className={cn(CAMPO, "h-11")} />
-          </label>
-        )}
-        {temEntrega && (
-          <label className="flex items-center justify-between gap-3">
-            <span className="text-sm font-semibold">Frete da entrega (R$)</span>
-            <input inputMode="decimal" value={freteTxt} placeholder="0,00"
-              onChange={(e) => setFreteTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-11 w-36 text-right text-lg font-semibold")} />
-          </label>
-        )}
-        <div className="space-y-3">
-          {temPrazo && (
-            <div role="group" aria-label="Como o pedido sai" className="grid grid-cols-2 gap-2">
-              {([[false, "Pagar agora"], [true, "Faturar a prazo"]] as const).map(([p, rotulo]) => (
-                <button key={rotulo} type="button" aria-pressed={prazo === p} className={cn(opcao(prazo === p), "min-h-12 text-base")}
-                  onClick={() => { if (prazo === p) return; setCondicaoIdx(Math.max(0, condicoes.findIndex((c) => c.prazo === p))); setForma(""); setUsaCredito(false); setCreditoTxt(""); }}>
-                  {rotulo}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <p className="text-sm font-semibold">Condição de pagamento</p>
-              <SelectMenu value={String(Math.min(condicaoIdx, condicoes.length - 1))} triggerClassName="h-12 w-full rounded-lg text-base"
-                options={condicoes.map((c, i) => ({ c, i })).filter(({ c }) => c.prazo === prazo).map(({ c, i }) => ({ value: String(i), label: c.nome }))}
-                onChange={(v) => { setCondicaoIdx(Number(v)); setForma(""); setUsaCredito(false); setCreditoTxt(""); }} />
-            </div>
-            <div className={cn("space-y-1.5", credito > 0 && resto <= 0 && "invisible")}>
-              <p className="text-sm font-semibold">{prazo ? "Forma prevista" : "Forma de pagamento"}</p>
-              <SelectMenu value={forma} placeholder="Escolher…" triggerClassName="h-12 w-full rounded-lg text-base"
-                options={formasDaCondicao.map((f) => ({ value: f, label: f }))} onChange={setForma} />
-            </div>
-          </div>
-          {saldo > 0 && !prazo && (
-            <div className="space-y-2">
-              <button type="button" aria-pressed={usaCredito} onClick={() => { setUsaCredito(!usaCredito); setCreditoTxt(""); }} className={cn(opcao(usaCredito), "w-full justify-between px-4")}>
-                <span>Usar crédito do cliente</span><span className="tabular-nums">saldo {formatBRL(saldo)}</span>
-              </button>
-              {usaCredito && (
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  <span>Valor a abater (R$)</span>
-                  <input inputMode="decimal" value={creditoTxt} placeholder={maximo.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-                    onChange={(e) => setCreditoTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-11 w-36 text-right text-lg font-semibold")} />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <p className="text-sm font-semibold">Condição de pagamento</p>
+                <SelectMenu value={String(Math.min(condicaoIdx, condicoes.length - 1))} triggerClassName="h-12 w-full rounded-lg text-base"
+                  options={condicoes.map((c, i) => ({ value: String(i), label: c.nome }))}
+                  onChange={(v) => { setCondicaoIdx(Number(v)); setForma(""); setUsaCredito(false); setCreditoTxt(""); }} />
+              </div>
+              <div className={cn("space-y-1.5", credito > 0 && resto <= 0 && "invisible")}>
+                <p className="text-sm font-semibold">{prazo ? "Forma prevista" : "Forma de pagamento"}</p>
+                <SelectMenu value={forma} placeholder="Escolher…" triggerClassName="h-12 w-full rounded-lg text-base"
+                  options={formasDaCondicao.map((f) => ({ value: f, label: f }))} onChange={setForma} />
+              </div>
+              {saldo > 0 && !prazo && (
+                <div className="space-y-2 sm:col-span-2">
+                  <button type="button" aria-pressed={usaCredito} onClick={() => { setUsaCredito(!usaCredito); setCreditoTxt(""); }} className={cn(opcao(usaCredito), "w-full justify-between px-4")}>
+                    <span>Usar crédito do cliente</span><span className="tabular-nums">saldo {formatBRL(saldo)}</span>
+                  </button>
+                  {usaCredito && (
+                    <label className="flex items-center justify-between gap-3 text-sm">
+                      <span>Valor a abater (R$)</span>
+                      <input inputMode="decimal" value={creditoTxt} placeholder={maximo.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        onChange={(e) => setCreditoTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-11 w-36 text-right text-lg font-semibold")} />
+                    </label>
+                  )}
+                </div>
+              )}
+              {!prazo && (
+                <div className="space-y-1.5">
+                  <p className="text-sm font-semibold">Documento</p>
+                  <SelectMenu value={nota} triggerClassName="h-12 w-full rounded-lg text-base" onChange={(v) => setNota(v as DocumentoFiscal)} options={opcoesDocumento(consumidor)} />
+                  <p className="text-xs text-muted-foreground">{avisoDocumento(nota)}</p>
+                </div>
+              )}
+              {consumidor && (
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-semibold">CPF na nota (opcional)</span>
+                  <input inputMode="numeric" value={cpfTxt} maxLength={18} placeholder="Só se o cliente pedir"
+                    onChange={(e) => setCpfTxt(e.target.value.replace(/[^0-9./-]/g, ""))} className={cn(CAMPO, "h-12")} />
                 </label>
               )}
-              {credito > 0 && <p className="text-sm text-muted-foreground">{resto > 0 ? `Faltam ${formatBRL(resto)} na forma escolhida.` : "O crédito cobre todo o pedido."}</p>}
+              <label className="block space-y-1.5 sm:col-span-2">
+                <span className="text-sm font-semibold">Observação (opcional)</span>
+                <input value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} className={cn(CAMPO, "h-11")} />
+              </label>
             </div>
-          )}
-          {caixa && !prazo && (
-            <div className="space-y-1.5">
-              <p className="text-sm font-semibold">Documento</p>
-              <SelectMenu value={nota} triggerClassName="h-12 w-full rounded-lg text-base" onChange={(v) => setNota(v as DocumentoFiscal)}
-                options={opcoesDocumento(consumidor)} />
-              <p className="text-sm text-muted-foreground">{avisoDocumento(nota)}</p>
+
+            {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
+            <div className="flex flex-wrap justify-end gap-3">
+              <button type="button" onClick={() => setFinalizando(false)} className={cn(SECUNDARIO, "min-h-12")}>Cancelar <kbd className="ml-1 text-xs font-normal opacity-70">Esc</kbd></button>
+              <button type="button" data-f10={perguntar ? undefined : true} disabled={!podeSalvar} onClick={() => { setErro(""); setPerguntar(true); }} className={cn(PRIMARIO, "min-h-12 min-w-48 text-base")}>
+                {salvando ? "Salvando…" : "Finalizar"}<kbd className="ml-2 text-sm font-normal opacity-80">F10</kbd>
+              </button>
             </div>
-          )}
-        </div>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-semibold">Observação (opcional)</span>
-          <input value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} className={cn(CAMPO, "h-11")} />
-        </label>
-        {/* Totais aqui, perto do botão: a lista de produtos pode ficar comprida. */}
-        <dl className="space-y-1.5 border-t border-border pt-4 text-sm">
-          {([["Total produtos", subtotal], ["Desconto", descTotal], ["Despesas adicionais (frete)", frete]] as const).map(([rotulo, v], i) => (
-            <div key={rotulo} className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">{rotulo}</dt>
-              <dd className="tabular-nums">{i === 1 && v > 0 ? "− " : ""}{formatBRL(v)}</dd>
-            </div>
-          ))}
-          <div className="flex items-baseline justify-between gap-3 pt-1">
-            <dt className="text-lg font-semibold">Total do pedido</dt>
-            <dd className="text-3xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</dd>
           </div>
-        </dl>
-        {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
-        {naoRecebe && <p className="text-sm text-muted-foreground">{naoRecebe}</p>}
-        {caixa && !prazo && (
-          <button type="button" data-f10 disabled={!podeSalvar || !!naoRecebe} onClick={() => { setErro(""); if (turnoId) setRecebendo(true); else abrirCaixa(); }} className={cn(PRIMARIO, "min-h-14 w-full text-lg")}>{turnoId ? "Receber agora" : "Abrir o caixa para receber"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd></button>
-        )}
-        <button type="button" data-f10={caixa && !prazo ? undefined : true} disabled={!podeSalvar} onClick={() => void finalizar()} className={cn(caixa && !prazo ? SECUNDARIO : PRIMARIO, "w-full", caixa && !prazo ? "min-h-12" : "min-h-14 text-lg")}>
-          {salvando ? "Salvando…" : prazo ? "Faturar e enviar para expedição" : caixa ? "Enviar para outro caixa receber" : "Finalizar e imprimir"}
-        </button>
-      </section>
+        </Popup>
+      )}
+
+      {finalizando && perguntar && (
+        <Popup titulo="Deseja faturar o pedido?" fechar={() => setPerguntar(false)}
+          descricao={prazo ? `${condicao?.nome}: o título vai para o Contas a Receber e os itens para a Expedição.` : `${formatBRL(resto)} a receber${resto > 0 && formaResto ? ` em ${formaResto}` : ""}.`}>
+          <div className="space-y-3" onKeyDown={(e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            const k = e.key.toLowerCase();
+            if (k === "s") { e.preventDefault(); sim(); } else if (k === "n") { e.preventDefault(); nao(); }
+          }}>
+            <button type="button" autoFocus disabled={salvando || (!prazo && !podeReceberAqui)} onClick={sim} className={cn(PRIMARIO, "min-h-14 w-full justify-between px-5 text-left text-base")}>
+              <span><span className="block font-bold">Sim</span><span className="block text-sm font-normal opacity-90">{prazo ? "Faturar agora (a prazo)" : !caixa ? "Este aparelho não recebe" : turnoId ? "Receber agora neste caixa" : "Abrir o caixa e receber"}</span></span>
+              <kbd className="text-sm opacity-80">S</kbd>
+            </button>
+            <button type="button" disabled={salvando} onClick={nao} className={cn(SECUNDARIO, "min-h-14 w-full justify-between px-5 text-left text-base")}>
+              <span><span className="block font-bold">Não</span><span className="block text-sm font-normal text-muted-foreground">Enviar para o caixa {prazo ? "faturar" : "receber"}</span></span>
+              <kbd className="text-sm opacity-70">N</kbd>
+            </button>
+            {naoRecebe && <p className="text-sm text-muted-foreground">{naoRecebe}</p>}
+            {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
+            <button type="button" onClick={() => setPerguntar(false)} className="w-full py-2 text-sm font-semibold text-muted-foreground hover:text-foreground">Cancelar <kbd className="ml-1 text-xs">Esc</kbd></button>
+          </div>
+        </Popup>
+      )}
     </div>
   );
 }
@@ -1277,7 +1314,7 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
   const enviado = pedido.situacao === "ENVIADO";
   const rec = pedido.envio.recebimento;
   const troco = rec ? trocoDe(rec, round2(pedido.total - pedido.envio.credito)) : 0;
-  const faturado = pedido.envio.prazo;
+  const faturado = pedido.envio.prazo && pedido.envio.faturar !== false; // "Não" = foi para o caixa faturar
   return (
     <Centro>
       <div className="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 sm:p-8">
@@ -1312,11 +1349,11 @@ function ListaDePedidos({ incluir, ...p }: { incluir: () => void; pedidos: PdvPe
   const [daLoja, setDaLoja] = useState(false);
   return (
     <div className="flex-1">
-      <div role="group" aria-label="Quais pedidos" className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6 sm:pt-6">
-        <button type="button" autoFocus onClick={incluir} className={cn(PRIMARIO, "gap-2 px-5")}><Plus aria-hidden className="h-4 w-4" />Incluir pedido<kbd className="ml-1 hidden text-xs font-normal opacity-80 lg:inline">F2</kbd></button>
-        <span className="mx-2 hidden h-6 w-px bg-border sm:block" />
+      <div role="group" aria-label="Quais pedidos" className="flex flex-wrap items-center justify-end gap-2 px-4 pt-4 sm:px-6 sm:pt-6">
         <button type="button" aria-pressed={!daLoja} onClick={() => setDaLoja(false)} className={cn(opcao(!daLoja), "px-4")}>Deste aparelho</button>
         <button type="button" aria-pressed={daLoja} onClick={() => setDaLoja(true)} className={cn(opcao(daLoja), "px-4")}>Da loja no dia</button>
+        <span className="mx-2 hidden h-6 w-px bg-border sm:block" />
+        <button type="button" autoFocus onClick={incluir} className={cn(PRIMARIO, "gap-2 px-5")}><Plus aria-hidden className="h-4 w-4" />Incluir pedido<kbd className="ml-1 hidden text-xs font-normal opacity-80 lg:inline">F2</kbd></button>
       </div>
       {daLoja ? <PedidosDoDia noPrograma /> : <PedidosDoAparelho {...p} />}
     </div>

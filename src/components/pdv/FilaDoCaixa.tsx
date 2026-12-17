@@ -86,7 +86,9 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
     const vez = await pegarPedido(chaveDoPedido(p));
     setAbrindo("");
     if (!vez.ok) { setErro(vez.motivo); return; }
-    setSel(x); setNota(DOCUMENTO_PADRAO); setQ(""); setCondicaoCaixa("");
+    setSel(x); setNota(DOCUMENTO_PADRAO); setQ("");
+    // A prazo que o vendedor mandou para o caixa: já vem na condição dele.
+    setCondicaoCaixa(x.pedido.prazo ? condicoesPrazo.find((c) => c.nome === x.pedido.condicao)?.id ?? condicoesPrazo[0]?.id ?? "" : "");
   }
   const voltar = () => { if (sel) soltarPedido(chaveDoPedido(sel.pedido)); setSel(null); setErro(""); buscaRef.current?.focus(); };
 

@@ -139,7 +139,7 @@ function ItensPendentes({ dados, aviso, recarregar }: {
   if (!dados) return <p className="text-sm text-muted-foreground">Carregando…</p>;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <input type="search" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, cliente, produto ou bairro"
           className="h-10 w-full max-w-sm rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
         <SelectMenu value={cidade} onChange={setCidade} className="w-48" title="Cidade"
@@ -302,7 +302,7 @@ function Entregas({ lista, aviso, recarregar }: { lista: Saida[] | null; aviso: 
   return (
     <div className="space-y-5">
       <input type="search" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Código do vale, pedido ou cliente"
-        className="h-10 w-full max-w-md rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+        className="ml-auto block h-10 w-full max-w-md rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
       {lista === null && <p className="text-sm text-muted-foreground">Carregando…</p>}
       {GRUPOS.map((g) => {
         const itens = filtrada.filter(g.filtro);

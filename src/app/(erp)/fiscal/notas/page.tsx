@@ -63,8 +63,13 @@ export default function NotasEmitidasPage() {
   // Vindo do PDV (?pedido=<id>&numero=PV-…): abre a nova NF-e com o pedido escolhido.
   // ?nota=<id>: abre a emissão/acompanhamento dessa nota.
   const [doPdv, setDoPdv] = useState<{ pedidoId: string; numero: string } | null>(null);
+  // Aberto do PDV (popup=1 com nova/nota/pedido): só a janela, sem a lista por trás;
+  // fechar a janela fecha o popup do PDV.
+  const [soDialogo, setSoDialogo] = useState(false);
+  const fecharDoPdv = () => { if (soDialogo) window.parent?.postMessage({ tipo: "pdv-fiscal-fechar" }, window.location.origin); };
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
+    if (sp.get("popup") === "1" && (sp.get("nova") === "1" || sp.get("nota") || sp.get("pedido"))) setSoDialogo(true);
     const pedidoId = sp.get("pedido");
     if (pedidoId) setDoPdv({ pedidoId, numero: sp.get("numero") ?? "" });
     const notaId = sp.get("nota");
@@ -99,6 +104,15 @@ export default function NotasEmitidasPage() {
   const comXml = lista.filter((n) => n.temXml && n.modelo !== "NFSE");
   const verPdf = (n: Nota) => setPdf({ url: `/api/fiscal/notas/${n.id}/arquivo?tipo=danfe`, nome: `${n.modelo === "NFSE" ? "NFSe" : "NFe"}-${n.numero ?? ""}.pdf`, tipo: "application/pdf" });
   const abrir = (n: Nota) => { if (n.modelo === "NFSE") { if (n.temDanfe) verPdf(n); return; } const i = comXml.findIndex((x) => x.id === n.id); if (i >= 0) setVisual(i); else setAberta(n.id); };
+  if (soDialogo) return (
+    <div className="p-6">
+      {notas !== null && operacoes.length === 0 && (
+        <p className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">Para emitir, cadastre antes uma operação fiscal no ERP (Fiscal › Operações Fiscais).</p>
+      )}
+      <NovaNotaDialog open={nova} operacoes={operacoes} inicial={doPdv} onFechar={() => { setNova(false); setDoPdv(null); fecharDoPdv(); }} onCriada={(id) => { setNova(false); setDoPdv(null); carregar(); setAberta(id); }} />
+      <NotaDialog id={aberta} onFechar={() => { setAberta(null); fecharDoPdv(); }} />
+    </div>
+  );
   return (
     <div>
       <PageHeader title="Notas emitidas"
