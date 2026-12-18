@@ -138,7 +138,15 @@ async function dadosDoCaixa(empresaId: string, operador: string, formas: { nome:
       where: { empresaId, ativo: true, administradora: { ativo: true } }, orderBy: { nome: "asc" },
       select: { id: true, nome: true, taxas: { select: { tipoForma: true } } },
     }),
-    db.localEstoque.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
+    // Só estoques de onde se vende: aceitam mercadoria/acabado ou têm produto
+    // vendável com saldo. Argila, combustível, resíduos e processo ficam fora.
+    db.localEstoque.findMany({
+      where: { empresaId, ativo: true, OR: [
+        { categoriasAceitas: { hasSome: ["MERCADORIA", "PRODUTO_ACABADO"] } },
+        { estoqueItens: { some: { quantidadeAtual: { gt: 0 }, item: { vendavel: true } } } },
+      ] },
+      orderBy: { nome: "asc" }, select: { id: true, nome: true },
+    }),
   ]);
   return {
     empresaId, operador,

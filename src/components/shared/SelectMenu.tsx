@@ -26,6 +26,7 @@ export default function SelectMenu({
   menuClassName,
   disabled,
   title,
+  pesquisar,
 }: {
   value: string;
   options: SelectMenuOption[];
@@ -36,6 +37,8 @@ export default function SelectMenu({
   menuClassName?: string;
   disabled?: boolean;
   title?: string;
+  /** Campo de busca no topo do menu (listas longas). Enter escolhe a primeira. */
+  pesquisar?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -99,6 +102,12 @@ export default function SelectMenu({
   }, [open]);
 
   const atual = options.find((o) => o.value === value);
+  const [busca, setBusca] = useState("");
+  useEffect(() => { if (!open) setBusca(""); }, [open]);
+  const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const termos = semAcento(busca).split(/\s+/).filter(Boolean);
+  const visiveis = pesquisar && termos.length > 0 ? options.filter((o) => { const l = semAcento(o.label); return termos.every((t) => l.includes(t)); }) : options;
+  const escolher = (v: string) => { onChange(v); setOpen(false); ref.current?.querySelector("button")?.focus(); };
 
   return (
     <div className={cn("relative", className)} ref={ref}>
@@ -120,18 +129,26 @@ export default function SelectMenu({
           "w-max max-w-80 overflow-y-auto bg-card border border-border rounded-xl shadow-xl py-1",
           menuClassName,
         )}>
-          {options.map((o) => (
+          {pesquisar && (
+            <div className="sticky top-0 z-10 -mt-1 border-b border-border bg-card p-1.5">
+              <input autoFocus type="search" autoComplete="off" value={busca} placeholder="Pesquisar…" aria-label={`Pesquisar ${title ?? "opção"}`}
+                onChange={(e) => setBusca(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (visiveis[0]) escolher(visiveis[0].value); } }}
+                className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-sm text-foreground outline-none focus:border-blue-600" />
+            </div>
+          )}
+          {visiveis.map((o) => (
             <button
               key={o.value}
               type="button"
-              onClick={() => { onChange(o.value); setOpen(false); }}
+              onClick={() => escolher(o.value)}
               className="w-full flex items-center gap-2 pl-2.5 pr-3.5 py-1.5 text-sm text-foreground text-left hover:bg-muted"
             >
               <Check className={cn("w-3.5 h-3.5 shrink-0 text-info", o.value === value ? "opacity-100" : "opacity-0")} />
               <span className="truncate">{o.render ? o.render() : o.label}</span>
             </button>
           ))}
-          {options.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">Nenhuma opção.</p>}
+          {visiveis.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">{options.length === 0 ? "Nenhuma opção." : "Nada encontrado."}</p>}
         </div>,
         document.body,
       )}
