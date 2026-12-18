@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "PDV no WhatsApp",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Painel do ERP ao lado do WhatsApp Web: quem é o cliente, últimos pedidos e o que está em aberto, o atalho para fazer o pedido no PDV e o PDF do pedido anexado na conversa.",
   "permissions": [
+    "scripting",
     "sidePanel",
     "storage",
     "tabs"

@@ -14,7 +14,7 @@ async function abrirPdv(dados) {
     await chrome.tabs.update(aba.id, { active: true });
     await chrome.windows.update(aba.windowId, { focused: true });
     try {
-      await chrome.tabs.sendMessage(aba.id, { tipo: "pdv-ext-pedido", dados });
+      await mandarParaPdv(aba, { tipo: "pdv-ext-pedido", dados });
       return;
     } catch {
       // Aba aberta antes de a extensão ser instalada: recarrega com o pedido esperando.
@@ -58,9 +58,26 @@ async function abaDoPdv() {
   return nova;
 }
 
+// Aba do PDV aberta antes de instalar/atualizar a extensão fica sem a ponte
+// ("Receiving end does not exist"): injeta de novo e repete, sem recarregar
+// (não perde o pedido em digitação).
+async function mandarParaPdv(aba, msg) {
+  try {
+    return await chrome.tabs.sendMessage(aba.id, msg);
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ["ponte.js"] });
+    return await chrome.tabs.sendMessage(aba.id, msg);
+  }
+}
+
 async function pdfDoPedido(pedidoId) {
   const aba = await abaDoPdv();
-  const r = await chrome.tabs.sendMessage(aba.id, { tipo: "pdv-ext-gerar-pdf", pedidoId });
+  let r;
+  try {
+    r = await mandarParaPdv(aba, { tipo: "pdv-ext-gerar-pdf", pedidoId });
+  } catch {
+    throw new Error("recarregue a aba do PDV (F5) e tente de novo");
+  }
   if (!r || !r.ok) throw new Error((r && r.erro) || "o PDV não gerou o PDF");
   await anexar({ telefone: "", aqui: true, pedido: r.pedido, texto: r.texto, arquivo: r.arquivo, pdf: r.pdf });
 }

@@ -57,7 +57,8 @@
       "feat/pdv-frete-obrigatorio-consulta-abas": false,
       "fix/pdv-aviso-sem-extensao": false,
       "feat/cliente-enderecos-busca-painel": false,
-      "feat/pdv-transporte-enderecos": false
+      "feat/pdv-transporte-enderecos": false,
+      "fix/extensao-reconecta-pdv": false
     }
   },
   "crons": [

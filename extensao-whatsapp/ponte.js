@@ -2,6 +2,9 @@
 // página, que abre o pedido com o contato, e leva o PDF do pedido ao WhatsApp Web. Repete até o PDV confirmar
 // (a página pode ainda estar carregando).
 (function () {
+  // Reinjetada pela extensão quando a aba já estava aberta: não registra duas vezes.
+  if (window.__pdvPonte) return;
+  window.__pdvPonte = true;
   function entregar(dados) {
     let ok = false, tentativas = 0;
     const confirmou = (e) => {
