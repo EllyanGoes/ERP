@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Printer, ChevronDown, FileText, Receipt, Loader2, MessageCircle } from "lucide-react";
+import { Printer, ChevronDown, FileText, Receipt, Loader2 } from "lucide-react";
+import WhatsAppIcone from "@/components/shared/WhatsAppIcone";
 import { Button } from "@/components/ui/button";
 import { printEscPosUSB } from "@/lib/webusb-print";
 import {
@@ -60,7 +61,7 @@ export default function ImprimirPedidoButton({ pedido }: { pedido: PedidoPrintDa
     setAberto(false);
     setImprimindo(true);
     setErro("");
-    try { await enviarPedidoWhatsAppPDF(pedido); }
+    try { const m = await enviarPedidoWhatsAppPDF(pedido); if (m) setErro(m); }
     catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível gerar o PDF do orçamento."); }
     finally { setImprimindo(false); }
   }
@@ -99,7 +100,7 @@ export default function ImprimirPedidoButton({ pedido }: { pedido: PedidoPrintDa
             onClick={whatsapp}
             className="flex w-full items-center gap-2 px-3 py-2 text-[13px] text-left text-foreground hover:bg-muted"
           >
-            <MessageCircle className="w-4 h-4 text-emerald-500" />
+            <WhatsAppIcone className="text-[#25D366]" />
             <span>
               Enviar por WhatsApp
               <span className="block text-[11px] text-muted-foreground">orçamento em PDF para o cliente</span>

@@ -52,7 +52,8 @@
       "feat/pdv-config-saida-whatsapp-pdf": false,
       "fix/pdv-fila-data-a4-preco": false,
       "feat/pdv-trocar-saida": false,
-      "feat/pdv-encaminhar-pdf-whatsapp": false
+      "feat/pdv-encaminhar-pdf-whatsapp": false,
+      "feat/pdv-pdf-painel-whatsapp": false
     }
   },
   "crons": [

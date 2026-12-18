@@ -77,20 +77,20 @@ export async function POST(req: NextRequest) {
   }
 
   const cliente = candidatos.length === 1 || (porTelefone && candidatos.length > 0) ? candidatos[0] : null;
-  let pedidos: { numero: string; data: string; total: number; status: string; pdvNumero: string | null }[] = [];
+  let pedidos: { id: string; numero: string; data: string; total: number; status: string; pdvNumero: string | null }[] = [];
   let aberto = { titulos: 0, valor: 0, vencidos: 0 };
   if (cliente) {
     const [ps, crs] = await Promise.all([
       db.pedidoVenda.findMany({
         where: { empresaId, clienteId: cliente.id }, orderBy: { dataEmissao: "desc" }, take: 5,
-        select: { numero: true, pdvNumero: true, dataEmissao: true, valorTotal: true, status: true },
+        select: { id: true, numero: true, pdvNumero: true, dataEmissao: true, valorTotal: true, status: true },
       }),
       db.contaReceber.findMany({
         where: { empresaId, clienteId: cliente.id, status: { in: ["ABERTA", "PARCIAL", "VENCIDA"] } },
         select: { valorOriginal: true, valorPago: true, status: true, dataVencimento: true },
       }),
     ]);
-    pedidos = ps.map((x) => ({ numero: x.numero, pdvNumero: x.pdvNumero, data: x.dataEmissao.toISOString(), total: decimalToNumber(x.valorTotal), status: x.status }));
+    pedidos = ps.map((x) => ({ id: x.id, numero: x.numero, pdvNumero: x.pdvNumero, data: x.dataEmissao.toISOString(), total: decimalToNumber(x.valorTotal), status: x.status }));
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     aberto = crs.reduce((s, t) => ({
       titulos: s.titulos + 1,

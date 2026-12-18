@@ -107,6 +107,7 @@
   async function buscarAnexo() {
     const a = await chrome.runtime.sendMessage({ tipo: "anexo-pendente" }).catch(() => null);
     if (!a || !a.pdf) return;
+    if (a.aqui && window.PDV_SELETORES.caixaDeTexto()) return colar(a); // do painel: na conversa aberta
     if (!a.telefone) return encaminhar(a);
     const caixa = await esperar(() => window.PDV_SELETORES.caixaDeTexto(), 60000);
     if (caixa) await colar(a);

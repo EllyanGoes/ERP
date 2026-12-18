@@ -137,7 +137,7 @@ function ItensPendentes({ dados, aviso, recarregar }: {
       const res = await fetch("/api/pdv/expedicao/saida", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: i.id, saida }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { aviso(j.error ?? "Não foi possível trocar a saída."); return; }
-      aviso(j.data?.aviso ?? `${i.produto.descricao} (${i.pedido.codigo ?? i.pedido.numero}): saída trocada para ${ROTULO_SAIDA[saida]}.`);
+      aviso(j.data?.aviso ?? `${i.produto.descricao} (${i.pedido.numero}): saída trocada para ${ROTULO_SAIDA[saida]}.`);
       await recarregar();
     } catch { aviso("Sem internet: não foi possível trocar a saída."); }
     finally { setTrocando(null); }
@@ -202,7 +202,7 @@ function ItensPendentes({ dados, aviso, recarregar }: {
                         options={OPCOES_SAIDA}
                         onChange={(v) => { if (v === "AGORA") setConfirmarAgora(i); else void trocarSaida(i, v); }} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 font-semibold">{i.pedido.codigo ?? i.pedido.numero}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5"><span className="block font-semibold">{i.pedido.numero}</span>{i.pedido.codigo && i.pedido.codigo !== i.pedido.numero && <span className="block text-xs text-muted-foreground">{i.pedido.codigo}</span>}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 tabular-nums text-muted-foreground">{diaIso(i.vendidoEm.slice(0, 10))}</td>
                     <td className="px-3 py-1.5">{i.cliente.nome}</td>
                     <td className="px-3 py-1.5 text-muted-foreground">{[i.cliente.endereco, i.cliente.bairro].filter(Boolean).join(" · ") || "–"}</td>
@@ -236,7 +236,7 @@ function ItensPendentes({ dados, aviso, recarregar }: {
       )}
       {confirmarAgora && (
         <Popup titulo="Leva agora" fechar={() => setConfirmarAgora(null)}>
-          <p>O cliente já levou {qtd(confirmarAgora.saldo)} {confirmarAgora.produto.un} de {confirmarAgora.produto.descricao} ({confirmarAgora.pedido.codigo ?? confirmarAgora.pedido.numero})?</p>
+          <p>O cliente já levou {qtd(confirmarAgora.saldo)} {confirmarAgora.produto.un} de {confirmarAgora.produto.descricao} ({confirmarAgora.pedido.numero})?</p>
           <p className="mt-2 text-sm text-muted-foreground">Se o pedido já foi faturado ou recebido, a saída do estoque é registrada agora. Senão, o caixa dá a saída ao receber.</p>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConfirmarAgora(null)}>Cancelar</Button>
@@ -275,7 +275,7 @@ function GerarEntrega({ itens, quantidades, locais, fechar, gerou }: {
       <ul className="mb-4 max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border text-sm">
         {itens.map((i) => (
           <li key={i.id} className="flex items-center gap-3 px-3 py-1.5">
-            <span className="font-semibold">{i.pedido.codigo ?? i.pedido.numero}</span>
+            <span className="font-semibold">{i.pedido.numero}</span>{i.pedido.codigo && i.pedido.codigo !== i.pedido.numero && <span className="text-muted-foreground"> · {i.pedido.codigo}</span>}
             <span className="min-w-0 flex-1 truncate">{i.cliente.nome} · {i.produto.descricao}</span>
             <span className={cn("whitespace-nowrap font-semibold tabular-nums", invalidos.includes(i) && "text-danger")}>{qtd(quantidades[i.id] ?? 0)} {i.produto.un}</span>
           </li>
@@ -341,7 +341,7 @@ function Entregas({ lista, aviso, recarregar }: { lista: Saida[] | null; aviso: 
       <article key={s.id} className="space-y-3 rounded-xl border border-border bg-card p-4">
         <header className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <p className="text-lg font-bold text-foreground">{s.pedido.codigo ?? s.pedido.numero} <span className="text-sm font-normal text-muted-foreground">· {s.numero}</span></p>
+            <p className="text-lg font-bold text-foreground">{s.pedido.numero} <span className="text-sm font-normal text-muted-foreground">· {[s.pedido.codigo !== s.pedido.numero ? s.pedido.codigo : null, s.numero].filter(Boolean).join(" · ")}</span></p>
             <p className="text-sm text-foreground">{s.cliente.nome}</p>
             {s.tipo === "ENTREGA" && s.cliente.endereco && <p className="text-xs text-muted-foreground">{s.cliente.endereco}{s.cliente.telefone ? ` · ${s.cliente.telefone}` : ""}</p>}
           </div>
@@ -428,7 +428,7 @@ function Entregas({ lista, aviso, recarregar }: { lista: Saida[] | null; aviso: 
                       const tudo = s.itens.every((i) => conferido[i.id]);
                       return (
                         <tr key={s.id} className="align-top">
-                          <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{s.pedido.codigo ?? s.pedido.numero}<span className="block text-xs font-normal text-muted-foreground">{s.numero}</span></th>
+                          <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{s.pedido.numero}<span className="block text-xs font-normal text-muted-foreground">{[s.pedido.codigo !== s.pedido.numero ? s.pedido.codigo : null, s.numero].filter(Boolean).join(" · ")}</span></th>
                           <td className="px-3 py-2">{s.cliente.nome}
                             {s.tipo === "ENTREGA" && s.cliente.endereco && <span className="block text-xs text-muted-foreground">{s.cliente.endereco}{s.cliente.telefone ? ` · ${s.cliente.telefone}` : ""}</span>}
                           </td>
@@ -530,7 +530,7 @@ function Cargas({ lista, motoristas, aviso, recarregar }: { lista: Saida[] | nul
                 {soltas.map((s) => (
                   <tr key={s.id} className={cn(marcadas[s.id] && "bg-blue-50 dark:bg-blue-500/10")}>
                     <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Selecionar ${s.numero}`} className="h-4 w-4" checked={!!marcadas[s.id]} onChange={(e) => setMarcadas((m) => ({ ...m, [s.id]: e.target.checked }))} /></td>
-                    <td className="whitespace-nowrap px-3 py-1.5 font-semibold">{s.pedido.codigo ?? s.pedido.numero} <span className="font-normal text-muted-foreground">· {s.numero}</span></td>
+                    <td className="whitespace-nowrap px-3 py-1.5"><span className="block font-semibold">{s.pedido.numero}</span><span className="block text-xs text-muted-foreground">{[s.pedido.codigo !== s.pedido.numero ? s.pedido.codigo : null, s.numero].filter(Boolean).join(" · ")}</span></td>
                     <td className="whitespace-nowrap px-3 py-1.5 tabular-nums">{s.dataEntrega ? diaIso(s.dataEntrega) : "–"}</td>
                     <td className="px-3 py-1.5">{s.cliente.nome}</td>
                     <td className="px-3 py-1.5 text-muted-foreground">{s.cliente.endereco ?? "–"}</td>
@@ -558,7 +558,7 @@ function Cargas({ lista, motoristas, aviso, recarregar }: { lista: Saida[] | nul
                   <li key={s.id} className="flex items-start gap-3 px-3 py-2">
                     <span className="w-5 font-bold tabular-nums text-muted-foreground">{i + 1}</span>
                     <div className="min-w-0 flex-1">
-                      <p><span className="font-semibold">{s.cliente.nome}</span> <span className="text-muted-foreground">· {s.pedido.codigo ?? s.pedido.numero} · {s.numero}</span></p>
+                      <p><span className="font-semibold">{s.cliente.nome}</span> <span className="text-muted-foreground">· {s.pedido.numero}{s.pedido.codigo && s.pedido.codigo !== s.pedido.numero ? ` · ${s.pedido.codigo}` : ""} · {s.numero}</span></p>
                       {s.cliente.endereco && <p className="text-xs text-muted-foreground">{s.cliente.endereco}</p>}
                       <p className="text-xs">{s.itens.map((x) => `${qtd(x.quantidade)} ${x.un} ${x.descricao}`).join("; ")}</p>
                     </div>
@@ -667,7 +667,7 @@ function CarregarCarga({ carga, fechar, feito }: { carga: Carga; fechar: () => v
 function imprimirRomaneio(c: Carga) {
   const w = window.open("", "_blank", "width=900,height=700");
   if (!w) return;
-  const linhas = c.entregas.map((s, i) => `<tr><td>${i + 1}</td><td><b>${esc(s.cliente.nome)}</b><br><small>${esc(s.cliente.endereco ?? "")}${s.cliente.telefone ? ` · ${esc(s.cliente.telefone)}` : ""}</small></td><td>${esc(s.pedido.codigo ?? s.pedido.numero)}<br><small>${esc(s.numero)}</small></td><td>${s.itens.map((x) => `${qtd(x.quantidade)} ${esc(x.un)} ${esc(x.descricao)}`).join("<br>")}</td><td style="width:140px"></td></tr>`).join("");
+  const linhas = c.entregas.map((s, i) => `<tr><td>${i + 1}</td><td><b>${esc(s.cliente.nome)}</b><br><small>${esc(s.cliente.endereco ?? "")}${s.cliente.telefone ? ` · ${esc(s.cliente.telefone)}` : ""}</small></td><td>${esc(s.pedido.numero)}<br><small>${esc([s.pedido.codigo !== s.pedido.numero ? s.pedido.codigo : null, s.numero].filter(Boolean).join(" · "))}</small></td><td>${s.itens.map((x) => `${qtd(x.quantidade)} ${esc(x.un)} ${esc(x.descricao)}`).join("<br>")}</td><td style="width:140px"></td></tr>`).join("");
   w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Romaneio ${esc(c.motorista)}</title><style>body{font:13px system-ui,sans-serif;margin:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#eee}small{color:#555}</style></head><body><h2>Romaneio de carga</h2><p>Motorista: <b>${esc(c.motorista)}</b> · Placa: <b>${esc(c.placa ?? "–")}</b> · Data: <b>${c.data ? diaIso(c.data) : "–"}</b></p><table><thead><tr><th>#</th><th>Cliente</th><th>Pedido</th><th>Itens</th><th>Recebido por</th></tr></thead><tbody>${linhas}</tbody></table></body></html>`);
   w.document.close(); w.focus(); w.print();
 }

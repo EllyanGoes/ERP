@@ -219,17 +219,21 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
  * e baixa o PDF para arrastar na conversa. A aba abre já no clique (antes de
  * gerar o PDF), senão o bloqueador de pop-up do navegador a barra.
  */
-export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void> {
+/** Devolve "" quando deu certo, ou o aviso para mostrar (a extensão falhou e o PDF foi baixado). */
+export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<string> {
   const texto = buildPedidoWhatsAppText(p);
   const tel = telWhatsApp(p.cliente.telefone);
   const computador = !ehCelular();
   const versao = computador ? await versaoDaExtensao() : null;
+  let falhaExtensao = "";
   if (versao) {
     const { blob, nome } = await gerarPedidoPDFBlob(p);
     // 1.2+: sem telefone, o vendedor escolhe o contato no WhatsApp (encaminhar); o do cadastro vai como sugestão.
     // 1.1 colaria na conversa que estiver aberta: segue abrindo a do cliente.
     const encaminhar = versaoMaiorOuIgual(versao, "1.2.0");
-    if (await anexarPelaExtensao({ telefone: encaminhar ? "" : tel, sugestao: tel, pedido: p.numero, texto, arquivo: nome, pdf: await emBase64(blob) })) return;
+    const r = await anexarPelaExtensao({ telefone: encaminhar ? "" : tel, sugestao: tel, pedido: p.numero, texto, arquivo: nome, pdf: await emBase64(blob) });
+    if (r.ok) return "";
+    falhaExtensao = `A extensão do WhatsApp não anexou o PDF (${r.erro || "sem resposta"}). O PDF foi baixado: arraste-o para a conversa.`;
   }
   const janela = computador ? window.open("about:blank", "_blank") : null;
   let gerado: { blob: Blob; nome: string };
@@ -243,10 +247,10 @@ export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void>
     if (typeof navigator.share === "function" && nav.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file], text: texto, title: nome });
-        return;
+        return "";
       } catch (e) {
         // usuário cancelou o compartilhamento → não cai no fallback
-        if (e instanceof DOMException && e.name === "AbortError") return;
+        if (e instanceof DOMException && e.name === "AbortError") return "";
       }
     }
   }
@@ -260,12 +264,13 @@ export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void>
   const destino = linkWhatsApp(tel, texto, computador);
   if (janela && !janela.closed) janela.location.href = destino;
   else window.open(destino, "_blank");
+  return falhaExtensao;
 }
 
 // ── Extensão "PDV no WhatsApp" (extensao-whatsapp/ponte.js) ─────────────────
 /** Versão da extensão que responde na página do PDV (1.1+ anexa o PDF; 1.2+ encaminha), ou null. */
 function versaoDaExtensao(): Promise<string | null> {
-  return conversar({ tipo: "pdv-ext-ping" }, "pdv-ext-pong", 400).then((r) => (r ? String((r as { versao?: string }).versao ?? "1.1.0") : null));
+  return conversar({ tipo: "pdv-ext-ping" }, "pdv-ext-pong", 1200).then((r) => (r ? String((r as { versao?: string }).versao ?? "1.1.0") : null));
 }
 
 function versaoMaiorOuIgual(a: string, b: string): boolean {
@@ -275,13 +280,13 @@ function versaoMaiorOuIgual(a: string, b: string): boolean {
 }
 
 /** Entrega o PDF à extensão, que abre a conversa e anexa. false = não deu (cai no download). */
-function anexarPelaExtensao(d: { telefone: string; sugestao?: string; pedido?: string; texto: string; arquivo: string; pdf: string }): Promise<boolean> {
-  return conversar({ tipo: "pdv-ext-anexo", ...d }, "pdv-ext-anexo-ok", 5000).then((r) => !!r?.ok);
+function anexarPelaExtensao(d: { telefone: string; sugestao?: string; pedido?: string; texto: string; arquivo: string; pdf: string }): Promise<{ ok: boolean; erro?: string }> {
+  return conversar({ tipo: "pdv-ext-anexo", ...d }, "pdv-ext-anexo-ok", 15000).then((r) => ({ ok: !!r?.ok, erro: r ? r.erro : "a extensão não respondeu em 15 s" }));
 }
 
-function conversar(msg: Record<string, unknown>, resposta: string, ms: number): Promise<{ ok?: boolean; versao?: string } | null> {
+function conversar(msg: Record<string, unknown>, resposta: string, ms: number): Promise<{ ok?: boolean; versao?: string; erro?: string } | null> {
   return new Promise((pronto) => {
-    const fim = (v: { ok?: boolean; versao?: string } | null) => { clearTimeout(t); window.removeEventListener("message", ouvir); pronto(v); };
+    const fim = (v: { ok?: boolean; versao?: string; erro?: string } | null) => { clearTimeout(t); window.removeEventListener("message", ouvir); pronto(v); };
     const ouvir = (e: MessageEvent) => { if (e.source === window && e.data?.tipo === resposta) fim(e.data); };
     const t = setTimeout(() => fim(null), ms);
     window.addEventListener("message", ouvir);
@@ -297,3 +302,18 @@ function emBase64(blob: Blob): Promise<string> {
     r.readAsDataURL(blob);
   });
 }
+
+/**
+ * Painel da extensão › "PDF" de um pedido: a extensão pede à aba do PDV, que
+ * gera o mesmo PDF do botão do PDV e devolve em base64 (a extensão anexa na
+ * conversa aberta do WhatsApp Web).
+ */
+export async function pdfParaExtensao(pedidoId: string): Promise<{ pdf: string; arquivo: string; texto: string; pedido: string }> {
+  const res = await fetch(`/api/pdv/extensao/pedido-print?id=${encodeURIComponent(pedidoId)}`, { cache: "no-store" });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error ?? "Não consegui abrir o pedido.");
+  const p = j.data as PedidoPrintData;
+  const { blob, nome } = await gerarPedidoPDFBlob(p);
+  return { pdf: await emBase64(blob), arquivo: nome, texto: buildPedidoWhatsAppText(p), pedido: p.numero };
+}
+

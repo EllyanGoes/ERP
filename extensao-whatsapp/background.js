@@ -43,7 +43,33 @@ async function anexar(dados) {
   }
 }
 
+// Painel › PDF de um pedido: a aba do PDV gera o PDF (abre uma em segundo plano
+// se não houver) e ele é anexado na conversa ABERTA no WhatsApp Web.
+async function abaDoPdv() {
+  const erp = await erpAtual();
+  const [aba] = await chrome.tabs.query({ url: `${erp}/balcao*` });
+  if (aba) return aba;
+  const nova = await chrome.tabs.create({ url: `${erp}/balcao`, active: false });
+  await new Promise((pronto) => {
+    const fim = setTimeout(pronto, 20000);
+    const ouvir = (id, info) => { if (id === nova.id && info.status === "complete") { clearTimeout(fim); chrome.tabs.onUpdated.removeListener(ouvir); pronto(); } };
+    chrome.tabs.onUpdated.addListener(ouvir);
+  });
+  return nova;
+}
+
+async function pdfDoPedido(pedidoId) {
+  const aba = await abaDoPdv();
+  const r = await chrome.tabs.sendMessage(aba.id, { tipo: "pdv-ext-gerar-pdf", pedidoId });
+  if (!r || !r.ok) throw new Error((r && r.erro) || "o PDV não gerou o PDF");
+  await anexar({ telefone: "", aqui: true, pedido: r.pedido, texto: r.texto, arquivo: r.arquivo, pdf: r.pdf });
+}
+
 chrome.runtime.onMessage.addListener((msg, de, responder) => {
+  if (msg && msg.tipo === "pdf-do-pedido") {
+    pdfDoPedido(String(msg.pedidoId || "")).then(() => responder({ ok: true }), (e) => responder({ ok: false, erro: String(e?.message || e) }));
+    return true;
+  }
   if (!msg) return;
   if (msg.tipo === "anexar") {
     anexar(msg.dados).then(() => responder({ ok: true }), (e) => responder({ ok: false, erro: String(e?.message || e) }));
