@@ -17,7 +17,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
 import { diaSP, round2 } from "@/lib/pdv/calculo";
 import { cn, formatBRL } from "@/lib/utils";
-import { Download, Monitor, Settings } from "lucide-react";
+import { Download, Monitor, Search, Settings } from "lucide-react";
 import DetalhePedidoErp, { Bolinha, EVENTO_MUDOU, LegendaStatus } from "@/components/pdv/DetalhePedidoErp";
 import type { StatusPdv } from "@/lib/pdv/status";
 
@@ -61,9 +61,33 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
   const soma = (xs: Pedido[]) => round2(xs.reduce((s, p) => s + p.total, 0));
   const recebidos = validos.filter((p) => p.situacao === "RECEBIDO");
   const hoje = dia === diaSP(new Date());
+  // No programa do PDV: mesmo formato de "Deste aparelho" (busca + data, tabela compacta).
+  const [busca, setBusca] = useState("");
+  const sa = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const termos = sa(busca).split(/\s+/).filter(Boolean);
+  const lista = (d?.pedidos ?? []).filter((p) => { const t = sa([p.numero, p.pdvNumero, p.cliente, p.emitidoPor].filter(Boolean).join(" ")); return termos.every((x) => t.includes(x)); });
+  const th = noPrograma ? "px-3 py-2 font-semibold" : "px-4 py-3 font-medium";
+  const td = noPrograma ? "px-3 py-2" : "px-4 py-3";
 
   return (
-    <div className="pb-10">
+    <div className={noPrograma ? "w-full space-y-5 p-4 pt-2 sm:p-6 sm:pt-2" : "pb-10"}>
+      {noPrograma ? (
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <p className="text-muted-foreground">
+            {hoje ? "Pedidos de todos os aparelhos da loja hoje." : "Pedidos de todos os aparelhos da loja no dia escolhido."}
+            {validos.length > 0 && ` ${validos.length === 1 ? "1 pedido" : `${validos.length} pedidos`} · vendido ${formatBRL(soma(validos))} · recebido ${formatBRL(soma(recebidos))}.`}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <DatePicker value={dia} onChange={(v) => setDia(v || diaSP(new Date()))} className="w-40" />
+            <label className="relative">
+              <span className="sr-only">Buscar pedido</span>
+              <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} autoComplete="off" placeholder="Buscar nº ou cliente"
+                className="block h-10 w-72 rounded-lg border border-input bg-background pl-9 pr-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            </label>
+          </div>
+        </div>
+      ) : (
       <PageHeader
         title="Pedidos do dia"
         subtitle={hoje ? "O que saiu do balcão hoje. Os pedidos feitos sem internet aparecem quando o aparelho reconecta." : "O que saiu do balcão no dia escolhido."}
@@ -77,7 +101,8 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
           </div>
         }
       />
-      <div className="space-y-5 px-8">
+      )}
+      <div className={noPrograma ? "space-y-5" : "space-y-5 px-8"}>
         <Guardado quando={guardado} />
         {erro && <p role="alert" className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
         {d && !d.configurado && (
@@ -90,37 +115,39 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
         {d && d.pedidos.length === 0 && <p className="py-10 text-muted-foreground">Nenhum pedido do balcão {hoje ? "hoje" : "neste dia"}.</p>}
         {d && d.pedidos.length > 0 && (
           <>
-            <dl className="flex flex-wrap gap-x-10 gap-y-3">
+            {!noPrograma && <dl className="flex flex-wrap gap-x-10 gap-y-3">
               {([["Pedidos", String(validos.length)], ["Vendido", formatBRL(soma(validos))], ["Recebido", formatBRL(soma(recebidos))], ["Falta receber", formatBRL(round2(soma(validos) - soma(recebidos)))]] as const).map(([r, v]) => (
                 <div key={r}><dt className="text-sm text-muted-foreground">{r}</dt><dd className="text-2xl font-bold tabular-nums">{v}</dd></div>
               ))}
-            </dl>
+            </dl>}
             <div className="overflow-x-auto rounded-xl border border-border bg-card">
-              <table className="w-full min-w-[860px] text-sm">
+              <table className="w-full min-w-[860px] text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border text-left text-muted-foreground">
-                    <th scope="col" className="w-10 px-4 py-3 font-medium"><span className="sr-only">Status</span></th>
-                    {["Hora", "Pedido", "Cliente", "Emitido por", "Pagamento", "Entrega"].map((t) => <th key={t} scope="col" className="px-4 py-3 font-medium">{t}</th>)}
-                    <th scope="col" className="px-4 py-3 text-right font-medium">Total</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Situação</th>
+                  <tr className={cn("border-b border-border text-left text-muted-foreground", noPrograma && "bg-muted text-xs")}>
+                    <th scope="col" className={cn("w-8", th)}><span className="sr-only">Status</span></th>
+                    {(noPrograma ? ["Pedido", "Emissão", "Cliente", "Emitido por", "Pagamento", "Entrega"] : ["Hora", "Pedido", "Cliente", "Emitido por", "Pagamento", "Entrega"]).map((t) => <th key={t} scope="col" className={th}>{t}</th>)}
+                    <th scope="col" className={cn(th, "text-right")}>Total</th>
+                    <th scope="col" className={th}>Situação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {d.pedidos.map((p) => (
+                  {lista.length === 0 && <tr><td colSpan={9} className={cn(td, "text-muted-foreground")}>Nada encontrado para “{busca.trim()}”.</td></tr>}
+                  {lista.map((p) => (
                     <tr key={p.id} className={cn(p.situacao === "CANCELADO" && "text-muted-foreground", noPrograma && !p.id.includes(":") && "cursor-pointer hover:bg-muted/40")}
                       onClick={noPrograma && !p.id.includes(":") ? () => setAberto(p.id) : undefined} title={noPrograma && !p.id.includes(":") ? "Ver o pedido" : undefined}>
-                      <td className="px-4 py-3">{p.status && <Bolinha status={p.status} />}</td>
-                      <td className="px-4 py-3 tabular-nums">{new Date(p.hora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</td>
-                      <td className="whitespace-nowrap px-4 py-3 font-semibold">
+                      <td className={td}>{p.status && <Bolinha status={p.status} />}</td>
+                      {!noPrograma && <td className={cn(td, "tabular-nums")}>{new Date(p.hora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</td>}
+                      <td className={cn(td, "whitespace-nowrap font-semibold", noPrograma && "font-bold")}>
                         {canAccess("comercial") && !noPrograma ? <Link href={`/pedidos-venda/${p.id}`} className="text-info hover:underline">{p.numero}</Link> : p.numero}
-                        <span className="block font-normal text-muted-foreground">{p.pdvNumero}{p.whatsapp && ", WhatsApp"}{p.aEnviar && ", falta enviar"}</span>
+                        <span className={cn("block font-normal text-muted-foreground", noPrograma && "text-xs")}>{p.pdvNumero}{p.whatsapp && ", WhatsApp"}{p.aEnviar && ", falta enviar"}</span>
                       </td>
-                      <td className="px-4 py-3">{p.cliente}</td>
-                      <td className="px-4 py-3">{p.emitidoPor}</td>
-                      <td className="px-4 py-3">{p.forma ?? "A prazo"}</td>
-                      <td className="px-4 py-3">{p.entrega}</td>
-                      <td className={cn("whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums", p.situacao === "CANCELADO" && "line-through")}>{formatBRL(p.total)}</td>
-                      <td className="px-4 py-3"><span className={cn("whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold", SITUACAO[p.situacao][1])}>{SITUACAO[p.situacao][0]}</span></td>
+                      {noPrograma && <td className={cn(td, "whitespace-nowrap tabular-nums text-muted-foreground")}>{new Date(p.hora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</td>}
+                      <td className={td}>{p.cliente}</td>
+                      <td className={cn(td, noPrograma && "text-muted-foreground")}>{p.emitidoPor}</td>
+                      <td className={cn(td, noPrograma && "text-muted-foreground")}>{p.forma ?? "A prazo"}</td>
+                      <td className={cn(td, noPrograma && "text-muted-foreground")}>{p.entrega}</td>
+                      <td className={cn(td, "whitespace-nowrap text-right font-semibold tabular-nums", p.situacao === "CANCELADO" && "line-through")}>{formatBRL(p.total)}</td>
+                      <td className={td}><span className={cn("whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold", SITUACAO[p.situacao][1])}>{SITUACAO[p.situacao][0]}</span></td>
                     </tr>
                   ))}
                 </tbody>

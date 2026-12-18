@@ -123,8 +123,8 @@ function Vendas({ titulo, vendas, carregando, conectado, sigla, mostrarCliente }
   );
 }
 
-/** Uma linha sob o cliente: crédito, em aberto e última compra. "Consultar" abre os detalhes (Shift+F3). */
-export function ResumoCliente({ dados, clienteId, historico, conectado }: { dados: PdvDados; clienteId: string; historico: PdvHistorico | null; conectado: boolean }) {
+/** Sob o cliente, só o botão "Consultar" (Shift+F3): crédito, em aberto e últimos pedidos ficam no popup. */
+export function ResumoCliente({ dados, clienteId, conectado }: { dados: PdvDados; clienteId: string; historico: PdvHistorico | null; conectado: boolean }) {
   const [consulta, setConsulta] = useState<PdvConsultaCliente | null>(null);
   const [aberto, setAberto] = useState(false);
   const consumidor = clienteId === CONSUMIDOR_FINAL_ID;
@@ -149,19 +149,10 @@ export function ResumoCliente({ dados, clienteId, historico, conectado }: { dado
 
   if (consumidor) return <p className="mt-1.5 h-5 text-xs text-muted-foreground">Consumidor final: sem consulta de crédito.</p>;
   const c = dados.clientes.find((x) => x.id === clienteId);
-  const h = historico?.clientes[clienteId];
-  const emAberto = consulta?.aberto ?? h?.aberto ?? null;
-  const vencido = consulta?.vencido ?? h?.vencido ?? 0;
-  const ultima = consulta?.pedidos[0]?.data ?? h?.ultima ?? null;
   const credito = dados.permiteCredito ? c?.credito ?? 0 : 0;
   return (
     <>
       <p className="mt-1.5 flex h-5 flex-wrap items-center gap-x-3 overflow-hidden text-xs">
-        {credito > 0 && <span className="font-semibold text-green-700 dark:text-green-300">Crédito {formatBRL(credito)}</span>}
-        {emAberto == null ? <span className="text-muted-foreground">{conectado ? "Consultando…" : "Em aberto: sem internet"}</span>
-          : emAberto > 0 ? <span className={cn("font-semibold", vencido > 0 ? "text-danger" : "text-amber-800 dark:text-amber-200")}>Em aberto {formatBRL(emAberto)}{vencido > 0 && ` · vencido ${formatBRL(vencido)}`}</span>
-          : <span className="text-muted-foreground">Nada em aberto</span>}
-        {ultima && <span className="text-muted-foreground">Última compra {data(ultima)}</span>}
         <button type="button" onClick={() => setAberto(true)} className="font-semibold text-primary hover:underline">Consultar <kbd className="font-normal opacity-70">Shift+F3</kbd></button>
       </p>
       {aberto && <ConsultaCliente nome={c?.nome ?? "Cliente"} credito={credito} consulta={consulta} conectado={conectado} fechar={() => setAberto(false)} />}
