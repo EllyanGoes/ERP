@@ -139,3 +139,9 @@ Programa de Windows (`central/`, Go sem dependências) que um computador da loja
 - Celular: compartilhar nativo com o PDF anexado.
 - Computador com a extensão "PDV no WhatsApp" 1.1+ (`extensao-whatsapp/`): o PDV entrega o PDF à extensão (`ponte.js`), que abre a conversa do cliente no WhatsApp Web, cola o PDF e põe a mensagem na legenda. O vendedor confere e envia.
 - Sem a extensão: baixa o PDF e abre o WhatsApp Web com a mensagem (o arquivo é arrastado à mão).
+
+### Troca da saída do item (18/12)
+- Expedição › Itens pendentes: a etiqueta de saída virou seletor (Depósito / Entrega / Leva agora), com `pdv.expedicao.editar` (o admin passa).
+- Detalhe do pedido no PDV: coluna Saída; o admin troca mesmo com o pedido faturado.
+- Só troca o que não está em minuta ativa (o que já saiu se desfaz excluindo a minuta). Virar "Leva agora" num pedido faturado/recebido dá a saída na hora (minuta RETIRADA ENTREGUE), com confirmação na Expedição. `necessidadeEntrega` acompanha; o frete não muda.
+

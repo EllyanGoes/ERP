@@ -46,7 +46,7 @@ export async function faturarPedidoPdv(pedidoVendaId: string, perfil: string | n
  * saldo pode ficar negativo (o material já saiu com o cliente), como no
  * recebimento do caixa do PDV.
  */
-async function saidaLevaAgora(pedidoVendaId: string): Promise<void> {
+export async function saidaLevaAgora(pedidoVendaId: string): Promise<void> {
   const minuta = await db.$transaction(async (tx) => {
     // Trava o pedido: dois envios ao mesmo tempo não criam duas saídas.
     await tx.$executeRaw`SELECT id FROM "PedidoVenda" WHERE id = ${pedidoVendaId} FOR UPDATE`;

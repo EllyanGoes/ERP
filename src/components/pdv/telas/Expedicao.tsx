@@ -113,6 +113,9 @@ export default function Expedicao({ noPrograma = false }: { /** dentro do progra
   );
 }
 
+const ROTULO_SAIDA: Record<string, string> = { AGORA: "Leva agora", DEPOSITO: "Retira no depósito", ENTREGA: "Entrega" };
+const OPCOES_SAIDA = [{ value: "DEPOSITO", label: "Depósito" }, { value: "ENTREGA", label: "Entrega" }, { value: "AGORA", label: "Leva agora" }];
+
 // ── Itens pendentes ─────────────────────────────────────────────────────────
 
 function ItensPendentes({ dados, aviso, recarregar }: {
@@ -123,6 +126,22 @@ function ItensPendentes({ dados, aviso, recarregar }: {
   const [opcao, setOpcao] = usePersistedState("pdv.expedicao.pend.opcao", "");
   const [marcados, setMarcados] = useState<Record<string, number>>({}); // id → quantidade a entregar
   const [gerando, setGerando] = useState(false);
+  const [trocando, setTrocando] = useState<string | null>(null);
+  const [confirmarAgora, setConfirmarAgora] = useState<Pendente | null>(null);
+
+  const saidaDe = (i: Pendente) => (i.opcao === "ENTREGA" ? "ENTREGA" : i.levaAgora ? "AGORA" : "DEPOSITO");
+  async function trocarSaida(i: Pendente, saida: string) {
+    if (saida === saidaDe(i)) return;
+    setTrocando(i.id);
+    try {
+      const res = await fetch("/api/pdv/expedicao/saida", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: i.id, saida }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { aviso(j.error ?? "Não foi possível trocar a saída."); return; }
+      aviso(j.data?.aviso ?? `${i.produto.descricao} (${i.pedido.codigo ?? i.pedido.numero}): saída trocada para ${ROTULO_SAIDA[saida]}.`);
+      await recarregar();
+    } catch { aviso("Sem internet: não foi possível trocar a saída."); }
+    finally { setTrocando(null); }
+  }
 
   const itens = useMemo(() => dados?.itens ?? [], [dados]);
   const cidades = useMemo(() => Array.from(new Set(itens.map((i) => i.cliente.cidade).filter((c): c is string => !!c))).sort((a, b) => a.localeCompare(b, "pt-BR")), [itens]);
@@ -178,9 +197,10 @@ function ItensPendentes({ dados, aviso, recarregar }: {
                   <tr key={i.id} className={cn(on && "bg-blue-50 dark:bg-blue-500/10")}>
                     <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Selecionar ${i.produto.descricao} de ${i.cliente.nome}`} className="h-4 w-4" checked={on} onChange={(e) => marcar(i, e.target.checked)} /></td>
                     <td className="whitespace-nowrap px-3 py-1.5">
-                      <span className={cn("rounded-md px-2 py-0.5 text-xs font-semibold", i.opcao === "ENTREGA" ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" : i.levaAgora ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-100" : "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>
-                        {i.opcao === "ENTREGA" ? "Entrega" : i.levaAgora ? "Leva agora" : "Depósito"}
-                      </span>
+                      <SelectMenu value={saidaDe(i)} title={`Saída de ${i.produto.descricao}`} disabled={trocando === i.id || i.emEntrega > 0 || i.entregue > 0}
+                        triggerClassName={cn("h-7 w-32 rounded-md border-0 px-2 text-xs font-semibold", i.opcao === "ENTREGA" ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" : i.levaAgora ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-100" : "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}
+                        options={OPCOES_SAIDA}
+                        onChange={(v) => { if (v === "AGORA") setConfirmarAgora(i); else void trocarSaida(i, v); }} />
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 font-semibold">{i.pedido.codigo ?? i.pedido.numero}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 tabular-nums text-muted-foreground">{diaIso(i.vendidoEm.slice(0, 10))}</td>
@@ -213,6 +233,16 @@ function ItensPendentes({ dados, aviso, recarregar }: {
       {gerando && (
         <GerarEntrega itens={escolhidos} quantidades={marcados} locais={dados.locais} fechar={() => setGerando(false)}
           gerou={async (m) => { setGerando(false); setMarcados({}); aviso(m); await recarregar(); }} />
+      )}
+      {confirmarAgora && (
+        <Popup titulo="Leva agora" fechar={() => setConfirmarAgora(null)}>
+          <p>O cliente já levou {qtd(confirmarAgora.saldo)} {confirmarAgora.produto.un} de {confirmarAgora.produto.descricao} ({confirmarAgora.pedido.codigo ?? confirmarAgora.pedido.numero})?</p>
+          <p className="mt-2 text-sm text-muted-foreground">Se o pedido já foi faturado ou recebido, a saída do estoque é registrada agora. Senão, o caixa dá a saída ao receber.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirmarAgora(null)}>Cancelar</Button>
+            <Button autoFocus onClick={() => { const i = confirmarAgora; setConfirmarAgora(null); void trocarSaida(i, "AGORA"); }}>Sim, levou agora</Button>
+          </div>
+        </Popup>
       )}
     </div>
   );

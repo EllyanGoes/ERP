@@ -291,6 +291,9 @@ export type PdvOrcamentoLocal = {
 export type PdvPedidoErp = {
   id: string; numero: string; pdvNumero: string | null; status: StatusPdv; criadoPor: string | null; criadoEm: string;
   prazo: boolean; situacaoFinanceira: string; print: PedidoPrintData;
+  /** Saída de cada item, na ordem de print.itens (ausente = versão anterior do servidor). */
+  saidas?: { id: string; saida: PdvSaida; emMinuta: boolean }[];
+  podeTrocarSaida?: boolean;
   rascunho: {
     clienteId: string; vendedorId: string | null; tabelaPrecoId: string | null; condicaoId: string | null; forma: string;
     frete: number; cpfNota: string; comprador: string; desconto: number; observacoes: string; endereco: PdvEndereco;

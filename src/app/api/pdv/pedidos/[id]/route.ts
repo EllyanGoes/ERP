@@ -28,7 +28,13 @@ const COM_TUDO = {
   cliente: true,
   empresa: true,
   vendedor: { select: { nome: true } },
-  itens: { orderBy: { id: "asc" }, include: { item: { include: { unidade: { select: { sigla: true } } } } } },
+  itens: {
+    orderBy: { id: "asc" },
+    include: {
+      item: { include: { unidade: { select: { sigla: true } } } },
+      _count: { select: { minutaItens: { where: { minuta: { status: { not: "CANCELADA" } } } } } },
+    },
+  },
 } satisfies Prisma.PedidoVendaInclude;
 
 // Linhas que o ERP acrescenta às observações: não voltam para o campo do vendedor.
@@ -52,6 +58,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       id: p.id, numero: p.numero, pdvNumero: p.pdvNumero, status, criadoPor: p.criadoPor, criadoEm: p.createdAt,
       prazo: p.necessidadePagamento === "A_PRAZO", situacaoFinanceira: p.statusFinanceiro,
       print: pedidoPrintData(p),
+      // Saída de cada item (mesma ordem do print). Admin troca no detalhe; o que já está em minuta, não.
+      saidas: p.itens.map((i) => ({ id: i.id, saida: (i.pdvSaida ?? "AGORA") as "AGORA" | "DEPOSITO" | "ENTREGA", emMinuta: i._count.minutaItens > 0 })),
+      podeTrocarSaida: auth.session.perfil === "ADMIN" && p.status !== "CANCELADO",
       // Para reabrir no PDV (só serve com o pedido em aberto).
       rascunho: {
         clienteId: p.clienteId, vendedorId: p.vendedorId, tabelaPrecoId: p.tabelaPrecoId, condicaoId: p.condicaoPagamentoId,
