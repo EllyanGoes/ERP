@@ -23,6 +23,7 @@ export async function GET() {
 
 const schema = z.object({
   naturezaFinanceiraId: z.string().min(1, "Escolha a natureza financeira"),
+  naturezaRevendaId: z.string().min(1).nullable().default(null),
   tabelaPrecoId: z.string().min(1).nullable(),
   condicaoVistaId: z.string().min(1, "Escolha a condição à vista"),
   condicaoPrazoId: z.string().min(1).nullable(),
@@ -43,12 +44,12 @@ export async function PUT(req: NextRequest) {
   const empresaId = empresaDaSessao(auth.session);
 
   const [nat, tab, cond] = await Promise.all([
-    db.naturezaFinanceira.count({ where: { id: d.naturezaFinanceiraId, empresaId, tipo: "ENTRADA" } }),
+    db.naturezaFinanceira.count({ where: { id: { in: [d.naturezaFinanceiraId, d.naturezaRevendaId].filter((v): v is string => !!v) }, empresaId, tipo: "ENTRADA" } }),
     d.tabelaPrecoId ? db.tabelaPreco.count({ where: { id: d.tabelaPrecoId, empresaId } }) : 1,
     db.condicaoPagamento.count({ where: { id: { in: [d.condicaoVistaId, d.condicaoPrazoId].filter((v): v is string => !!v) } } }),
   ]);
   const condEsperadas = new Set([d.condicaoVistaId, d.condicaoPrazoId].filter(Boolean)).size;
-  if (!nat || !tab || cond !== condEsperadas) return erro("Um dos cadastros escolhidos não pertence a esta empresa", 422);
+  if (nat !== new Set([d.naturezaFinanceiraId, d.naturezaRevendaId].filter(Boolean)).size || !tab || cond !== condEsperadas) return erro("Um dos cadastros escolhidos não pertence a esta empresa", 422);
 
   const dados = { ...d, atualizadoPor: auth.session.nome };
   const config = await db.pdvConfig.upsert({ where: { empresaId }, update: dados, create: { empresaId, ...dados } });

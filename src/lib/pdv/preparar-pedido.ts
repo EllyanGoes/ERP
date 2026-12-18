@@ -88,7 +88,7 @@ export async function prepararPedidoPdv(p: BasePedido, quem: SessionPayload, emp
   const [condicao, cliente, itens, vendedor, precos] = await Promise.all([
     condicaoId ? db.condicaoPagamento.findFirst({ where: { id: condicaoId, ...(condicaoId === config?.condicaoVistaId ? {} : { ativo: true, pagamentoAntecipado: false }) }, select: { id: true, nome: true } }) : null,
     db.cliente.findUnique({ where: { id: p.clienteId }, select: { id: true, status: true } }),
-    db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, descricao: true, precoVenda: true, ativo: true, vendavel: true } }),
+    db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, descricao: true, precoVenda: true, ativo: true, vendavel: true, categoriaEstoque: true } }),
     // Vendedor escolhido no pedido; sem escolha (aparelho antigo), o do usuário.
     (p.vendedorId ? db.vendedor.findFirst({ where: { id: p.vendedorId, ativo: true }, select: { id: true } }) : Promise.resolve(null))
       .then((v) => v ?? db.vendedor.findUnique({ where: { usuarioId: quem.sub }, select: { id: true } })),
@@ -173,8 +173,14 @@ export async function prepararPedidoPdv(p: BasePedido, quem: SessionPayload, emp
   const nota = acima.length > 0 ? `Preço acima da tabela: ${acima.map((i) => i.descricao).join(", ")}.` : "";
   const avisoFinal = [aviso && p.prazo && !p.recebimento && p.faturar !== false ? `${aviso} ${NAO_FATUROU}` : aviso, nota].filter(Boolean).join(" ") || null;
 
+  // Natureza: revenda (mercadoria comprada para vender) ou a padrão (produção).
+  // Pedido misto fica com a natureza do que tem mais valor.
+  const revenda = new Set(itens.filter((i) => i.categoriaEstoque === "MERCADORIA").map((i) => i.id));
+  const valorRevenda = linhas.reduce((s, l, i) => s + (revenda.has(p.itens[i].itemId) ? l.valorTotal : 0), 0);
+  const naturezaId = config.naturezaRevendaId && valorRevenda > valorItens / 2 ? config.naturezaRevendaId : config.naturezaFinanceiraId!;
+
   return {
-    config, condicao, tabelaPrecoId, vendedor, conversa, temEntrega, saidas, frete, cpfNota, valorItens, valor, credito, pagamentos,
+    naturezaId, config, condicao, tabelaPrecoId, vendedor, conversa, temEntrega, saidas, frete, cpfNota, valorItens, valor, credito, pagamentos,
     linhas, porItem, faturar, avisoFinal,
   };
 }
