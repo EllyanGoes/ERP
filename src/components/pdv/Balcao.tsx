@@ -62,7 +62,10 @@ type Linha = {
   /** Como o item sai: leva na hora, retira no depósito ou entrega. */
   saida: PdvSaida;
 };
-/** Venda aberta por PDV › WhatsApp › "Fazer pedido no Balcão" (/balcao?wa=<conversa>). */
+/**
+ * Venda aberta por PDV › WhatsApp › "Fazer pedido no Balcão" (/balcao?wa=<conversa>)
+ * ou pela extensão do WhatsApp Web (conversaId vazio: só nome e telefone).
+ */
 type PedidoWa = { conversaId: string; nome: string | null; telefone: string; clienteId: string | null };
 
 // "venda" é a lista de pedidos; "novo" é a inclusão (a tela do pedido).
@@ -279,8 +282,21 @@ export default function Balcao() {
       if (e.origin !== window.location.origin || e.data?.tipo !== "pdv-wa-pedido" || typeof e.data.conversaId !== "string") return;
       setWaId(e.data.conversaId); setTela({ t: "novo" });
     };
+    // Extensão do Chrome no WhatsApp Web (extensao-whatsapp/ponte.js repassa aqui).
+    // O cliente só vale se estiver na lista do aparelho (conferido na Venda).
+    const daExtensao = (e: MessageEvent) => {
+      const d = e.data;
+      if (e.source !== window || e.origin !== window.location.origin || d?.tipo !== "pdv-ext-pedido") return;
+      const telefone = String(d.telefone ?? "").replace(/\D/g, "").slice(0, 20);
+      const nome = typeof d.nome === "string" ? d.nome.trim().slice(0, 80) || null : null;
+      const clienteId = typeof d.clienteId === "string" && d.clienteId.length <= 64 ? d.clienteId : null;
+      if (!telefone && !nome && !clienteId) return;
+      setWaId(""); setWa({ conversaId: "", nome, telefone, clienteId }); setTela({ t: "novo" });
+      window.postMessage({ tipo: "pdv-ext-ok" }, window.location.origin);
+    };
+    window.addEventListener("message", daExtensao);
     window.addEventListener("message", ouvir);
-    return () => window.removeEventListener("message", ouvir);
+    return () => { window.removeEventListener("message", ouvir); window.removeEventListener("message", daExtensao); };
   }, []);
   const largarWa = useCallback(() => {
     setWa(null); setWaId("");
@@ -615,6 +631,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const buscaRef = useRef<HTMLInputElement>(null);
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [clienteId, setClienteId] = useState(CONSUMIDOR_FINAL_ID);
+  const [novoWa, setNovoWa] = useState(false);
   const condicoes = condicoesDe(dados);
   // Abre na condição à vista; a condição é escolhida na finalização.
   const idxInicial = Math.max(0, condicoes.findIndex((c) => !c.prazo));
@@ -857,7 +874,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
           desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, ...(prazo && !faturar ? { faturar: false } : {}), observacoes: obsFinal,
           endereco: Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
-          waConversaId: wa?.conversaId ?? null,
+          waConversaId: wa?.conversaId || null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
           itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida })),
           ...(recebimento ? { recebimento: { ...recebimento, documentoFiscal: nota } } : {}),
@@ -935,10 +952,22 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
             <div className="min-w-0 flex-1">
               <p className="font-semibold">Pedido do WhatsApp</p>
               <p className="truncate">{[wa.nome, formatarFone(wa.telefone)].filter(Boolean).join(" · ")}</p>
-              {!wa.clienteId && <p className="mt-1 text-xs">Ainda não é cliente. Escolha o cadastro abaixo ou venda como consumidor final.</p>}
+              {!wa.clienteId && <p className="mt-1 text-xs">Ainda não é cliente. Escolha o cadastro abaixo, cadastre ou venda como consumidor final.</p>}
+              {wa.clienteId && !dados.clientes.some((c) => c.id === wa.clienteId) && (
+                <p className="mt-1 text-xs">O cadastro deste cliente não está neste aparelho (outra empresa ou cliente inativo). Escolha o cliente abaixo.</p>
+              )}
             </div>
+            {!wa.clienteId && clienteId === CONSUMIDOR_FINAL_ID && (
+              <button type="button" onClick={() => setNovoWa(true)} className="shrink-0 rounded bg-green-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-green-800">Cadastrar cliente</button>
+            )}
             <button type="button" onClick={largarWa} className="shrink-0 rounded px-2 py-1 text-xs font-medium underline">Desvincular</button>
           </div>
+        )}
+        {novoWa && wa && (
+          <Popup titulo="Novo cliente" fechar={() => setNovoWa(false)} largura="max-w-3xl">
+            <NovoCliente nomeInicial={wa.nome ?? ""} celularInicial={formatarFone(wa.telefone)} terminalId={dados.terminal.id} cancelar={() => setNovoWa(false)}
+              aoCriar={async (c) => { await aoCriarCliente(c); setNovoWa(false); setClienteId(c.id); setUsaCredito(false); setCreditoTxt(""); }} />
+          </Popup>
         )}
         {avisoOrc && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-500/15 dark:text-blue-100">{avisoOrc}</p>}
         {aviso && <p role="alert" className="rounded-lg bg-red-100 p-3 text-sm text-red-800 dark:bg-red-500/20 dark:text-red-200">{aviso}</p>}
@@ -1497,6 +1526,7 @@ async function imprimir(p: PedidoPrintData) {
 /** 5596991234567 → (96) 99123-4567; outros países ficam com +DDI. */
 function formatarFone(t: string) {
   const d = t.replace(/\D/g, "");
+  if (!d) return "";
   if (d.startsWith("55") && (d.length === 12 || d.length === 13)) {
     const n = d.slice(4);
     return `(${d.slice(2, 4)}) ${n.slice(0, n.length - 4)}-${n.slice(-4)}`;

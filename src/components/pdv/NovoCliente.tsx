@@ -22,10 +22,10 @@ const VAZIO: Required<Dados> = {
   cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", estado: "", observacoes: "",
 };
 
-export default function NovoCliente({ nomeInicial = "", terminalId, aoCriar, cancelar }: {
-  nomeInicial?: string; terminalId?: string; aoCriar: (c: ClienteCriado) => void; cancelar: () => void;
+export default function NovoCliente({ nomeInicial = "", celularInicial = "", terminalId, aoCriar, cancelar }: {
+  nomeInicial?: string; celularInicial?: string; terminalId?: string; aoCriar: (c: ClienteCriado) => void; cancelar: () => void;
 }) {
-  const [f, setF] = useState<Required<Dados>>({ ...VAZIO, nome: nomeInicial });
+  const [f, setF] = useState<Required<Dados>>({ ...VAZIO, nome: nomeInicial, celular: celularInicial });
   const [indo, setIndo] = useState(false);
   const [erro, setErro] = useState("");
   const pf = f.tipoPessoa === "FISICA";
