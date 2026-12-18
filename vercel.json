@@ -63,7 +63,8 @@
       "fix/zip-extensao-sem-pasta-dupla": false,
       "feat/pdv-cliente-pf-sem-cpf": false,
       "fix/pdv-fob-retirada": false,
-      "feat/pdv-frete-sincroniza-saida": false
+      "feat/pdv-frete-sincroniza-saida": false,
+      "fix/pdv-troca-saida-libera-vale": false
     }
   },
   "crons": [
