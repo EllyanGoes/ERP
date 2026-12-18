@@ -59,7 +59,8 @@
       "feat/cliente-enderecos-busca-painel": false,
       "feat/pdv-transporte-enderecos": false,
       "fix/extensao-reconecta-pdv": false,
-      "feat/pdv-aba-observacao": false
+      "feat/pdv-aba-observacao": false,
+      "fix/zip-extensao-sem-pasta-dupla": false
     }
   },
   "crons": [
