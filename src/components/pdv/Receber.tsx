@@ -128,7 +128,7 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
                     className={cn(CAMPO, "h-11 text-right text-xl font-semibold")} />
                   {v > 0 && opcoes.length === 1 && <p className="text-xs text-muted-foreground">Entra em <span className="font-semibold text-foreground">{opcoes[0].nome}</span></p>}
                   {v > 0 && (opcoes.length === 0 ? <p className="text-xs text-danger">{cartao ? "Sem maquineta com taxa para esta forma." : "Sem conta para esta forma."}</p> : opcoes.length > 1 && (
-                    <SelectMenu title={cartao ? "Maquineta" : "Conta"} value={cartao ? l.maquinetaId : l.contaBancariaId} placeholder={cartao ? "Maquineta…" : "Entra em…"} triggerClassName="h-9 w-full text-sm"
+                    <SelectMenu title={cartao ? "Maquineta" : "Conta"} value={cartao ? l.maquinetaId : l.contaBancariaId} placeholder={cartao ? "Maquineta…" : "Entra em…"} triggerClassName="h-9 w-full text-sm" pesquisar={opcoes.length > 5}
                       onChange={(x) => mudar(l.id, cartao ? { maquinetaId: x } : { contaBancariaId: x })} options={opcoes.map((o) => ({ value: o.id, label: o.nome }))} />
                   ))}
                 </div>
