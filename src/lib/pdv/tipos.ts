@@ -19,6 +19,8 @@ export type PdvCliente = {
   /** saldo de crédito na última atualização */ credito: number;
   /** Celular (ou telefone) do cadastro: abre o WhatsApp na conversa do cliente. */
   fone?: string | null;
+  /** REVENDEDOR usa a tabela de revenda (com CIF/FOB); null = consumidor. */
+  tipo?: "REVENDEDOR" | null;
   /**
    * Tabela de preço do último pedido do cliente nesta empresa (vira o padrão
    * dele). null = preço do cadastro; ausente = nunca comprou.
@@ -143,7 +145,8 @@ export type PdvPedidoEnvio = {
   recebimento?: PdvRecebimento;
   /** Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp). */
   waConversaId?: string | null;
-  itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number; saida?: PdvSaida }[];
+  itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number; saida?: PdvSaida;
+    /** Observação só deste item (sai na impressão). */ observacao?: string }[];
 };
 
 export type PdvPedidoLocal = {
@@ -225,6 +228,8 @@ export type PdvClienteNovo = {
     // Cadastro completo (dez/2026). Opcionais: cadastros antigos guardados no aparelho não têm.
     tipoPessoa?: "FISICA" | "JURIDICA"; nomeFantasia?: string; ie?: string; email?: string; celular?: string;
     cep?: string; complemento?: string; observacoes?: string;
+    /** Tabela de preço do PDV: revendedor ou consumidor (com CIF/FOB). */
+    tipoCliente?: "CONSUMIDOR" | "REVENDEDOR";
   };
 };
 
@@ -247,7 +252,7 @@ export type PdvHistorico = {
 
 /** O que foi lançado na tela do pedido, para reabrir o orçamento (preços reconferidos ao abrir). */
 export type PdvRascunho = {
-  linhas: { produtoId: string; qtd: string; unidade: number; desc?: string; descPct?: boolean; descPorUn?: boolean; preco?: number; saida: PdvSaida }[];
+  linhas: { produtoId: string; qtd: string; unidade: number; desc?: string; descPct?: boolean; descPorUn?: boolean; preco?: number; saida: PdvSaida; obs?: string }[];
   clienteId: string; vendedorId: string; tabelaId: string; condicaoId: string | null; forma: string;
   freteTxt: string; cpfTxt: string; descTxt: string; descPct: boolean; obs: string; endereco: PdvEndereco;
 };
@@ -267,4 +272,18 @@ export type PdvOrcamentoLocal = {
   /** Virou pedido: número do balcão e quando. */
   pedidoNumero?: string;
   convertidoEm?: string;
+  /** Compartilhado na loja: última mudança, se já foi ao ERP, excluído (aguardando envio) e quem fez. */
+  atualizadoEm?: string; enviado?: boolean; excluido?: boolean; criadoPor?: string;
 };
+
+/** Consulta do cliente na tela do pedido (online). */
+export type PdvConsultaCliente = {
+  aberto: number; vencido: number;
+  titulos: { numero: string; pedido: string | null; vencimento: string | null; saldo: number; vencido: boolean }[];
+  pedidos: { numero: string; data: string; total: number; forma: string | null; itens: number }[];
+};
+/** Últimas vendas de um produto: deste cliente e da loja. Preços por unidade base. */
+export type PdvConsultaProduto = {
+  doCliente: PdvVendaDoProduto[]; daLoja: PdvVendaDoProduto[];
+};
+export type PdvVendaDoProduto = { numero: string; data: string; cliente: string; quantidade: number; preco: number; liquido: number };

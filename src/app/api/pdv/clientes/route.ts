@@ -101,6 +101,7 @@ const schema = z.object({
   estado: texto(2).transform((v) => v?.toUpperCase() ?? null),
   // Cadastro completo. Sem "celular" (aparelho antigo), o telefone vai para o celular.
   tipoPessoa: z.enum(["FISICA", "JURIDICA"]).optional(),
+  tipoCliente: z.enum(["CONSUMIDOR", "REVENDEDOR"]).optional().nullable(),
   nomeFantasia: texto(150), ie: texto(30), cep: texto(9), complemento: texto(100), observacoes: texto(1000),
   email: texto(150).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "E-mail inválido."),
   celular: z.string().trim().max(30).optional().nullable(),

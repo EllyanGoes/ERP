@@ -26,6 +26,8 @@ type PedidoParaPrint = {
   empresa: ({ id?: string; razaoSocial: string; nomeFantasia: string | null; cnpj: string | null } & Endereco) | null;
   itens: Array<{
     quantidade: unknown; precoUnitario: unknown; valorDesconto: unknown; valorTotal: unknown;
+    /** Observação do item (PDV), vai junto da descrição. */
+    observacao?: string | null;
     item: { codigo: string; descricao: string; unidadeMedida: string | null; unidade: { sigla: string } | null };
   }>;
 };
@@ -70,7 +72,7 @@ export function pedidoPrintData(pedido: PedidoParaPrint): PedidoPrintData {
       : null,
     itens: pedido.itens.map((i) => ({
       codigo: i.item.codigo,
-      descricao: i.item.descricao,
+      descricao: i.observacao ? `${i.item.descricao} — ${i.observacao}` : i.item.descricao,
       un: i.item.unidade?.sigla ?? i.item.unidadeMedida ?? "UN",
       quantidade: decimalToNumber(i.quantidade),
       precoUnitario: decimalToNumber(i.precoUnitario),

@@ -133,8 +133,8 @@ export default function ClienteForm({ cliente }: { cliente?: ClienteData }) {
             <SectionTitle>Dados Cadastrais</SectionTitle>
             <div className="p-5 space-y-4">
 
-              {/* Tipo + Status */}
-              <div className="grid grid-cols-2 gap-4">
+              {/* Tipo + Status + Tipo de cliente */}
+              <div className="grid grid-cols-3 gap-4">
                 <FormField control={form.control} name="tipoPessoa" render={({ field }) => (
                   <FormItem>
                     <FormLabel className="text-xs font-semibold text-foreground uppercase tracking-wide">Tipo de Pessoa</FormLabel>
@@ -157,6 +157,19 @@ export default function ClienteForm({ cliente }: { cliente?: ClienteData }) {
                         <SelectItem value="ATIVO">Ativo</SelectItem>
                         <SelectItem value="INATIVO">Inativo</SelectItem>
                         <SelectItem value="PROSPECTO">Prospecto</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="tipoCliente" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold text-foreground uppercase tracking-wide">Tipo de cliente</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value ?? "CONSUMIDOR"}>
+                      <FormControl><SelectTrigger className="h-10 border-border" title="Escolhe a tabela de preço no PDV, junto com o frete (CIF/FOB)"><SelectValue /></SelectTrigger></FormControl>
+                      <SelectContent>
+                        <SelectItem value="CONSUMIDOR">Consumidor</SelectItem>
+                        <SelectItem value="REVENDEDOR">Revendedor</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormMessage />
