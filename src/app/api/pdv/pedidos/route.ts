@@ -204,11 +204,13 @@ export async function POST(req: NextRequest) {
 
   // A venda já aconteceu: o preço cobrado vale, mesmo que a tabela tenha mudado
   // enquanto o aparelho estava sem internet. A diferença fica registrada.
-  const mudou = itens.filter((it) => {
-    const atual = precos.get(it.id) ?? { preco: decimalToNumber(it.precoVenda), descontoPct: 0 };
-    return p.itens.some((l) => l.itemId === it.id &&
-      (Math.abs(l.precoUnitario - atual.preco) > 0.005 || Math.abs(l.descontoPct - atual.descontoPct) > 0.0001));
+  // Abaixo da tabela pede conferência; acima é o vendedor cobrando mais (só anota).
+  const liquido = (x: { preco: number; descontoPct: number }) => x.preco * (1 - x.descontoPct / 100);
+  const difere = (sinal: 1 | -1) => itens.filter((it) => {
+    const atual = liquido(precos.get(it.id) ?? { preco: decimalToNumber(it.precoVenda), descontoPct: 0 });
+    return p.itens.some((l) => l.itemId === it.id && sinal * (liquido({ preco: l.precoUnitario, descontoPct: l.descontoPct }) - atual) > 0.005);
   });
+  const mudou = difere(-1), acima = difere(1);
   // Idem para o desconto: o aparelho já trava no limite que conhecia. Se passou
   // do limite de agora, o pedido entra e o caixa vê o aviso antes de cobrar.
   const limite = descontoTotal > 0 ? await limiteDesconto(quem, config) : 0;
@@ -218,13 +220,14 @@ export async function POST(req: NextRequest) {
     return ((d / base) * 100).toFixed(1).replace(".", ",");
   };
   const aviso = [
-    mudou.length > 0 ? `Preço diferente da tabela atual: ${mudou.map((i) => i.descricao).join(", ")}.` : "",
+    mudou.length > 0 ? `Preço abaixo da tabela atual: ${mudou.map((i) => i.descricao).join(", ")}.` : "",
     fora === null ? "" : `Desconto de ${pct(fora)}%${fora === "pedido" ? "" : ` em ${itens.find((i) => i.id === p.itens[fora].itemId)?.descricao}`}, acima do limite de ${String(limite).replace(".", ",")}%.`,
   ].filter(Boolean).join(" ") || null;
   // Preço ou desconto fora da regra: o pedido entra, mas NÃO fatura sozinho.
   // Fica na fila do caixa, que confere antes de gerar o título.
   const faturar = p.faturar !== false && !(aviso && p.prazo && !p.recebimento);
-  const avisoFinal = aviso && p.prazo && !p.recebimento && p.faturar !== false ? `${aviso} ${NAO_FATUROU}` : aviso;
+  const nota = acima.length > 0 ? `Preço acima da tabela: ${acima.map((i) => i.descricao).join(", ")}.` : "";
+  const avisoFinal = [aviso && p.prazo && !p.recebimento && p.faturar !== false ? `${aviso} ${NAO_FATUROU}` : aviso, nota].filter(Boolean).join(" ") || null;
 
   const vendido = new Date(Math.min(Date.parse(p.vendidoEm), Date.now())); // relógio adiantado não cria venda futura
   const numero = generateSimpleDocNumber("PV", await proximaSequenciaDaEmpresa(empresaId, "PV"));
