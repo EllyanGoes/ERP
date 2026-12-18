@@ -96,7 +96,7 @@ const SAIDAS: { value: PdvSaida; label: string }[] = [
   { value: "DEPOSITO", label: "Retira no depósito" },
   { value: "ENTREGA", label: "Entrega" },
 ];
-/** Operação do pedido: Venda balcão leva na hora; Venda a entregar manda tudo para entrega. */
+/** Operação do pedido: Venda balcão retira no depósito (padrão); Venda a entregar manda tudo para entrega. */
 type Operacao = "BALCAO" | "ENTREGA" | "DEVOLUCAO";
 const OPERACOES: { value: Operacao; label: string }[] = [
   { value: "BALCAO", label: "Venda balcão" }, { value: "ENTREGA", label: "Venda a entregar" }, { value: "DEVOLUCAO", label: "Devolução de cliente" },
@@ -851,11 +851,11 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
 
   const mudar = (k: string, m: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.k === k ? { ...l, ...m } : l)));
   const remover = (k: string) => setLinhas((ls) => ls.filter((x) => x.k !== k));
-  /** Venda a entregar manda os itens "leva agora" para entrega; Venda balcão traz de volta. */
+  /** Venda a entregar manda os itens do depósito para entrega; Venda balcão traz de volta. "Leva agora" fica como está. */
   function mudarOperacao(o: Operacao) {
     setOperacao(o);
-    if (o === "ENTREGA") setLinhas((ls) => ls.map((l) => (l.saida === "AGORA" ? { ...l, saida: "ENTREGA" } : l)));
-    if (o === "BALCAO") setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? { ...l, saida: "AGORA" } : l)));
+    if (o === "ENTREGA") setLinhas((ls) => ls.map((l) => (l.saida === "DEPOSITO" ? { ...l, saida: "ENTREGA" } : l)));
+    if (o === "BALCAO") setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? { ...l, saida: "DEPOSITO" } : l)));
   }
   // Atalhos do pedido (só com a tela do pedido à vista): F4 quantidade, F8
   // produto, F9 cliente, Ctrl+Delete tira o último item. F10 finaliza (global).
@@ -880,7 +880,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   }, [recebendo, finalizando]);
   /** Linha de inclusão: o mesmo produto na mesma unidade soma a quantidade. */
   function adicionar(p: PdvProduto, extra: Partial<Linha> = {}) {
-    const nova = { qtd: "1", unidade: 0, saida: "AGORA" as PdvSaida, ...extra };
+    const nova = { qtd: "1", unidade: 0, saida: "DEPOSITO" as PdvSaida, ...extra };
     // Soma só quando produto, unidade, saída e preço são os mesmos; senão é outra linha.
     const ja = linhas.find((l) => l.produto.id === p.id && l.unidade === nova.unidade && l.saida === nova.saida && (l.preco ?? null) === (nova.preco ?? null) && (l.obs ?? "") === (nova.obs ?? ""));
     if (!ja) { setLinhas((ls) => [...ls, { k: crypto.randomUUID(), produto: p, ...nova }]); return; }
@@ -1201,7 +1201,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           ))}
         </div>
         <div className={abaPedido === "itens" && operacao !== "DEVOLUCAO" ? "contents" : "hidden"}>
-        <VendaEmLista saidaPadrao={operacao === "ENTREGA" ? "ENTREGA" : "AGORA"}
+        <VendaEmLista saidaPadrao={operacao === "ENTREGA" ? "ENTREGA" : "DEPOSITO"}
           achados={achados} produtos={produtos} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
           adicionar={adicionar} mudar={mudar} remover={remover} consultar={setConsultando}
         />
