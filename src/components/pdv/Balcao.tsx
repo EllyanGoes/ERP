@@ -596,6 +596,16 @@ function Registrar({ aoRegistrar }: { aoRegistrar: (id: string) => Promise<Rede>
   );
 }
 
+// Última tabela usada por cliente NESTE aparelho (o ERP só sabe quando o pedido chega).
+const CHAVE_TABELAS = "pdv.tabelaPorCliente";
+function ultimaTabelaLocal(): Record<string, { tabela: string; em: string }> {
+  try { return JSON.parse(localStorage.getItem(CHAVE_TABELAS) || "{}"); } catch { return {}; }
+}
+function lembrarTabela(clienteId: string, tabela: string) {
+  if (clienteId === CONSUMIDOR_FINAL_ID) return;
+  try { localStorage.setItem(CHAVE_TABELAS, JSON.stringify({ ...ultimaTabelaLocal(), [clienteId]: { tabela, em: new Date().toISOString() } })); } catch { /* sem espaço: o ERP lembra */ }
+}
+
 const fatorDe = (l: Linha) => l.produto.unidades[l.unidade]?.fator ?? 1;
 const qtdBase = (l: Linha) => Math.round((parseDecimal(l.qtd) || 0) * fatorDe(l) * 1000) / 1000;
 const calculo = (l: Linha) => l.preco != null && l.preco > 0
@@ -649,7 +659,10 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [abaPedido, setAbaPedido] = useState<"itens" | "endereco">("itens");
   const [endereco, setEndereco] = useState<PdvEndereco>({});
   const vendedores = dados.vendedores ?? [];
-  const [vendedorId, setVendedorId] = useState(() => (dados.vendedorId && vendedores.some((v) => v.id === dados.vendedorId) ? dados.vendedorId : ""));
+  // Vendedor do pedido: o do usuário logado (Vendedor ligado ao usuário), trocável.
+  const vendedorPadrao = dados.vendedorId && vendedores.some((v) => v.id === dados.vendedorId) ? dados.vendedorId : "";
+  const [vendedorId, setVendedorId] = useState(vendedorPadrao);
+  useEffect(() => { if (vendedorPadrao) setVendedorId((v) => v || vendedorPadrao); }, [vendedorPadrao]);
   // Tabela de preço do pedido: começa na do balcão; "" = preço do cadastro.
   const tabelas = useMemo(() => dados.tabelas ?? [], [dados.tabelas]);
   const [tabelaId, setTabelaId] = useState(dados.tabelaPrecoId ?? "");
@@ -668,6 +681,22 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       return { ...l, produto: p };
     }));
   }
+  /** Tabela padrão do cliente: a do último pedido dele (no ERP ou neste aparelho). */
+  function tabelaDoCliente(id: string): string {
+    const padrao = dados.tabelaPrecoId ?? "";
+    if (id === CONSUMIDOR_FINAL_ID) return padrao;
+    const c = dados.clientes.find((x) => x.id === id);
+    const local = ultimaTabelaLocal()[id];
+    const servidor = c && c.tabelaEm ? { tabela: c.tabelaPrecoId ?? "", em: c.tabelaEm } : null;
+    const ultima = local && (!servidor || local.em > servidor.em) ? local.tabela : servidor?.tabela;
+    if (ultima === undefined) return padrao;
+    return ultima === "" || ultima === padrao || tabelas.some((t) => t.id === ultima) ? ultima : padrao;
+  }
+  function escolherCliente(id: string) {
+    setClienteId(id); setUsaCredito(false); setCreditoTxt("");
+    const t = tabelaDoCliente(id);
+    if (t !== tabelaId) trocarTabela(t);
+  }
   const [numeroPrevisto, setNumeroPrevisto] = useState("");
   useEffect(() => { void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {}); }, [dados.terminal.numero]);
   const [agora, setAgora] = useState(() => new Date());
@@ -683,7 +712,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [perguntar, setPerguntar] = useState(false);
   // Contato do WhatsApp já é cliente: entra escolhido (se o aparelho conhece).
   useEffect(() => {
-    if (wa?.clienteId && dados.clientes.some((c) => c.id === wa.clienteId)) { setClienteId(wa.clienteId); setUsaCredito(false); setCreditoTxt(""); }
+    if (wa?.clienteId && dados.clientes.some((c) => c.id === wa.clienteId)) escolherCliente(wa.clienteId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wa?.clienteId, dados.clientes]);
 
   const achados = useMemo(() => {
@@ -778,7 +808,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
 
   function limpar() {
     setRecebendo(false); setFinalizando(false); setPerguntar(false); setOrcChave(null); setAvisoOrc("");
-    setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? "");
+    setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? ""); setVendedorId(vendedorPadrao);
     void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
   }
 
@@ -884,6 +914,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         turno: recebimento.turnoId, entradas: entradasDaVenda(chave, recebimento.pagamentos, resto, (f) => ehDinheiro(f, caixa)),
       } : undefined);
       if (orcChave) void mudarOrcamento(orcChave, { pedidoNumero: pedido.envio.numero, convertidoEm: new Date().toISOString() });
+      lembrarTabela(clienteId, tabelaId);
       limpar();
       aoSalvar(pedido);
       await imprimir(pedido.print);
@@ -966,7 +997,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         {novoWa && wa && (
           <Popup titulo="Novo cliente" fechar={() => setNovoWa(false)} largura="max-w-3xl">
             <NovoCliente nomeInicial={wa.nome ?? ""} celularInicial={formatarFone(wa.telefone)} terminalId={dados.terminal.id} cancelar={() => setNovoWa(false)}
-              aoCriar={async (c) => { await aoCriarCliente(c); setNovoWa(false); setClienteId(c.id); setUsaCredito(false); setCreditoTxt(""); }} />
+              aoCriar={async (c) => { await aoCriarCliente(c); setNovoWa(false); escolherCliente(c.id); }} />
           </Popup>
         )}
         {avisoOrc && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-500/15 dark:text-blue-100">{avisoOrc}</p>}
@@ -978,7 +1009,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           </dl>
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <div className="min-w-0">
-              <EscolherCliente dados={dados} aoCriar={aoCriarCliente} valor={clienteId} mudar={(id) => { setClienteId(id); setUsaCredito(false); setCreditoTxt(""); }} />
+              <EscolherCliente dados={dados} aoCriar={aoCriarCliente} valor={clienteId} mudar={escolherCliente} />
             </div>
             <div className="space-y-1.5">
               <p className="text-sm font-semibold">Vendedor</p>
@@ -1008,7 +1039,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         </div>
         <div className={abaPedido === "itens" ? "contents" : "hidden"}>
         <VendaEmLista
-          achados={achados} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
+          achados={achados} produtos={produtos} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
           adicionar={adicionar} mudar={mudar} remover={remover}
         />
         </div>
@@ -1203,8 +1234,8 @@ function AbaEndereco({ endereco, mudar, temEntrega }: { endereco: PdvEndereco; m
   );
 }
 
-function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover }: {
-  achados: PdvProduto[]; busca: string; setBusca: (v: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
+function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover }: {
+  achados: PdvProduto[]; produtos: PdvProduto[]; busca: string; setBusca: (v: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
   linhas: Linha[]; podeDesconto: boolean; adicionar: (p: PdvProduto, extra?: Partial<Linha>) => void; mudar: Mudar; remover: (id: string) => void;
 }) {
   const [marcado, setMarcado] = useState(-1);
@@ -1213,10 +1244,12 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
   const [qtd, setQtd] = useState("1");
   const [un, setUn] = useState(0);
   const [saida, setSaida] = useState<PdvSaida>("AGORA");
-  const [descPct, setDescPct] = useState("");
-  const [descRs, setDescRs] = useState("");
+  // Desconto digitado: guarda o que a pessoa escreveu (% ou R$); o outro é calculado.
+  const [desc, setDesc] = useState<{ modo: "pct" | "rs"; txt: string }>({ modo: "rs", txt: "" });
+  // Unitário editado à mão (na unidade escolhida). null = segue a tabela.
+  const [preco, setPreco] = useState<number | null>(null);
   const [precoTxt, setPrecoTxt] = useState("");
-  const [avisoPreco, setAvisoPreco] = useState("");
+  const [editandoPreco, setEditandoPreco] = useState(false);
   const qtdRef = useRef<HTMLInputElement>(null);
   const listaRef = useRef<HTMLUListElement>(null);
   const sugestoes = aberta ? achados.slice(0, 200) : [];
@@ -1227,38 +1260,47 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
     listaRef.current?.children[i]?.scrollIntoView({ block: "nearest" });
   };
 
-  const fator = sel?.unidades[un]?.fator ?? 1;
-  const tabelaUn = sel ? round2(sel.preco * fator * (1 - (sel.descontoPct ?? 0) / 100)) : 0;
-  // Preço digitado: acima da tabela vale como preço; abaixo vira desconto (acertarPreco).
-  const precoNum = round2(parseDecimal(precoTxt) || 0);
-  const acima = precoTxt !== "" && precoNum > tabelaUn;
-  const unitario = acima ? precoNum : tabelaUn;
-  const pctNum = Math.min(100, Math.max(0, parseDecimal(descPct) || 0));
-  const rsNum = Math.min(unitario, Math.max(0, parseDecimal(descRs) || 0));
+  // Preço sempre da tabela ATUAL do pedido: trocar a tabela com o produto
+  // escolhido muda o unitário (a não ser que ele tenha sido editado).
+  const item = sel ? produtos.find((p) => p.id === sel.id) ?? sel : null;
+  const fator = item?.unidades[un]?.fator ?? 1;
+  const tabelaUn = item ? round2(item.preco * fator * (1 - (item.descontoPct ?? 0) / 100)) : 0;
+  // Unitário editado: acima da tabela é o preço; abaixo vira desconto por unidade.
+  const acima = preco != null && preco > tabelaUn;
+  const abaixo = preco != null && preco < tabelaUn;
+  const semPermissao = abaixo && !podeDesconto;
+  const unitario = acima ? preco! : tabelaUn;
+  const rsNum = abaixo
+    ? (podeDesconto ? round2(tabelaUn - preco!) : 0)
+    : Math.min(unitario, Math.max(0, desc.modo === "rs" ? parseDecimal(desc.txt) || 0 : round2((unitario * Math.min(100, parseDecimal(desc.txt) || 0)) / 100)));
+  const pctNum = unitario > 0 ? (rsNum / unitario) * 100 : 0;
   const unitLiq = round2(unitario - rsNum);
   const qtdNum = parseDecimal(qtd) || 0;
-  const podeIncluir = !!sel && sel.preco > 0 && qtdNum > 0;
+  const podeIncluir = !!item && item.preco > 0 && qtdNum > 0;
+  const descPctTxt = preco != null || desc.modo === "rs" ? (rsNum > 0 ? num(pctNum) : "") : desc.txt;
+  const descRsTxt = preco != null || desc.modo === "pct" ? (rsNum > 0 ? num(rsNum) : "") : desc.txt;
+  const precoMostrado = editandoPreco ? precoTxt : preco != null ? num(preco) : "";
 
+  function zerarPreco() { setDesc({ modo: "rs", txt: "" }); setPreco(null); setPrecoTxt(""); }
   function escolher(p: PdvProduto | undefined) {
     if (!p || p.preco <= 0) return;
-    setSel(p); setUn(0); setQtd("1"); setDescPct(""); setDescRs(""); setPrecoTxt(""); setAvisoPreco("");
+    setSel(p); setUn(0); setQtd("1"); zerarPreco();
     setBusca(`${p.codigo} — ${p.descricao}`); setMarcado(-1); setAberta(false);
     setTimeout(() => { qtdRef.current?.focus(); qtdRef.current?.select(); }, 0);
   }
-  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida("AGORA"); setDescPct(""); setDescRs(""); setPrecoTxt(""); setAvisoPreco(""); setBusca(""); }
-  /** Ao sair do campo: preço abaixo da tabela vira desconto por unidade (respeita o limite). */
-  function acertarPreco() {
-    if (precoTxt === "" || acima) return;
-    setPrecoTxt("");
-    if (precoNum <= 0 || precoNum === tabelaUn) return;
-    if (!podeDesconto) { setAvisoPreco(`Preço abaixo da tabela (${formatBRL(tabelaUn)}) é desconto, e o desconto não está liberado para você.`); return; }
-    const d = round2(tabelaUn - precoNum);
-    setDescRs(num(d)); setDescPct(num((d / tabelaUn) * 100));
+  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida("AGORA"); zerarPreco(); setBusca(""); }
+  /** Ao sair do Unitário: guarda o valor digitado (igual à tabela = volta a seguir a tabela). */
+  function fixarPreco() {
+    setEditandoPreco(false);
+    const v = round2(parseDecimal(precoTxt) || 0);
+    if (precoTxt.trim() === "" || v <= 0 || v === tabelaUn) { setPreco(null); return; }
+    setPreco(v); setDesc({ modo: "rs", txt: "" });
   }
+  function mudarDesc(modo: "pct" | "rs", txt: string) { setPreco(null); setPrecoTxt(""); setDesc({ modo, txt }); }
   function incluir() {
-    if (!sel || !podeIncluir) return;
+    if (!item || !podeIncluir) return;
     const desconto: Partial<Linha> = rsNum > 0 ? { desc: String(rsNum).replace(".", ","), descPct: false, descPorUn: true } : { desc: undefined, descPct: undefined, descPorUn: false };
-    adicionar(sel, { qtd, unidade: un, saida, ...desconto, preco: acima ? Math.round((precoNum / fator) * 1e6) / 1e6 : undefined });
+    adicionar(item, { qtd, unidade: un, saida, ...desconto, preco: acima ? Math.round((preco! / fator) * 1e6) / 1e6 : undefined });
     limparEntrada();
     buscaRef.current?.focus();
   }
@@ -1307,22 +1349,22 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
           </div>
           <label>
             <span className={rotulo}>Unitário</span>
-            <input id="preco-unit" inputMode="decimal" value={precoTxt} disabled={!sel} placeholder={num(tabelaUn)} aria-describedby="preco-unit-nota"
-              onFocus={(e) => { setAvisoPreco(""); if (!precoTxt && sel) setPrecoTxt(num(tabelaUn)); setTimeout(() => e.target.select(), 0); }}
-              onChange={(e) => setPrecoTxt(limpaNum(e.target.value))} onBlur={acertarPreco}
+            <input id="preco-unit" inputMode="decimal" value={precoMostrado} disabled={!sel} placeholder={num(tabelaUn)} aria-describedby="preco-unit-nota"
+              onFocus={(e) => { setEditandoPreco(true); setPrecoTxt(num(preco ?? tabelaUn)); setTimeout(() => e.target.select(), 0); }}
+              onChange={(e) => setPrecoTxt(limpaNum(e.target.value))} onBlur={fixarPreco}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); qtdRef.current?.focus(); } }}
-              className={cn(CAMPO, "h-11 text-right", acima && "font-semibold")} />
+              className={cn(CAMPO, "h-11 text-right", preco != null && "font-semibold", semPermissao && "border-red-600")} />
           </label>
           <label>
             <span className={rotulo}>Desc. unit. (%)</span>
-            <input inputMode="decimal" value={descPct} disabled={!sel || !podeDesconto} placeholder="0,00" onKeyDown={enterInclui}
-              onChange={(e) => { const t = limpaNum(e.target.value); setDescPct(t); setDescRs(t ? num(round2((unitario * Math.min(100, parseDecimal(t) || 0)) / 100)) : ""); }}
+            <input inputMode="decimal" value={descPctTxt} disabled={!sel || !podeDesconto} placeholder="0,00" onKeyDown={enterInclui}
+              onChange={(e) => mudarDesc("pct", limpaNum(e.target.value))}
               className={cn(CAMPO, "h-11 text-right")} />
           </label>
           <label>
             <span className={rotulo}>Desc. unit. (R$)</span>
-            <input inputMode="decimal" value={descRs} disabled={!sel || !podeDesconto} placeholder="0,00" onKeyDown={enterInclui}
-              onChange={(e) => { const t = limpaNum(e.target.value); setDescRs(t); setDescPct(t && unitario > 0 ? num(((parseDecimal(t) || 0) / unitario) * 100) : ""); }}
+            <input inputMode="decimal" value={descRsTxt} disabled={!sel || !podeDesconto} placeholder="0,00" onKeyDown={enterInclui}
+              onChange={(e) => mudarDesc("rs", limpaNum(e.target.value))}
               className={cn(CAMPO, "h-11 text-right")} />
           </label>
           <div>
@@ -1333,7 +1375,7 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
             <span className={rotulo}>Unidade</span>
             {sel && sel.unidades.length > 1 ? (
               <SelectMenu value={String(un)} title="Unidade" triggerClassName="h-11 w-full rounded-lg"
-                options={sel.unidades.map((u, i) => ({ value: String(i), label: u.sigla }))} onChange={(v) => { setUn(Number(v)); setDescPct(""); setDescRs(""); setPrecoTxt(""); setAvisoPreco(""); }} />
+                options={sel.unidades.map((u, i) => ({ value: String(i), label: u.sigla }))} onChange={(v) => { setUn(Number(v)); zerarPreco(); }} />
             ) : <p className="flex h-11 items-center rounded-lg bg-muted px-3 text-muted-foreground">{sel?.unidades[0].sigla ?? "—"}</p>}
           </div>
           <label>
@@ -1347,10 +1389,12 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
           </div>
           <button type="button" disabled={!podeIncluir} onClick={incluir} className={cn(PRIMARIO, "col-span-2 h-11 px-5 md:col-span-1")}>Incluir</button>
         </div>
-        <p id="preco-unit-nota" className={cn("mt-2 text-xs", avisoPreco ? "text-danger" : "text-muted-foreground", !avisoPreco && !acima && "sr-only")}>
-          {avisoPreco || (acima ? `Preço da tabela: ${formatBRL(tabelaUn)}. Este item sai por ${formatBRL(precoNum)}.` : "Dá para digitar outro preço. Abaixo da tabela entra como desconto.")}
+        <p id="preco-unit-nota" className={cn("mt-2 text-xs", semPermissao ? "text-danger" : "text-muted-foreground", preco == null && "sr-only")}>
+          {semPermissao ? `Preço abaixo da tabela (${formatBRL(tabelaUn)}) é desconto, e o desconto não está liberado para você.`
+            : preco != null ? `Unitário editado: ${formatBRL(preco)} (tabela ${formatBRL(tabelaUn)}). Trocar a tabela não muda este valor.${abaixo ? " A diferença entra como desconto." : ""}`
+            : "Dá para digitar outro preço. Abaixo da tabela entra como desconto."}
         </p>
-        {podeDesconto && rsNum > 0 && pctNum > 0 && <p className="mt-2 text-xs text-muted-foreground">Desconto de {num(pctNum)}% por unidade ({formatBRL(rsNum)}); o limite do seu desconto vale para o pedido.</p>}
+        {podeDesconto && rsNum > 0 && pctNum > 0 && preco == null && <p className="mt-2 text-xs text-muted-foreground">Desconto de {num(pctNum)}% por unidade ({formatBRL(rsNum)}); o limite do seu desconto vale para o pedido.</p>}
       </div>
 
       <div className="relative overflow-x-auto rounded-xl border border-border bg-card">

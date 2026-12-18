@@ -17,6 +17,13 @@ export type PdvCliente = {
   id: string; nome: string; /** fim do CPF/CNPJ, só para distinguir homônimos */ doc: string | null;
   /** razão social, fantasia e CPF/CNPJ (só dígitos), para buscar */ busca?: string;
   /** saldo de crédito na última atualização */ credito: number;
+  /**
+   * Tabela de preço do último pedido do cliente nesta empresa (vira o padrão
+   * dele). null = preço do cadastro; ausente = nunca comprou.
+   */
+  tabelaPrecoId?: string | null;
+  /** Quando foi esse último pedido (ISO), para comparar com o que o aparelho lembra. */
+  tabelaEm?: string;
 };
 
 /** O que o aparelho precisa para receber sem internet. */

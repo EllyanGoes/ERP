@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { useTabTitle } from "@/lib/tabs-context";
 import { formatarTelefone } from "@/lib/marketing/mensagem-whatsapp";
 import { cn, formatBRL } from "@/lib/utils";
-import { CheckCircle2, Copy, ExternalLink, FileText, Image as ImageIcon, Loader2, MapPin, MessageCircle, Mic, Search, Send, Settings, ShoppingCart, ShieldCheck, Video } from "lucide-react";
+import { CheckCircle2, Copy, Download, ExternalLink, Puzzle, FileText, Image as ImageIcon, Loader2, MapPin, MessageCircle, Mic, Search, Send, Settings, ShoppingCart, ShieldCheck, Video } from "lucide-react";
 
 type Ultima = { texto: string | null; tipo: string; direcao: string } | null;
 type ItemConversa = {
@@ -204,9 +204,44 @@ function ConexaoTab({ onMudou }: { onMudou: () => void }) {
   );
 }
 
+/** Extensão do Chrome (extensao-whatsapp/): baixar e instalar à mão. O zip sai no build. */
+function BaixarExtensao({ aberto, fechar }: { aberto: boolean; fechar: () => void }) {
+  const [versao, setVersao] = useState<string | null>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    fetch("/extensao/versao.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => setVersao(j?.versao ?? null)).catch(() => {});
+  }, [aberto]);
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => { if (!v) fechar(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Extensão do WhatsApp Web</DialogTitle>
+          <DialogDescription>
+            Painel ao lado do WhatsApp Web no Chrome: mostra quem é o cliente da conversa, os últimos pedidos e o que está em aberto, e abre o pedido no PDV.
+          </DialogDescription>
+        </DialogHeader>
+        <a href="/extensao/pdv-whatsapp.zip" download data-sem-popup
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 font-semibold text-primary-foreground hover:opacity-90">
+          <Download className="h-4 w-4" />Baixar extensão{versao ? ` (versão ${versao})` : ""}
+        </a>
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+          <li>Descompacte o arquivo numa pasta fixa (ex.: Documentos). Não apague nem mova a pasta depois.</li>
+          <li>No Chrome, abra <code className="rounded bg-muted px-1">chrome://extensions</code> e ligue <b>Modo do desenvolvedor</b>.</li>
+          <li>Clique em <b>Carregar sem compactação</b> e escolha a pasta <b>pdv-whatsapp</b>.</li>
+          <li>Fixe a extensão na barra, entre no ERP neste Chrome e abra o WhatsApp Web.</li>
+        </ol>
+        <p className="rounded-lg bg-warning/15 p-3 text-sm">
+          <b>Toda vez que o WhatsApp Web mudar</b>, a extensão precisa ser atualizada: baixe de novo aqui, substitua os arquivos da pasta e clique em recarregar na extensão em <code>chrome://extensions</code>.
+        </p>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function WhatsappPage() {
   useTabTitle("WhatsApp");
   const [config, setConfig] = useState(false);
+  const [extensao, setExtensao] = useState(false);
   const [lista, setLista] = useState<ItemConversa[] | null>(null);
   const [numero, setNumero] = useState<{ numeroExibicao: string | null; ativo: boolean } | null>(null);
   const [q, setQ] = useState("");
@@ -243,7 +278,11 @@ export default function WhatsappPage() {
     <div>
       <PageHeader title={`WhatsApp${numero?.numeroExibicao ? ` — ${numero.numeroExibicao}` : ""}`}
         subtitle="Espelho do WhatsApp de vendas: o cliente chega, o lead nasce sozinho com o canal de origem. Responda pelo app no celular."
-        actions={<Button variant="outline" onClick={() => setConfig(true)}><Settings className="mr-1 h-4 w-4" />Configurar</Button>} />
+        actions={<div className="flex gap-2">
+          <Button variant="outline" onClick={() => setExtensao(true)}><Puzzle className="mr-1 h-4 w-4" />Extensão do WhatsApp Web</Button>
+          <Button variant="outline" onClick={() => setConfig(true)}><Settings className="mr-1 h-4 w-4" />Configurar</Button>
+        </div>} />
+      <BaixarExtensao aberto={extensao} fechar={() => setExtensao(false)} />
       <div className="space-y-4 px-8 pb-8">
         {!numero && lista?.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">

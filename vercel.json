@@ -36,7 +36,8 @@
       "fix/pdv-pix-conta-cartao": false,
       "feat/pdv-preco-unitario": false,
       "feat/pdv-conta-pesquisar": false,
-      "feat/pdv-extensao-whatsapp": false
+      "feat/pdv-extensao-whatsapp": false,
+      "feat/pdv-tabela-cliente": false
     }
   },
   "crons": [
