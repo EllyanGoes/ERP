@@ -225,7 +225,10 @@ export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<strin
   const tel = telWhatsApp(p.cliente.telefone);
   const computador = !ehCelular();
   const versao = computador ? await versaoDaExtensao() : null;
-  let falhaExtensao = "";
+  // Computador sem a extensão: o PDF é baixado (o Windows costuma abrir no Adobe) — avisa como resolver.
+  let falhaExtensao = computador && !versao
+    ? "Este computador não tem a extensão “PDV no WhatsApp” ativa neste Chrome, por isso o PDF foi baixado em vez de anexado. Instale pela aba WhatsApp do PDV (versão 1.2.1) e tente de novo."
+    : "";
   if (versao) {
     const { blob, nome } = await gerarPedidoPDFBlob(p);
     // 1.2+: sem telefone, o vendedor escolhe o contato no WhatsApp (encaminhar); o do cadastro vai como sugestão.
