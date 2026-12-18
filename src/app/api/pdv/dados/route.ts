@@ -62,6 +62,13 @@ export async function GET(req: NextRequest) {
     db.estoqueItem.groupBy({ by: ["itemId", "localEstoqueId"], where: { empresaId, clienteDonoId: null, localEstoque: { ativo: true } }, _sum: { quantidadeAtual: true } }),
     db.localEstoque.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
   ]);
+  // Última tabela usada por cliente nesta empresa (pedido não cancelado).
+  const ultimas = await db.$queryRaw<{ clienteId: string; tabelaPrecoId: string | null; em: Date }[]>`
+    SELECT DISTINCT ON ("clienteId") "clienteId", "tabelaPrecoId", "dataEmissao" AS em
+    FROM "PedidoVenda"
+    WHERE "empresaId" = ${empresaId} AND status::text <> 'CANCELADO'
+    ORDER BY "clienteId", "dataEmissao" DESC`;
+  const tabelaDe = new Map(ultimas.map((u) => [u.clienteId, u]));
   const locaisDe = new Map<string, Record<string, number>>();
   for (const e of estoques) if (e.localEstoqueId) locaisDe.set(e.itemId, { ...locaisDe.get(e.itemId), [e.localEstoqueId]: decimalToNumber(e._sum.quantidadeAtual) });
   const saldoDoItem = (id: string) => { const l = locaisDe.get(id); return l ? Math.round(Object.values(l).reduce((s, v) => s + v, 0) * 1000) / 1000 : null; };
@@ -125,6 +132,7 @@ export async function GET(req: NextRequest) {
       doc: c.cpfCnpj ? c.cpfCnpj.replace(/\D/g, "").slice(-4) || null : null,
       busca: [c.razaoSocial, c.nomeFantasia, c.cpfCnpj?.replace(/\D/g, "")].filter(Boolean).join(" "),
       credito: saldoDe.get(c.id) ?? 0,
+      ...(tabelaDe.has(c.id) ? { tabelaPrecoId: tabelaDe.get(c.id)!.tabelaPrecoId, tabelaEm: tabelaDe.get(c.id)!.em.toISOString() } : {}),
     })),
     atualizadoEm: new Date().toISOString(),
   };

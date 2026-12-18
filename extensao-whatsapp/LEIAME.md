@@ -12,7 +12,7 @@ Ela usa o login do ERP no mesmo Chrome e a empresa que estiver ativa nele. O com
 
 ## Instalar (carregada à mão, em cada computador)
 
-1. Copie a pasta `extensao-whatsapp` para o computador, num lugar fixo (ex.: `Documentos/extensao-whatsapp`). Não apague nem mova a pasta depois: o Chrome lê dela.
+1. No PDV, aba **WhatsApp** → **Extensão do WhatsApp Web** → **Baixar extensão**. Descompacte num lugar fixo (ex.: `Documentos/pdv-whatsapp`). Não apague nem mova a pasta depois: o Chrome lê dela.
 2. No Chrome, abra `chrome://extensions`.
 3. Ligue **Modo do desenvolvedor** (canto superior direito).
 4. Clique em **Carregar sem compactação** e escolha a pasta.
@@ -26,7 +26,8 @@ Ela usa o login do ERP no mesmo Chrome e a empresa que estiver ativa nele. O com
 
 1. Ajuste `seletores.js`. É o único arquivo que lê a página do WhatsApp.
 2. Suba a `version` no `manifest.json` (ex.: 1.0.0 → 1.0.1).
-3. Em cada computador: substitua os arquivos da pasta e clique no botão de recarregar da extensão em `chrome://extensions`.
+3. Publique o ERP: o build empacota esta pasta (`scripts/zip-extensao.mjs`) no download da aba WhatsApp.
+4. Em cada computador: baixe de novo pela aba WhatsApp do PDV, substitua os arquivos da pasta e clique no botão de recarregar da extensão em `chrome://extensions`.
 
 A mesma recarga vale para qualquer outra mudança na extensão.
 
