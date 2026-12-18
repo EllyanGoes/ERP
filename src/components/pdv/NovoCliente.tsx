@@ -33,7 +33,13 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
   const tamanhoOk = digitos.length === (pf ? 11 : 14);
   const docRuim = digitos.length > 0 && (!tamanhoOk || !documentoValido(digitos));
   const emailRuim = !!f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email);
-  const pronto = f.nome.trim().length >= 2 && tamanhoOk && documentoValido(digitos) && !emailRuim;
+  // PF: nome + um contato (CPF só se o cliente quiser dar). PJ: razão social + CNPJ.
+  const temContato = soDigitos(f.celular).length >= 10 || soDigitos(f.telefone).length >= 10;
+  const docOk = pf ? digitos.length === 0 || (tamanhoOk && documentoValido(digitos)) : tamanhoOk && documentoValido(digitos);
+  const pronto = f.nome.trim().length >= 2 && docOk && (!pf || temContato) && !emailRuim;
+  const falta = f.nome.trim().length < 2 ? (pf ? "Informe o nome." : "Informe a razão social.")
+    : !docOk ? (pf ? "Confira o CPF ou deixe em branco." : "Informe o CNPJ.")
+    : pf && !temContato ? "Informe o celular ou o telefone com DDD." : emailRuim ? "Confira o e-mail." : "";
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -85,8 +91,8 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
           ))}
         </div>
         <div className="grid grid-cols-6 gap-3">
-          {campo(pf ? "Nome completo" : "Razão social", "nome", { autoFocus: true, maxLength: 150 }, "col-span-6 sm:col-span-4")}
-          {campo(pf ? "CPF" : "CNPJ", "cpfCnpj", { inputMode: "numeric", maxLength: 18, onBlur: () => setF((x) => ({ ...x, cpfCnpj: formatarDocumento(x.cpfCnpj) })) }, "col-span-6 sm:col-span-2")}
+          {campo(pf ? "Nome *" : "Razão social *", "nome", { autoFocus: true, maxLength: 150 }, "col-span-6 sm:col-span-4")}
+          {campo(pf ? "CPF (opcional)" : "CNPJ *", "cpfCnpj", { inputMode: "numeric", maxLength: 18, onBlur: () => setF((x) => ({ ...x, cpfCnpj: formatarDocumento(x.cpfCnpj) })) }, "col-span-6 sm:col-span-2")}
           {campo(pf ? "Apelido (opcional)" : "Nome fantasia", "nomeFantasia", { maxLength: 150 }, "col-span-6 sm:col-span-4")}
           {campo(pf ? "RG / IE (opcional)" : "Inscrição estadual", "ie", { maxLength: 30 }, "col-span-6 sm:col-span-2")}
         </div>
@@ -96,10 +102,11 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
       <fieldset className="space-y-3">
         <legend className={secao}>Contato</legend>
         <div className="grid grid-cols-6 gap-3">
-          {campo("Celular / WhatsApp", "celular", { inputMode: "tel", maxLength: 30 }, "col-span-3 sm:col-span-2")}
+          {campo(pf ? "Celular / WhatsApp *" : "Celular / WhatsApp", "celular", { inputMode: "tel", maxLength: 30, placeholder: "DDD + número" }, "col-span-3 sm:col-span-2")}
           {campo("Telefone", "telefone", { inputMode: "tel", maxLength: 30 }, "col-span-3 sm:col-span-2")}
           {campo("E-mail", "email", { type: "email", maxLength: 150 }, "col-span-6 sm:col-span-2")}
         </div>
+        {pf && <p className="text-xs text-muted-foreground">Pessoa física: basta o celular ou o telefone (com DDD).</p>}
         {emailRuim && <p className="text-sm text-danger">Confira o e-mail.</p>}
       </fieldset>
 
@@ -124,6 +131,7 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
       </label>
 
       {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
+      {!erro && falta && <p className="text-sm text-muted-foreground">Para cadastrar: {falta}</p>}
       <div className="flex gap-3">
         <button type="button" onClick={cancelar} className={SECUNDARIO}>Cancelar</button>
         <button type="submit" disabled={indo || !pronto} className={cn(PRIMARIO, "flex-1")}>{indo ? "Salvando…" : "Cadastrar cliente"}</button>

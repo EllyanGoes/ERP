@@ -122,7 +122,7 @@ async function enviarDaRede(o: PdvOrigemRede, terminalId: string): Promise<{ id:
     const c = await rc.json().catch(() => null);
     if (rc.ok && c?.data?.id) envio = { ...envio, clienteId: c.data.id };
     else if (rc.status === 403) return { erro: "O cliente é novo e você não pode cadastrar. Vai quando o aparelho que fez o pedido enviar, ou com outra pessoa no caixa." };
-    else if (recusou(rc.status)) envio = { ...envio, clienteId: CONSUMIDOR_FINAL_ID, observacoes: [envio.observacoes, `Cliente: ${novo.nome}, ${novo.cpfCnpj}. Cadastro não aceito: ${c?.error ?? ""}`].filter(Boolean).join("\n").slice(0, 500) };
+    else if (recusou(rc.status)) envio = { ...envio, clienteId: CONSUMIDOR_FINAL_ID, observacoes: [envio.observacoes, `Cliente: ${[novo.nome, novo.cpfCnpj || novo.celular || novo.telefone].filter(Boolean).join(", ")}. Cadastro não aceito: ${c?.error ?? ""}`].filter(Boolean).join("\n").slice(0, 500) };
     else return "offline";
   }
 }
