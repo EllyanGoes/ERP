@@ -100,7 +100,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
   const prep = await prepararPedidoPdv({ ...p, waConversaId: atual.waConversaId }, session, empresaId);
   if (prep instanceof NextResponse) return prep;
-  const { config, condicao, tabelaPrecoId, vendedor, temEntrega, saidas, frete, cpfNota, valorItens, valor, pagamentos, linhas, porItem, faturar, avisoFinal } = prep;
+  const { condicao, tabelaPrecoId, vendedor, temEntrega, saidas, frete, cpfNota, valorItens, valor, pagamentos, linhas, porItem, faturar, avisoFinal } = prep;
   const quando = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
 
   try {
@@ -118,7 +118,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
           comprador: p.comprador?.trim() || null,
           tipoFrete: p.tipoFrete ?? null,
           transportadora: p.transportadora?.trim() || null,
-          condicaoPagamento: condicao.nome, condicaoPagamentoId: condicao.id, naturezaFinanceiraId: config.naturezaFinanceiraId,
+          condicaoPagamento: condicao.nome, condicaoPagamentoId: condicao.id, naturezaFinanceiraId: prep.naturezaId,
           formaPagamento: (p.prazo ? p.forma : pagamentos.map((x) => x.forma).join(" + ")) || null,
           observacoes: [p.observacoes?.trim(), avisoFinal, `Alterado no PDV por ${session.nome} em ${quando}.`].filter(Boolean).join("\n") || null,
           valorProdutos: valorItens, valorFrete: frete, valorTotal: valor,

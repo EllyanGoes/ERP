@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
 
   const prep = await prepararPedidoPdv(p, quem, empresaId);
   if (prep instanceof NextResponse) return prep;
-  const { config, condicao, tabelaPrecoId, vendedor, conversa, temEntrega, saidas, frete, cpfNota, valorItens, valor, credito, pagamentos, linhas, porItem, faturar, avisoFinal } = prep;
+  const { condicao, tabelaPrecoId, vendedor, conversa, temEntrega, saidas, frete, cpfNota, valorItens, valor, credito, pagamentos, linhas, porItem, faturar, avisoFinal } = prep;
 
   const vendido = new Date(Math.min(Date.parse(p.vendidoEm), Date.now())); // relógio adiantado não cria venda futura
   const numero = generateSimpleDocNumber("PV", await proximaSequenciaDaEmpresa(empresaId, "PV"));
@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
         dataEmissao: new Date(`${diaSP(vendido)}T00:00:00.000Z`),
         condicaoPagamento: condicao.nome,
         condicaoPagamentoId: condicao.id,
-        naturezaFinanceiraId: config.naturezaFinanceiraId,
+        naturezaFinanceiraId: prep.naturezaId,
         // A prazo: a forma é só a prevista (boleto, Pix…); o título nasce no faturamento.
         formaPagamento: (p.prazo ? p.forma : pagamentos.map((x) => x.forma).join(" + ")) || null,
         observacoes: [p.observacoes?.trim(), avisoFinal, quem.sub !== auth.session.sub && `Enviado ao ERP por ${auth.session.nome}, pela rede da loja.`].filter(Boolean).join("\n") || null,

@@ -47,7 +47,8 @@
       "fix/parse-decimal-milhar": false,
       "fix/pdv-prazo-leva-agora": false,
       "fix/pdv-telas-ajustes": false,
-      "feat/pdv-padrao-deposito": false
+      "feat/pdv-padrao-deposito": false,
+      "feat/pdv-natureza-revenda": false
     }
   },
   "crons": [

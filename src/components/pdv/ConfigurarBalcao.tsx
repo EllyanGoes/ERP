@@ -13,7 +13,7 @@ import Aparelhos from "./Aparelhos";
 type Opcao = { id: string; nome?: string; codigo?: string | null; descricao?: string };
 type Terminal = { id: string; numero: number; nome: string; ativo: boolean; ultimoAcessoEm: string | null };
 type Dados = {
-  config: { naturezaFinanceiraId: string | null; tabelaPrecoId: string | null; condicaoVistaId: string | null; condicaoPrazoId: string | null; permitePrazo: boolean; permiteCredito: boolean; modoPadrao?: string; descontoMaxPct: unknown } | null;
+  config: { naturezaFinanceiraId: string | null; naturezaRevendaId?: string | null; tabelaPrecoId: string | null; condicaoVistaId: string | null; condicaoPrazoId: string | null; permitePrazo: boolean; permiteCredito: boolean; modoPadrao?: string; descontoMaxPct: unknown } | null;
   naturezas: Opcao[]; tabelas: Opcao[]; condicoes: Opcao[]; terminais: Terminal[];
 };
 
@@ -21,7 +21,7 @@ const rotulo = (o: Opcao) => [o.codigo, o.nome ?? o.descricao].filter(Boolean).j
 
 export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void }) {
   const [d, setD] = useState<Dados | null>(null);
-  const [f, setF] = useState({ naturezaFinanceiraId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, descontoMaxPct: "5" });
+  const [f, setF] = useState({ naturezaFinanceiraId: "", naturezaRevendaId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, descontoMaxPct: "5" });
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const { user } = useSession();
@@ -34,7 +34,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     setD(j.data);
     const c = j.data.config;
     if (c) setF({
-      naturezaFinanceiraId: c.naturezaFinanceiraId ?? "", tabelaPrecoId: c.tabelaPrecoId ?? "",
+      naturezaFinanceiraId: c.naturezaFinanceiraId ?? "", naturezaRevendaId: c.naturezaRevendaId ?? "", tabelaPrecoId: c.tabelaPrecoId ?? "",
       condicaoVistaId: c.condicaoVistaId ?? "", condicaoPrazoId: c.condicaoPrazoId ?? "",
       permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
     });
@@ -46,7 +46,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     try {
       const res = await fetch("/api/pdv/config", {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, descontoMaxPct: parseDecimal(f.descontoMaxPct) || 0, tabelaPrecoId: f.tabelaPrecoId || null, condicaoPrazoId: f.condicaoPrazoId || null }),
+        body: JSON.stringify({ ...f, descontoMaxPct: parseDecimal(f.descontoMaxPct) || 0, tabelaPrecoId: f.tabelaPrecoId || null, naturezaRevendaId: f.naturezaRevendaId || null, condicaoPrazoId: f.condicaoPrazoId || null }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) aoSalvar();
@@ -55,7 +55,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     finally { setSalvando(false); }
   }
 
-  const campo = (label: string, chave: "naturezaFinanceiraId" | "tabelaPrecoId" | "condicaoVistaId" | "condicaoPrazoId", opcoes: Opcao[], vazio: string, dica: string) => (
+  const campo = (label: string, chave: "naturezaFinanceiraId" | "naturezaRevendaId" | "tabelaPrecoId" | "condicaoVistaId" | "condicaoPrazoId", opcoes: Opcao[], vazio: string, dica: string) => (
     <label className="space-y-1.5">
       <span className="text-sm font-semibold text-foreground">{label}</span>
       <ComboboxWithCreate value={f[chave]} onChange={(v) => setF((x) => ({ ...x, [chave]: v }))} noneLabel={vazio}
@@ -69,7 +69,8 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
         <section className="space-y-5 rounded-xl border border-border bg-card p-5">
           <h2 className="font-bold text-foreground">Padrões dos pedidos</h2>
           <div className="grid gap-5 md:grid-cols-2">
-            {campo("Natureza financeira", "naturezaFinanceiraId", d?.naturezas ?? [], "— Selecionar —", "Vai em todo pedido do balcão.")}
+            {campo("Natureza financeira (produção)", "naturezaFinanceiraId", d?.naturezas ?? [], "— Selecionar —", "Pedido de produto fabricado (tijolo). Também vale quando a revenda não está definida.")}
+            {campo("Natureza da revenda", "naturezaRevendaId", d?.naturezas ?? [], "— Mesma da produção —", "Pedido de mercadoria de revenda (cimento, areia, brita…: categoria de estoque Mercadoria). Pedido misto fica com a natureza do que tem mais valor.")}
             {campo("Tabela de preço", "tabelaPrecoId", d?.tabelas ?? [], "Preço do cadastro do produto", "O pedido abre nesta tabela; o vendedor pode trocar por outra vigente.")}
             {campo("Condição à vista", "condicaoVistaId", d?.condicoes ?? [], "— Selecionar —", "Recebida na hora: dinheiro, Pix e cartão.")}
             {f.permitePrazo && campo("Condição a prazo padrão", "condicaoPrazoId", d?.condicoes ?? [], "— Selecionar —", "Aparece primeiro na finalização; dá para escolher outra condição ativa. Só para cliente cadastrado.")}
