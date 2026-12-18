@@ -39,7 +39,9 @@
       "feat/pdv-extensao-whatsapp": false,
       "feat/pdv-tabela-cliente": false,
       "fix/pdv-orcamento-na-lista": false,
-      "feat/pdv-pdf-whatsapp": false
+      "feat/pdv-pdf-whatsapp": false,
+      "fix/pdv-whatsapp-logo": false,
+      "feat/pdv-benchmark-horus": false
     }
   },
   "crons": [

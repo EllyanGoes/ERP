@@ -2,7 +2,8 @@
 // pelo WhatsApp. No celular/tablet usa a Web Share API (abre o compartilhar
 // nativo com o PDF anexado → o vendedor escolhe o WhatsApp); no desktop sem
 // suporte, baixa o PDF e abre o WhatsApp com a mensagem (anexo manual).
-import { buildPedidoWhatsAppText, telWhatsApp, type PedidoPrintData } from "@/lib/print-pedido";
+import { buildPedidoWhatsAppText, ehCelular, linkWhatsApp, telWhatsApp, type PedidoPrintData } from "@/lib/print-pedido";
+import { logoDataUrl, marcaDaEmpresa } from "@/lib/marca-empresa";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qtde = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
@@ -32,11 +33,13 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
   const { default: jsPDF } = await import("jspdf");
   const autoTable = (await import("jspdf-autotable")).default;
 
-  // Paleta (mesma do A4 colorido)
-  const AZUL: [number, number, number] = [37, 99, 235];
-  const AZUL_ESC: [number, number, number] = [30, 58, 138];
-  const AZUL_CLR: [number, number, number] = [239, 246, 255];
-  const AZUL_BORDA: [number, number, number] = [191, 219, 254];
+  // Paleta da empresa (Tramontin = verde da marca; sem marca = azul do ERP)
+  const marca = marcaDaEmpresa(p.empresa);
+  const logo = await logoDataUrl(marca.logo);
+  const AZUL = marca.cor;
+  const AZUL_ESC = marca.corEscura;
+  const AZUL_CLR = marca.corClara;
+  const AZUL_BORDA = marca.corBorda;
   const CINZA_CLR: [number, number, number] = [248, 250, 252];
   const VERM_FUNDO: [number, number, number] = [254, 242, 242];
   const VERM_TXT: [number, number, number] = [185, 28, 28];
@@ -51,11 +54,23 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
   let y = yTop;
 
   // ── Cabeçalho (faixas dentro da moldura) ──────────────────────────────────
-  // Título — faixa azul
-  doc.setFillColor(...AZUL); doc.rect(x0, y, W, 9, "F");
-  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
-  doc.text(tituloPedido(p), x0 + W / 2, y + 6, { align: "center" });
-  y += 9;
+  // Título — faixa na cor da empresa; com logo, a logo à esquerda e o título/número à direita
+  if (logo) {
+    const h = 22;
+    doc.setFillColor(...AZUL); doc.rect(x0, y, W, h, "F");
+    const lh = h - 4, lw = Math.min(lh * logo.proporcao, W / 2);
+    doc.addImage(logo.url, x0 + 3, y + 2, lw, lw / logo.proporcao);
+    doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(15);
+    doc.text(tituloPedido(p), x0 + W - 4, y + 10, { align: "right" });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+    doc.text(`Nº ${p.numero}  ·  ${fmtData(p.dataEmissao)}`, x0 + W - 4, y + 16, { align: "right" });
+    y += h;
+  } else {
+    doc.setFillColor(...AZUL); doc.rect(x0, y, W, 9, "F");
+    doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+    doc.text(tituloPedido(p), x0 + W / 2, y + 6, { align: "center" });
+    y += 9;
+  }
 
   // Aviso — faixa vermelha clara
   doc.setFillColor(...VERM_FUNDO); doc.rect(x0, y, W, 7, "F");
@@ -132,7 +147,7 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
     ]),
     theme: "grid",
     styles: { fontSize: 8, cellPadding: 1.4, lineColor: [226, 232, 240], lineWidth: 0.1, textColor: TINTA },
-    headStyles: { fillColor: AZUL, textColor: 255, fontStyle: "bold", lineColor: [29, 78, 216], halign: "center" },
+    headStyles: { fillColor: AZUL, textColor: 255, fontStyle: "bold", lineColor: AZUL_ESC, halign: "center" },
     alternateRowStyles: { fillColor: CINZA_CLR },
     columnStyles: {
       0: { cellWidth: 18 },
@@ -196,35 +211,43 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
 }
 
 /**
- * Envia o orçamento em PDF pelo WhatsApp. Mobile: Web Share API com o arquivo
- * (anexa o PDF de verdade). Desktop/sem suporte: baixa o PDF e abre o WhatsApp
- * com a mensagem para o vendedor anexar.
+ * Envia o orçamento/pedido em PDF pelo WhatsApp.
+ * Celular/tablet: compartilhar nativo com o PDF anexado (escolhe o WhatsApp).
+ * Computador: abre o WhatsApp Web na conversa do cliente com a mensagem e baixa
+ * o PDF para arrastar na conversa. A aba abre já no clique (antes de gerar o
+ * PDF), senão o bloqueador de pop-up do navegador a barra.
  */
 export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void> {
-  const { blob, nome } = await gerarPedidoPDFBlob(p);
-  const file = new File([blob], nome, { type: "application/pdf" });
   const texto = buildPedidoWhatsAppText(p);
+  const tel = telWhatsApp(p.cliente.telefone);
+  const computador = !ehCelular();
+  const janela = computador ? window.open("about:blank", "_blank") : null;
+  let gerado: { blob: Blob; nome: string };
+  try { gerado = await gerarPedidoPDFBlob(p); }
+  catch (e) { janela?.close(); throw e; }
+  const { blob, nome } = gerado;
 
-  const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
-  if (typeof navigator.share === "function" && nav.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], text: texto, title: nome });
-      return;
-    } catch (e) {
-      // usuário cancelou o compartilhamento → não cai no fallback
-      if (e instanceof DOMException && e.name === "AbortError") return;
+  if (!computador) {
+    const file = new File([blob], nome, { type: "application/pdf" });
+    const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
+    if (typeof navigator.share === "function" && nav.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: texto, title: nome });
+        return;
+      } catch (e) {
+        // usuário cancelou o compartilhamento → não cai no fallback
+        if (e instanceof DOMException && e.name === "AbortError") return;
+      }
     }
   }
 
-  // Fallback: baixa o PDF e abre o WhatsApp com a mensagem (anexo manual).
+  // Baixa o PDF e abre o WhatsApp com a mensagem (o PDF vai arrastado para a conversa).
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 
-  const tel = telWhatsApp(p.cliente.telefone);
-  const waUrl = tel
-    ? `https://wa.me/${tel}?text=${encodeURIComponent(texto)}`
-    : `https://wa.me/?text=${encodeURIComponent(texto)}`;
-  window.open(waUrl, "_blank");
+  const destino = linkWhatsApp(tel, texto, computador);
+  if (janela && !janela.closed) janela.location.href = destino;
+  else window.open(destino, "_blank");
 }
