@@ -9,7 +9,7 @@ import DatePicker from "@/components/shared/DatePicker";
 import SeletorVisao from "@/components/shared/SeletorVisao";
 import ComboboxWithCreate, { type ComboboxOption } from "@/components/shared/ComboboxWithCreate";
 import { Autoria } from "@/components/shared/Autoria";
-import { cn, formatBRL } from "@/lib/utils";
+import { cn, formatBRL, normalizarDecimal } from "@/lib/utils";
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { Loader2, Plus, Trash2, Save, Printer, Lock, LockOpen, X, Users, Upload, FileCheck2, Rows3, List, Banknote } from "lucide-react";
@@ -60,7 +60,7 @@ const duracaoMin = (s: string): number => {
   let m = t.match(/^(\d{1,2}):(\d{2})$/);
   if (m) return +m[1] * 60 + +m[2];
   m = t.match(/^(\d+(?:[.,]\d+)?)$/);
-  if (m) return Math.round(parseFloat(m[1].replace(",", ".")) * 60);
+  if (m) return Math.round(parseFloat(normalizarDecimal(m[1])) * 60);
   return 0;
 };
 

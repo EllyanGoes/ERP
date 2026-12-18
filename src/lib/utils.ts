@@ -54,8 +54,30 @@ export function formatDateTime(date: Date | string | null | undefined): string {
  * Para campos digitados pelo usuário — input type="number" rejeita a vírgula
  * conforme o idioma do navegador, então os formulários usam texto decimal.
  */
+/**
+ * Número digitado ou formatado em pt-BR → number. Aceita o ponto de milhar:
+ * "1.130,00" → 1130 e "1.234.567" → 1234567. Com vírgula e ponto juntos, o
+ * último dos dois é o decimal. Um ponto sozinho continua decimal ("10.3" → 10,3),
+ * que é como os valores chegam da API.
+ */
 export function parseDecimal(v: string | number | null | undefined): number {
-  return parseFloat(String(v ?? "").replace(",", "."))
+  if (typeof v === "number") return v
+  return parseFloat(normalizarDecimal(String(v ?? "")))
+}
+
+/** O texto de parseDecimal com ponto decimal ("1.130,00" → "1130.00"), para Number() ou parseFloat(). */
+export function normalizarDecimal(texto: string): string {
+  let s = texto.replace(/\s|R\$/g, "")
+  const virgula = s.lastIndexOf(","), ponto = s.lastIndexOf(".")
+  if (virgula >= 0 && ponto >= 0) {
+    s = virgula > ponto ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "")
+  } else if (virgula >= 0) {
+    // Só vírgula: a última é o decimal (outras seriam milhar).
+    s = s.slice(0, virgula).replace(/,/g, "") + "." + s.slice(virgula + 1)
+  } else if ((s.match(/\./g) ?? []).length > 1) {
+    s = s.replace(/\./g, "")
+  }
+  return s
 }
 
 export function generateDocNumber(prefix: string, seq: number): string {

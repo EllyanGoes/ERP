@@ -25,7 +25,7 @@ import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import DatePicker from "@/components/shared/DatePicker";
 import { LocalEstoqueQuickCreate } from "@/components/shared/QuickCreateDialogs";
 import { Autoria } from "@/components/shared/Autoria";
-import { cn, formatDate } from "@/lib/utils";
+import { cn, formatDate, normalizarDecimal } from "@/lib/utils";
 import { useColumnOrder } from "@/lib/use-column-order";
 import { useColumnVisibility } from "@/lib/use-column-visibility";
 import ColumnConfigurator, { ColDef } from "@/components/shared/ColumnConfigurator";
@@ -497,7 +497,7 @@ export default function MovimentacoesPage() {
 
   // ── Submit ───────────────────────────────────────────────────────────────────
   // aceita vírgula ou ponto como separador decimal
-  const qtdNum = (s: string) => parseFloat(s.replace(",", "."));
+  const qtdNum = (s: string) => parseFloat(normalizarDecimal(s));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

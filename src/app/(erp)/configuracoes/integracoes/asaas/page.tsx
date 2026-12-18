@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+import { cn, normalizarDecimal } from "@/lib/utils";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { Loader2, Save, Eye, EyeOff, CheckCircle2, AlertCircle, Landmark, PlugZap, Webhook, Search } from "lucide-react";
 
@@ -113,7 +113,7 @@ export default function IntegracaoAsaasPage() {
   }
 
   const num = (v: number) => (v ? String(v).replace(".", ",") : "");
-  const lerNum = (s: string) => { const n = Number(s.replace(",", ".")); return isFinite(n) ? n : 0; };
+  const lerNum = (s: string) => { const n = Number(normalizarDecimal(s)); return isFinite(n) ? n : 0; };
   const secao = "bg-card rounded-2xl border border-border p-5 space-y-4";
   const titulo = (icone: React.ReactNode, t: string, sub: string) => (
     <div className="flex items-center gap-3">

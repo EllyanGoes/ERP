@@ -4,6 +4,7 @@ import { requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { nivelNoProjeto, podeEditarTarefas, registrarAtividade } from "@/lib/projetos";
 import { criarOrdem, ErroOS, registrarEvento } from "@/lib/manutencao/ordem";
+import { normalizarDecimal } from "@/lib/utils";
 
 const parseData = (v: unknown) => (typeof v === "string" && v ? new Date(v) : null);
 
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest, { params }: { params: { tarefaId: s
   const porItem = new Map<string, number>();
   for (const m of Array.isArray(b.materiais) ? b.materiais : []) {
     if (!m?.itemId) continue;
-    const q = typeof m.quantidade === "string" ? Number(m.quantidade.replace(",", ".")) : Number(m.quantidade);
+    const q = typeof m.quantidade === "string" ? Number(normalizarDecimal(m.quantidade)) : Number(m.quantidade);
     if (!Number.isFinite(q) || q <= 0) return NextResponse.json({ error: "Informe a quantidade de cada material." }, { status: 400 });
     porItem.set(m.itemId, (porItem.get(m.itemId) ?? 0) + q);
   }

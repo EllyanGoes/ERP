@@ -21,7 +21,7 @@ import SelectMenu from "@/components/shared/SelectMenu";
 import {
   EtapaLayout, EtapaSecao, EtapaCampos, EtapaCampoForm, EtapaRodapeAcoes, tabela,
 } from "@/components/compras/etapa/EtapaUI";
-import { cn } from "@/lib/utils";
+import { cn, normalizarDecimal } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,7 +47,7 @@ type ItemRow = { itemId: string; quantidade: string; unidade: string; observacao
 // descartada em silêncio — a SC-0430 foi salva com menos itens do que o
 // digitado exatamente porque o filtro antigo engolia essas linhas sem avisar.
 const linhaVazia = (r: ItemRow) => !r.itemId && !r.observacao.trim() && ["", "1"].includes(r.quantidade.trim());
-export const linhaValida = (r: ItemRow) => !!r.itemId && parseFloat(r.quantidade.replace(",", ".")) > 0;
+export const linhaValida = (r: ItemRow) => !!r.itemId && parseFloat(normalizarDecimal(r.quantidade)) > 0;
 export function linhasIncompletas(itens: ItemRow[]): number[] {
   return itens.map((r, idx) => ({ r, idx })).filter(({ r }) => !linhaVazia(r) && !linhaValida(r)).map(({ idx }) => idx + 1);
 }
@@ -494,7 +494,7 @@ export default function SolicitacaoCreateForm({ modoCompra = false, comPropostas
   }, [modoCompra]);
 
   const itensDaCompra = useMemo(
-    () => agruparItens(itens.filter(linhaValida).map((r) => ({ itemId: r.itemId, quantidade: parseFloat(r.quantidade.replace(",", ".")) }))),
+    () => agruparItens(itens.filter(linhaValida).map((r) => ({ itemId: r.itemId, quantidade: parseFloat(normalizarDecimal(r.quantidade)) }))),
     [itens],
   );
   const nomeItem = (itemId: string) => {
@@ -592,7 +592,7 @@ export default function SolicitacaoCreateForm({ modoCompra = false, comPropostas
           centroCustoId: centroCustoId || null,
           observacoes: observacoes.trim() || null,
           itens: validItens.map((r) => ({
-            itemId: r.itemId, quantidade: parseFloat(r.quantidade.replace(",", ".")),
+            itemId: r.itemId, quantidade: parseFloat(normalizarDecimal(r.quantidade)),
             unidade: r.unidade || null, observacao: r.observacao || null,
           })),
           chaveEnvio: chaveEnvioRef.current,

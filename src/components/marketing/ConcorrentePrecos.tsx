@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import ComboboxWithCreate, { type ComboboxOption } from "@/components/shared/ComboboxWithCreate";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { formatBRL, cn } from "@/lib/utils";
+import { formatBRL, cn, normalizarDecimal } from "@/lib/utils";
 import { Plus, Trash2, Loader2, TrendingUp, TrendingDown, Minus, Truck, Store, X } from "lucide-react";
 import EscClose from "@/components/shared/EscClose";
 
@@ -100,7 +100,7 @@ export default function ConcorrentePrecos({
 
   async function adicionar() {
     setErro(null);
-    const precoNum = parseFloat(preco.replace(",", "."));
+    const precoNum = parseFloat(normalizarDecimal(preco));
     const nome = itemId ? itens.find((i) => i.value === itemId)?.label ?? produtoNome : produtoNome;
     if (!nome.trim()) { setErro("Informe o produto (selecione do catálogo ou digite o nome)."); return; }
     if (Number.isNaN(precoNum) || precoNum < 0) { setErro("Preço inválido."); return; }

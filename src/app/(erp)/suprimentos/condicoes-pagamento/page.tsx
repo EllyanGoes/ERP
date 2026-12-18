@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import {
   Plus, Pencil, Check, ToggleLeft, ToggleRight, Loader2, Info,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, normalizarDecimal } from "@/lib/utils";
 import { Autoria } from "@/components/shared/Autoria";
 
 interface Condicao {
@@ -52,7 +52,7 @@ const empty = (): FormState => ({
 
 function numsList(s?: string | null): number[] {
   if (!s) return [];
-  return s.split(/[,;/\s]+/).map((x) => parseFloat(x.trim().replace(",", "."))).filter((n) => Number.isFinite(n) && n >= 0);
+  return s.split(/[,;/\s]+/).map((x) => parseFloat(normalizarDecimal(x.trim()))).filter((n) => Number.isFinite(n) && n >= 0);
 }
 
 function resumoCondicao(c: Condicao): string {
