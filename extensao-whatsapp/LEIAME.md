@@ -50,3 +50,5 @@ A mesma recarga vale para qualquer outra mudança na extensão.
 
 - Contato salvo no celular e que o WhatsApp identifica só por um código interno (sem o número na página): o painel pede para digitar o telefone, ou busca pelo nome.
 - Orçamentos do PDV ficam no aparelho, por isso o painel não lista orçamentos, só pedidos.
+
+No painel, **Buscar cliente** (nome, CPF/CNPJ ou telefone) lista os cadastros: escolha um para ver os pedidos e abrir o pedido no PDV. Cliente novo: "Fazer pedido" abre o PDV com o nome e o telefone da conversa para cadastrar.

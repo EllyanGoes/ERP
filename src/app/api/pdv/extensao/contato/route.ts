@@ -18,6 +18,8 @@ const Corpo = z.object({
   nome: z.string().max(120).optional().nullable(),
   /** Escolhido entre os "outros" do painel. */
   clienteId: z.string().max(64).optional().nullable(),
+  /** Busca digitada no painel: nome, fantasia, CPF/CNPJ ou telefone. Lista para escolher. */
+  busca: z.string().max(80).optional().nullable(),
 });
 
 const soDigitos = (s: string | null | undefined) => String(s ?? "").replace(/\D/g, "");
@@ -41,6 +43,24 @@ export async function POST(req: NextRequest) {
   const escopo = whereClientesDasEmpresas([empresaId]);
   const tel = soDigitos(p.data.telefone);
   const nome = p.data.nome?.trim() ?? "";
+
+  // Busca do painel: devolve os candidatos para o vendedor escolher (não escolhe sozinho).
+  const busca = p.data.busca?.trim() ?? "";
+  if (!p.data.clienteId && busca.length >= 2) {
+    const dig = soDigitos(busca);
+    const termos = busca.split(/\s+/).filter((t) => t.length >= 2).slice(0, 4);
+    const ors: Prisma.ClienteWhereInput[] = [];
+    if (dig.length >= 4) ors.push({ cpfCnpj: { contains: dig } }, { telefone: { contains: dig.slice(-8) } }, { celular: { contains: dig.slice(-8) } });
+    if (termos.length) ors.push({ AND: termos.map((t) => ({ OR: [{ razaoSocial: { contains: t, mode: "insensitive" as const } }, { nomeFantasia: { contains: t, mode: "insensitive" as const } }] })) });
+    const achados = ors.length ? await db.cliente.findMany({ where: { AND: [escopo, { OR: ors }] }, select: selCliente, orderBy: { razaoSocial: "asc" }, take: 10 }) : [];
+    return NextResponse.json({
+      data: {
+        empresa: empresa?.nomeFantasia || empresa?.razaoSocial || empresaId, usuario: auth.session.nome,
+        cliente: null, pedidos: [], aberto: { titulos: 0, valor: 0, vencidos: 0 },
+        outros: achados.map((c) => ({ id: c.id, nome: c.nomeFantasia || c.razaoSocial, cidade: c.cidade })), busca: true,
+      },
+    });
+  }
 
   let ids: string[] = p.data.clienteId ? [p.data.clienteId] : [];
   let porTelefone = !!p.data.clienteId;

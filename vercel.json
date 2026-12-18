@@ -55,7 +55,8 @@
       "feat/pdv-encaminhar-pdf-whatsapp": false,
       "feat/pdv-pdf-painel-whatsapp": false,
       "feat/pdv-frete-obrigatorio-consulta-abas": false,
-      "fix/pdv-aviso-sem-extensao": false
+      "fix/pdv-aviso-sem-extensao": false,
+      "feat/cliente-enderecos-busca-painel": false
     }
   },
   "crons": [
