@@ -18,11 +18,13 @@ import { usePollingVisivel } from "@/lib/use-polling-visivel";
 import { diaSP, round2 } from "@/lib/pdv/calculo";
 import { cn, formatBRL } from "@/lib/utils";
 import { Download, Monitor, Settings } from "lucide-react";
+import DetalhePedidoErp, { Bolinha, EVENTO_MUDOU, LegendaStatus } from "@/components/pdv/DetalhePedidoErp";
+import type { StatusPdv } from "@/lib/pdv/status";
 
 type Situacao = "RECEBIDO" | "A_RECEBER" | "A_PRAZO" | "CONFERIR" | "CANCELADO";
 type Pedido = {
   id: string; numero: string; pdvNumero: string | null; hora: string; total: number; cliente: string; forma: string | null;
-  emitidoPor: string | null; whatsapp: boolean; entrega: string; situacao: Situacao; aEnviar?: boolean;
+  emitidoPor: string | null; whatsapp: boolean; entrega: string; situacao: Situacao; aEnviar?: boolean; status?: StatusPdv;
 };
 const SITUACAO: Record<Situacao, [string, string]> = {
   RECEBIDO: ["Recebido", "bg-success/10 text-success"],
@@ -40,6 +42,7 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
   const [erro, setErro] = useState("");
   const [guardado, setGuardado] = useState<string | null>(null);
   const [config, setConfig] = useState(false);
+  const [aberto, setAberto] = useState<string | null>(null);
   const podeConfigurar = !noPrograma && temChave(user, "pdv.configuracao.ver");
 
   const carregar = useCallback(async () => {
@@ -48,6 +51,11 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
   }, [dia]);
   useEffect(() => { setD(null); void carregar(); }, [carregar]);
   usePollingVisivel(carregar, 30_000, true, false);
+  useEffect(() => {
+    const mudou = () => void carregar();
+    window.addEventListener(EVENTO_MUDOU, mudou);
+    return () => window.removeEventListener(EVENTO_MUDOU, mudou);
+  }, [carregar]);
 
   const validos = (d?.pedidos ?? []).filter((p) => p.situacao !== "CANCELADO");
   const soma = (xs: Pedido[]) => round2(xs.reduce((s, p) => s + p.total, 0));
@@ -91,6 +99,7 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
               <table className="w-full min-w-[860px] text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-muted-foreground">
+                    <th scope="col" className="w-10 px-4 py-3 font-medium"><span className="sr-only">Status</span></th>
                     {["Hora", "Pedido", "Cliente", "Emitido por", "Pagamento", "Entrega"].map((t) => <th key={t} scope="col" className="px-4 py-3 font-medium">{t}</th>)}
                     <th scope="col" className="px-4 py-3 text-right font-medium">Total</th>
                     <th scope="col" className="px-4 py-3 font-medium">Situação</th>
@@ -98,7 +107,9 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
                 </thead>
                 <tbody className="divide-y divide-border">
                   {d.pedidos.map((p) => (
-                    <tr key={p.id} className={cn(p.situacao === "CANCELADO" && "text-muted-foreground")}>
+                    <tr key={p.id} className={cn(p.situacao === "CANCELADO" && "text-muted-foreground", noPrograma && !p.id.includes(":") && "cursor-pointer hover:bg-muted/40")}
+                      onClick={noPrograma && !p.id.includes(":") ? () => setAberto(p.id) : undefined} title={noPrograma && !p.id.includes(":") ? "Ver o pedido" : undefined}>
+                      <td className="px-4 py-3">{p.status && <Bolinha status={p.status} />}</td>
                       <td className="px-4 py-3 tabular-nums">{new Date(p.hora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</td>
                       <td className="whitespace-nowrap px-4 py-3 font-semibold">
                         {canAccess("comercial") && !noPrograma ? <Link href={`/pedidos-venda/${p.id}`} className="text-info hover:underline">{p.numero}</Link> : p.numero}
@@ -115,9 +126,11 @@ export default function PedidosDoDia({ noPrograma = false }: { /** dentro do pro
                 </tbody>
               </table>
             </div>
+            <LegendaStatus />
           </>
         )}
       </div>
+      {aberto && <DetalhePedidoErp id={aberto} fechar={() => setAberto(null)} />}
       <Dialog open={config} onOpenChange={setConfig}>
         <DialogContent className="max-h-[90vh] overflow-y-auto p-6 sm:max-w-3xl">
           <DialogHeader>

@@ -41,7 +41,8 @@
       "fix/pdv-orcamento-na-lista": false,
       "feat/pdv-pdf-whatsapp": false,
       "fix/pdv-whatsapp-logo": false,
-      "feat/pdv-benchmark-horus": false
+      "feat/pdv-benchmark-horus": false,
+      "feat/pdv-status-alterar-aparelhos": false
     }
   },
   "crons": [

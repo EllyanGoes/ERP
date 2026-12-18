@@ -27,7 +27,7 @@ import { entradasDaVenda } from "@/lib/pdv/turno";
 import { vale } from "@/lib/pdv/vale";
 import { temChave } from "@/lib/nav-menu";
 import { SessionContext, type SessionUser } from "@/lib/session-context";
-import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvEndereco, PdvHistorico, PdvOrcamentoLocal, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
+import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvEndereco, PdvHistorico, PdvOrcamentoLocal, PdvPedidoErp, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
 import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
@@ -37,6 +37,8 @@ import Receber from "./Receber";
 import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import Popup from "./Popup";
 import { motivoTabela, tabelaAutomatica } from "@/lib/pdv/tabela-auto";
+import DetalhePedidoErp, { alterarPedidoErp, Bolinha, EVENTO_ALTERAR, EVENTO_MUDOU, LegendaStatus } from "./DetalhePedidoErp";
+import { SO_EM_ABERTO, type StatusPdv } from "@/lib/pdv/status";
 import { ConsultaProduto, ResumoCliente } from "./Consultas";
 import Atalhos from "./Atalhos";
 import ColumnResizer from "@/components/shared/ColumnResizer";
@@ -161,6 +163,18 @@ export default function Balcao() {
 
   const [orcamentos, setOrcamentos] = useState<PdvOrcamentoLocal[]>([]);
   const [orcAberto, setOrcAberto] = useState<PdvOrcamentoLocal | null>(null);
+  // Pedido do ERP em aberto, reaberto para alterar; e o que abrir no detalhe depois de salvar.
+  const [alterando, setAlterando] = useState<PdvPedidoErp | null>(null);
+  const [verErp, setVerErp] = useState<string | null>(null);
+  useEffect(() => {
+    const abrir = (e: Event) => {
+      const p = (e as CustomEvent<PdvPedidoErp>).detail;
+      if (!p) return;
+      setOrcAberto(null); setAlterando(p); setTela({ t: "novo" });
+    };
+    window.addEventListener(EVENTO_ALTERAR, abrir);
+    return () => window.removeEventListener(EVENTO_ALTERAR, abrir);
+  }, []);
   const recarregarPedidos = useCallback(async () => {
     const [p, r, c, o] = await Promise.all([listarPedidos(), listarRecebimentos(), listarClientesNovos(), listarOrcamentos().catch(() => [])]);
     setPedidos(p); setRecebimentos(r); setClientesNovos(c); setOrcamentos(o);
@@ -428,19 +442,24 @@ export default function Balcao() {
             tentar={async () => { for (const p of pedidos) if (p.situacao === "ERRO") await atualizarPedido(p.chave, { situacao: "PENDENTE", erro: undefined }); await sincronizar(); }}
             excluir={async (p) => { await excluirPedido(p.chave); await recarregarPedidos(); }}
             orcamentos={orcamentos}
-            abrirOrcamento={(o) => { setOrcAberto(o); setTela({ t: "novo" }); }}
+            abrirOrcamento={(o) => { setAlterando(null); setOrcAberto(o); setTela({ t: "novo" }); }}
+            statusErp={Object.fromEntries((historico?.pedidos ?? []).flatMap((h) => {
+              // Histórico guardado antes do status existir: deduz pela situação.
+              const st = h.status ?? (h.situacao === "CANCELADO" ? "CANCELADO" : h.situacao === "RECEBIDO" || h.situacao === "CONFERIR" ? "FATURADO" : null);
+              return st ? [[h.id, st]] : [];
+            }))}
             excluirOrcamento={async (o) => { await excluirOrcamento(o.chave); await recarregarPedidos(); void sincronizar(); }}
           />
         )}
         {/* Inclusão em popup sobre a lista. Fica montada ao fechar: o que foi lançado não se perde. */}
         <div role="dialog" aria-modal="true" aria-label="Novo pedido de venda" className={atual.t === "novo" ? "fixed inset-0 z-40 flex bg-black/40 p-2 sm:p-4" : "hidden"}>
-          {atual.t === "novo" && <EscClose onClose={() => setTela({ t: "venda" })} />}
+          {atual.t === "novo" && <EscClose onClose={() => { setAlterando(null); setTela({ t: "venda" }); }} />}
           <div className="mx-auto flex w-full max-w-[1500px] flex-col overflow-hidden rounded-xl bg-slate-100 shadow-2xl dark:bg-background">
             <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6">
-              <h2 className="text-lg font-bold">Novo pedido de venda</h2>
-              <span className="hidden text-sm text-muted-foreground sm:inline">{orcAberto ? "Orçamento aberto: fechar não muda o que está salvo." : "Fechar guarda o que já foi lançado."}</span>
+              <h2 className="text-lg font-bold">{alterando ? `Alterar pedido ${alterando.numero}` : "Novo pedido de venda"}</h2>
+              <span className="hidden text-sm text-muted-foreground sm:inline">{alterando ? "Fechar sem salvar não muda o pedido." : orcAberto ? "Orçamento aberto: fechar não muda o que está salvo." : "Fechar guarda o que já foi lançado."}</span>
               <div className="flex-1" />
-              <button type="button" aria-label="Fechar" className={cn(SECUNDARIO, "min-h-9 px-3")} onClick={() => setTela({ t: "venda" })}><X aria-hidden className="h-4 w-4" /></button>
+              <button type="button" aria-label="Fechar" className={cn(SECUNDARIO, "min-h-9 px-3")} onClick={() => { setAlterando(null); setTela({ t: "venda" }); }}><X aria-hidden className="h-4 w-4" /></button>
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <Venda
@@ -455,6 +474,17 @@ export default function Balcao() {
             aoSalvar={(p) => { largarWa(); setOrcAberto(null); setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }}
             orcamento={orcAberto}
             aoSalvarOrcamento={() => { setOrcAberto(null); setTela({ t: "venda" }); void recarregarPedidos(); void sincronizar(); }}
+            alterando={alterando}
+            aoAlterar={async (r) => {
+              setAlterando(null); setTela({ t: "venda" });
+              // O pedido deste aparelho passa a imprimir como ficou.
+              const local = pedidos.find((x) => x.idErp === r.id);
+              if (local && r.print) await atualizarPedido(local.chave, { print: { ...r.print, numero: local.envio.numero }, total: r.print.valorTotal, aviso: r.aviso ?? undefined });
+              void recarregarPedidos();
+              if (dados) void buscarHistorico(dados.terminal.id);
+              window.dispatchEvent(new Event(EVENTO_MUDOU));
+              setVerErp(r.id);
+            }}
           />
             </div>
           </div>
@@ -479,6 +509,7 @@ export default function Balcao() {
         {abertas.has("estoque") && <div className={atual.t === "estoque" ? "contents" : "hidden"}><EstoqueTela /></div>}
         {abertas.has("fiscal") && <div className={atual.t === "fiscal" ? "contents" : "hidden"}><Fiscal admin={usuario?.perfil === "ADMIN"} /></div>}
         {abertas.has("precos") && <div className={atual.t === "precos" ? "contents" : "hidden"}><TabelaPrecos dados={dados} /></div>}
+        {verErp && <DetalhePedidoErp id={verErp} fechar={() => setVerErp(null)} />}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
         {atual.t === "salvo" && (
           <div role="dialog" aria-modal="true" aria-label="Pedido salvo" className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
@@ -646,11 +677,13 @@ function Estoque({ p, className }: { p: PdvProduto; className?: string }) {
   );
 }
 
-function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, aoSalvar, orcamento, aoSalvarOrcamento }: {
+function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, aoSalvar, orcamento, aoSalvarOrcamento, alterando, aoAlterar }: {
   dados: PdvDados; historico: PdvHistorico | null; aviso: string; conectado: boolean; aoCriarCliente: (c: ClienteCriado) => Promise<void>; wa: PedidoWa | null; largarWa: () => void;
   turnoId: string | null; aoSalvar: (p: PdvPedidoLocal) => void;
   /** Orçamento para reabrir na tela (vira pedido ao finalizar). */
   orcamento: PdvOrcamentoLocal | null; aoSalvarOrcamento: (o: PdvOrcamentoLocal) => void;
+  /** Pedido do ERP em aberto, para alterar (salvar grava no próprio pedido). */
+  alterando: PdvPedidoErp | null; aoAlterar: (r: { id: string; numero: string; aviso: string | null; print: PedidoPrintData | null }) => void;
 }) {
   const [busca, setBusca] = useState("");
   const buscaRef = useRef<HTMLInputElement>(null);
@@ -878,6 +911,70 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orcamento]);
 
+  // Alterar um pedido do ERP em aberto: abre com os itens e valores gravados nele.
+  useEffect(() => {
+    if (!alterando) return;
+    const r = alterando.rascunho;
+    const padrao = dados.tabelaPrecoId ?? "";
+    const tId = r.tabelaPrecoId === null ? "" : r.tabelaPrecoId === padrao || tabelas.some((t) => t.id === r.tabelaPrecoId) ? r.tabelaPrecoId : padrao;
+    const tb = tabelas.find((t) => t.id === tId);
+    const virgula = (n: number) => String(Math.round(n * 1000) / 1000).replace(".", ",");
+    const novas: Linha[] = [];
+    let faltou = 0;
+    for (const i of r.itens) {
+      const base = dados.produtos.find((x) => x.id === i.itemId);
+      if (!base) { faltou++; continue; }
+      const p = tId === padrao ? base : { ...base, ...(tb?.precos[base.id] ?? { preco: base.precoCadastro ?? base.preco, descontoPct: 0 }) };
+      // Preço do pedido diferente do de hoje: vale o que foi combinado.
+      const gravado = i.precoUnitario * (1 - i.descontoPct / 100);
+      const preco = Math.abs(gravado - p.preco * (1 - p.descontoPct / 100)) > 0.005 ? Math.round(gravado * 100) / 100 : undefined;
+      novas.push({ k: crypto.randomUUID(), produto: p, qtd: virgula(i.quantidade), unidade: 0, desc: i.desconto > 0 ? virgula(i.desconto) : undefined, descPct: false, descPorUn: false, preco, saida: i.saida, obs: i.observacao || undefined });
+    }
+    setLinhas(novas); setClienteId(r.clienteId); setVendedorId(r.vendedorId ?? ""); setTabelaId(tId); setTabelaManual(true);
+    const ic = condicoes.findIndex((c) => c.id && c.id === r.condicaoId); setCondicaoIdx(ic >= 0 ? ic : idxInicial);
+    setForma(r.forma); setFreteTxt(r.frete > 0 ? virgula(r.frete) : ""); setCpfTxt(r.cpfNota); setDescTxt(r.desconto > 0 ? virgula(r.desconto) : ""); setDescPct(false);
+    setObs(r.observacoes); setEndereco(r.endereco ?? {}); setUsaCredito(false); setCreditoTxt(""); setAbaPedido("itens"); setFinalizando(false); setPerguntar(false); setErro(""); setOrcChave(null);
+    setAvisoOrc([
+      `Alterando o pedido ${alterando.numero}${alterando.pdvNumero ? ` (${alterando.pdvNumero})` : ""}${alterando.criadoPor ? `, de ${alterando.criadoPor}` : ""}. Ele continua em aberto; Finalizar grava a alteração no ERP (precisa de internet).`,
+      faltou ? `${faltou === 1 ? "1 produto não está" : `${faltou} produtos não estão`} mais à venda e ${faltou === 1 ? "saiu" : "saíram"}.` : "",
+    ].filter(Boolean).join(" "));
+    // só quando outro pedido é aberto
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alterando?.id]);
+  // Fechou a alteração sem salvar: limpa para o próximo pedido.
+  const tinhaAlt = useRef(false);
+  useEffect(() => {
+    if (tinhaAlt.current && !alterando) limpar();
+    tinhaAlt.current = !!alterando;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alterando]);
+
+  /** Grava a alteração no pedido do ERP (só em aberto). A prazo, `faturar` fatura em seguida. */
+  async function salvarAlteracao(faturar: boolean) {
+    if (!alterando || !podeSalvar) return;
+    if (!conectado) { setErro("Para alterar um pedido do ERP, o aparelho precisa de internet."); return; }
+    setSalvando(true); setErro("");
+    try {
+      const res = await fetch(`/api/pdv/pedidos/${encodeURIComponent(alterando.id)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          terminalId: dados.terminal.id, clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
+          desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, faturar, observacoes: obs.trim().slice(0, 500) || null,
+          endereco: Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
+          vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
+          itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida, ...(l.obs?.trim() ? { observacao: l.obs.trim() } : {}) })),
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setErro(j.error ?? "O ERP não aceitou a alteração."); return; }
+      lembrarTabela(clienteId, tabelaId);
+      const id = alterando.id;
+      limpar();
+      aoAlterar({ id, numero: j.data.numero, aviso: j.data.aviso ?? null, print: j.data.print ?? null });
+    } catch { setErro("Sem internet: a alteração não foi gravada. Tente de novo."); }
+    finally { setSalvando(false); }
+  }
+
   /** Salva como orçamento (validade de 7 dias), imprime e limpa a tela. */
   async function salvarOrcamento() {
     if (linhas.length === 0 || salvando) return;
@@ -997,12 +1094,13 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   function sim() {
     if (!podeSalvar) return;
     setErro("");
+    if (alterando) { void salvarAlteracao(prazo); return; }
     if (prazo) { void finalizar(); return; }
     if (!podeReceberAqui) return;
     if (turnoId) { setPerguntar(false); setFinalizando(false); setRecebendo(true); }
     else setErro("O caixa deste aparelho ainda não está pronto (falta a conta Caixa da empresa). Responda Não para enviar ao caixa.");
   }
-  const nao = () => { if (podeSalvar) void finalizar(undefined, false); };
+  const nao = () => { if (!podeSalvar) return; if (alterando) void salvarAlteracao(false); else void finalizar(undefined, false); };
 
   return (
     <div className="flex flex-1 flex-col p-4 pb-0 sm:p-6 sm:pb-0">
@@ -1033,8 +1131,8 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
         {aviso && <p role="alert" className="rounded-lg bg-red-100 p-3 text-sm text-red-800 dark:bg-red-500/20 dark:text-red-200">{aviso}</p>}
         <div className="space-y-4 rounded-xl border border-border bg-card p-4">
           <dl className="flex flex-wrap gap-x-8 gap-y-1 text-sm">
-            <div className="flex gap-2"><dt className="text-muted-foreground">Pedido</dt><dd className="font-semibold tabular-nums">{numeroPrevisto || "Novo"}</dd></div>
-            <div className="flex gap-2"><dt className="text-muted-foreground">Emissão</dt><dd className="font-semibold tabular-nums">{agora.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
+            <div className="flex gap-2"><dt className="text-muted-foreground">Pedido</dt><dd className="font-semibold tabular-nums">{alterando ? [alterando.numero, alterando.pdvNumero].filter(Boolean).join(" · ") : numeroPrevisto || "Novo"}</dd></div>
+            <div className="flex gap-2"><dt className="text-muted-foreground">Emissão</dt><dd className="font-semibold tabular-nums">{(alterando ? new Date(alterando.criadoEm) : agora).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
           </dl>
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <div className="min-w-0">
@@ -1100,9 +1198,9 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           <div><dt className="text-muted-foreground">Total do pedido</dt><dd className="text-2xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</dd></div>
         </dl>
         {erro && !finalizando && !recebendo && <p role="alert" className="max-w-md rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro}</p>}
-        <button id="salvar-orcamento" type="button" disabled={linhas.length === 0 || salvando} onClick={() => void salvarOrcamento()} className={cn(SECUNDARIO, "min-h-14 px-5")}>
+        {!alterando && <button id="salvar-orcamento" type="button" disabled={linhas.length === 0 || salvando} onClick={() => void salvarOrcamento()} className={cn(SECUNDARIO, "min-h-14 px-5")}>
           {orcChave ? "Atualizar orçamento" : "Salvar orçamento"}<kbd className="ml-2 hidden text-sm font-normal opacity-70 lg:inline">F6</kbd>
-        </button>
+        </button>}
         <button type="button" data-f10={finalizando ? undefined : true} disabled={linhas.length === 0 || !dados.configurado}
           onClick={() => {
             // O que se corrige na tela do pedido é avisado aqui, antes do popup.
@@ -1113,13 +1211,13 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
             if (antes) { if (temEntrega && consumidor) document.getElementById("trocar-cliente")?.focus(); return; }
             setFinalizando(true);
           }} className={cn(PRIMARIO, "min-h-14 min-w-64 text-lg")}>
-          Finalizar pedido<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
+          {alterando ? "Salvar alteração" : "Finalizar pedido"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
         </button>
         {!dados.configurado && <p className="w-full text-sm text-amber-800 dark:text-amber-200">O gerente precisa configurar o PDV (ERP › PDV › Configuração do PDV).</p>}
       </div>
 
       {finalizando && (
-        <Popup titulo={`Finalização do pedido ${numeroPrevisto}`} descricao={cliente?.nome ?? "Consumidor final"} largura="max-w-4xl"
+        <Popup titulo={alterando ? `Alteração do pedido ${alterando.numero}` : `Finalização do pedido ${numeroPrevisto}`} descricao={cliente?.nome ?? "Consumidor final"} largura="max-w-4xl"
           fechar={() => { if (perguntar) setPerguntar(false); else setFinalizando(false); }}>
           <div className="space-y-5">
             <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr_1fr]">
@@ -1188,8 +1286,8 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
             {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
             <div className="flex flex-wrap justify-end gap-3">
               <button type="button" onClick={() => setFinalizando(false)} className={cn(SECUNDARIO, "min-h-12")}>Cancelar <kbd className="ml-1 text-xs font-normal opacity-70">Esc</kbd></button>
-              <button type="button" data-f10={perguntar ? undefined : true} disabled={!podeSalvar} onClick={() => { setErro(""); if (!caixa && !prazo) nao(); else setPerguntar(true); }} className={cn(PRIMARIO, "min-h-12 min-w-48 text-base")}>
-                {salvando ? "Salvando…" : !caixa && !prazo ? "Enviar ao caixa" : "Continuar"}<kbd className="ml-2 text-sm font-normal opacity-80">F10</kbd>
+              <button type="button" data-f10={perguntar ? undefined : true} disabled={!podeSalvar} onClick={() => { setErro(""); if ((!caixa || alterando) && !prazo) nao(); else setPerguntar(true); }} className={cn(PRIMARIO, "min-h-12 min-w-48 text-base")}>
+                {salvando ? "Salvando…" : alterando && !prazo ? "Salvar alteração" : !caixa && !prazo ? "Enviar ao caixa" : "Continuar"}<kbd className="ml-2 text-sm font-normal opacity-80">F10</kbd>
               </button>
             </div>
           </div>
@@ -1719,6 +1817,8 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
 function ListaDePedidos({ incluir, orcamentos, abrirOrcamento, excluirOrcamento, ...p }: {
   incluir: () => void; pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void>;
   orcamentos: PdvOrcamentoLocal[]; abrirOrcamento: (o: PdvOrcamentoLocal) => void; excluirOrcamento: (o: PdvOrcamentoLocal) => Promise<void>;
+  /** Status no ERP (id do pedido → em aberto/faturado/cancelado), do último histórico. */
+  statusErp: Record<string, StatusPdv>;
 }) {
   // Orçamentos ficam junto dos pedidos deste aparelho ("orcamentos" é valor antigo guardado).
   const [ver, setVer] = usePersistedState<"aparelho" | "loja" | "orcamentos">("pdv.pedidos.ver", "aparelho");
@@ -1744,10 +1844,13 @@ function ListaDePedidos({ incluir, orcamentos, abrirOrcamento, excluirOrcamento,
   );
 }
 
-function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, excluir, orcamentos, abrirOrcamento, excluirOrcamento }: {
+function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, excluir, orcamentos, abrirOrcamento, excluirOrcamento, statusErp }: {
   pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void>;
   orcamentos: PdvOrcamentoLocal[]; abrirOrcamento: (o: PdvOrcamentoLocal) => void; excluirOrcamento: (o: PdvOrcamentoLocal) => Promise<void>;
+  statusErp: Record<string, StatusPdv>;
 }) {
+  // Ainda no aparelho (não chegou ao ERP) conta como em aberto; recebido aqui, como faturado.
+  const statusDe = (p: PdvPedidoLocal): StatusPdv => (p.idErp && statusErp[p.idErp]) || (p.envio.recebimento ? "FATURADO" : "ABERTO");
   const [indo, setIndo] = useState(false);
   const [excluindoOrc, setExcluindoOrc] = useState<PdvOrcamentoLocal | null>(null);
   const [erroEnvio, setErroEnvio] = useState("");
@@ -1811,6 +1914,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead>
               <tr className="border-b border-border bg-muted text-xs text-muted-foreground">
+                <th scope="col" className="w-8 px-3 py-2"><span className="sr-only">Status</span></th>
                 <th scope="col" className="px-3 py-2 font-semibold">Pedido</th>
                 <th scope="col" className="px-3 py-2 font-semibold">Emissão</th>
                 <th scope="col" className="px-3 py-2 font-semibold">Cliente</th>
@@ -1825,6 +1929,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
                 <LinhaOrcamento key={l.o.chave} o={l.o} vencido={l.o.validoAte < hoje} abrir={abrirOrcamento} excluir={() => setExcluindoOrc(l.o)} erro={setErroEnvio} />
               ) : ((p) => (
                 <tr key={p.chave} className="cursor-pointer align-top hover:bg-muted/40" onClick={() => setDetalhe(p)}>
+                  <td className="px-3 py-2.5"><Bolinha status={statusDe(p)} /></td>
                   <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{p.envio.numero}{p.numeroErp && <span className="block text-xs font-normal text-muted-foreground">{p.numeroErp}</span>}</th>
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{hora(p.envio.vendidoEm)}</td>
                   <td className="px-3 py-2">{p.clienteNome}{(p.erro || p.conferir || p.aviso) && <span className="block text-xs text-muted-foreground">{p.erro ?? p.conferir ?? p.aviso}</span>}</td>
@@ -1870,7 +1975,8 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
           </div>
         </Popup>
       )}
-      {detalhe && <DetalhePedido pedido={detalhe} fechar={() => setDetalhe(null)} />}
+      {linhas.some((l) => l.tipo === "pedido") && <LegendaStatus />}
+      {detalhe && <DetalhePedido pedido={detalhe} status={statusDe(detalhe)} fechar={() => setDetalhe(null)} />}
     </div>
   );
 }
@@ -1891,6 +1997,7 @@ function LinhaOrcamento({ o, vencido, abrir, excluir, erro }: { o: PdvOrcamentoL
   const validade = new Date(`${o.validoAte}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
   return (
     <tr className="cursor-pointer align-top hover:bg-muted/40" onClick={() => abrir(o)} title="Abrir o orçamento">
+      <td className="px-3 py-2.5"><span aria-hidden className="inline-block h-3 w-3 rounded-full bg-violet-500 ring-1 ring-black/10" /></td>
       <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{o.numero}<span className="block text-xs font-normal text-muted-foreground">Orçamento{o.criadoPor ? ` · ${o.criadoPor.split(" ")[0]}` : ""}</span></th>
       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{hora(o.criadoEm)}</td>
       <td className="px-3 py-2">{o.clienteNome}</td>
@@ -1921,8 +2028,17 @@ function LinhaOrcamento({ o, vencido, abrir, excluir, erro }: { o: PdvOrcamentoL
 }
 
 /** Detalhes do pedido com o que o aparelho guardou (abre sem internet). */
-function DetalhePedido({ pedido: p, fechar }: { pedido: PdvPedidoLocal; fechar: () => void }) {
+function DetalhePedido({ pedido: p, status, fechar }: { pedido: PdvPedidoLocal; status: StatusPdv; fechar: () => void }) {
   const pr = p.print, rec = p.envio.recebimento;
+  const [aviso, setAviso] = useState("");
+  const [indo, setIndo] = useState(false);
+  async function alterar() {
+    if (status !== "ABERTO") { setAviso(SO_EM_ABERTO); return; }
+    if (!p.idErp) { setAviso("Este pedido ainda não chegou ao ERP. Envie primeiro (com internet) e depois altere."); return; }
+    setIndo(true);
+    const msg = await alterarPedidoErp(p.idErp).finally(() => setIndo(false));
+    if (msg) setAviso(msg); else fechar();
+  }
   const pagamento = p.envio.prazo ? `A prazo${pr.condicaoPagamento ? ` (${pr.condicaoPagamento})` : ""}` : rec
     ? [...(p.envio.credito > 0 ? [`${FORMA_CREDITO} ${formatBRL(p.envio.credito)}`] : []), ...rec.pagamentos.map((x) => `${x.forma} ${formatBRL(x.valor)}`)].join(" + ")
     : `No caixa${pr.condicaoPagamento ? ` · intenção: ${pr.condicaoPagamento}${pr.formaPagamento ? `, ${pr.formaPagamento}` : ""}` : ""}`;
@@ -1932,6 +2048,7 @@ function DetalhePedido({ pedido: p, fechar }: { pedido: PdvPedidoLocal; fechar: 
         <dl className="grid gap-3 text-sm sm:grid-cols-3">
           <div><dt className="text-muted-foreground">Pagamento</dt><dd className="font-semibold">{pagamento}</dd></div>
           <div><dt className="text-muted-foreground">Vendedor</dt><dd className="font-semibold">{pr.vendedor ?? "—"}</dd></div>
+          <div><dt className="text-muted-foreground">Status</dt><dd className="flex items-center gap-2 font-semibold"><Bolinha status={status} />{status === "ABERTO" ? "Pedido em aberto" : status === "FATURADO" ? "Pedido faturado" : "Pedido cancelado"}</dd></div>
           <div><dt className="text-muted-foreground">Situação</dt><dd className="font-semibold">{p.conferir ? "Conferir no caixa" : p.situacao === "ENVIADO" ? "Enviado ao ERP" : p.situacao === "ERRO" ? "Não aceito pelo ERP" : "Para enviar"}</dd></div>
           {pr.cliente.cpfCnpj && <div><dt className="text-muted-foreground">CPF/CNPJ na nota</dt><dd className="font-semibold">{pr.cliente.cpfCnpj}</dd></div>}
         </dl>
@@ -1963,9 +2080,16 @@ function DetalhePedido({ pedido: p, fechar }: { pedido: PdvPedidoLocal; fechar: 
         {pr.observacoes && <div className="text-sm"><p className="text-muted-foreground">Observações e entrega</p><p className="whitespace-pre-line">{pr.observacoes}</p></div>}
         <div className="flex justify-end gap-2">
           <button type="button" className={SECUNDARIO} onClick={() => void imprimir(pr)}>Imprimir</button>
+          <button type="button" className={SECUNDARIO} disabled={indo} onClick={() => void alterar()}><Pencil aria-hidden className="mr-2 h-4 w-4" />{indo ? "Abrindo…" : "Alterar pedido"}</button>
           <button type="button" className={PRIMARIO} onClick={fechar}>Fechar</button>
         </div>
       </div>
+      {aviso && (
+        <Popup titulo="Atenção" fechar={() => setAviso("")}>
+          <p>{aviso}</p>
+          <div className="mt-4 flex justify-end"><button type="button" autoFocus className={PRIMARIO} onClick={() => setAviso("")}>OK</button></div>
+        </Popup>
+      )}
     </Popup>
   );
 }

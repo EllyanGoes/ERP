@@ -6,6 +6,9 @@ import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { PdvDados, PdvHistorico } from "@/lib/pdv/tipos";
 import CentralDaLoja from "./CentralDaLoja";
+import Aparelhos from "./Aparelhos";
+import { temChave } from "@/lib/nav-menu";
+import { useSession } from "@/lib/session-context";
 import { PRIMARIO, SECUNDARIO } from "./estilos";
 
 type AvisoInstalar = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -44,6 +47,9 @@ export default function EsteAparelho({ dados, historico, pendentes, conectado, i
   const [tela, setTela] = useState<boolean | null>(null);
   const [indo, setIndo] = useState(false);
   const { pode, instalado, instalar } = instalacao;
+  const { user } = useSession();
+  const gerente = temChave(user, "pdv.configuracao.editar");
+  const vePdv = gerente || temChave(user, "pdv.configuracao.ver");
 
   // A tela é baixada por trás na primeira visita: confere até ficar pronta.
   useEffect(() => {
@@ -100,6 +106,7 @@ export default function EsteAparelho({ dados, historico, pendentes, conectado, i
           </>
         )}
       </section>
+      {vePdv && conectado && <Aparelhos esteId={dados.terminal.id} podeEditar={gerente} />}
       <CentralDaLoja dados={dados} conectado={conectado} atualizar={atualizar} />
     </main>
   );

@@ -124,6 +124,7 @@ export function responderLocal(url: string, g: Guardado): { data: unknown; guard
         pedidos: pedidosDoAparelho(g).filter((p) => p.balcao && p.dia === dia).map((p) => ({
           id: p.id, numero: p.numero, pdvNumero: p.pdvNumero, hora: p.hora, total: p.total, cliente: p.cliente, forma: p.forma, emitidoPor: p.vendedor, whatsapp: p.whatsapp,
           entrega: p.entrega, situacao: p.situacao, aEnviar: /^(local|rede):/.test(p.id) && p.numero === p.pdvNumero,
+          status: p.status ?? (/^(local|rede):/.test(p.id) ? "ABERTO" : undefined),
         })),
       });
     }

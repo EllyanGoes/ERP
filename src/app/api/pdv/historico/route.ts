@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 // Últimos 31 dias da loja, para Pedidos, Clientes e Resumo abrirem sem internet.
 // Cada um recebe só o que já pode ver no ERP.
+import { statusPedidoPdv } from "@/lib/pdv/status";
 import { NextRequest, NextResponse } from "next/server";
 import { temPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
@@ -63,6 +64,7 @@ export async function GET(req: NextRequest) {
         whatsapp: !!p.waConversaId, balcao: !!p.pdvChave, pdv: !!p.pdvChave || !!p.pdvTurnoId, pagoDia: pagoEm,
         pagos: pagoEm ? p.pagamentos.filter((x) => x.contaBancariaId || x.forma === FORMA_CREDITO).map((x) => [x.forma, n(x.valor)]) : [],
         itens: p.itens.map((i) => [i.itemId, n(i.quantidade), n(i.valorTotal)]),
+        status: statusPedidoPdv(p),
       };
     }),
   };

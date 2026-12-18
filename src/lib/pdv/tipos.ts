@@ -1,3 +1,4 @@
+import type { StatusPdv } from "./status";
 import type { PedidoPrintData } from "@/lib/print-pedido";
 
 export type PdvProduto = {
@@ -243,6 +244,8 @@ export type PdvPedidoHist = {
   pdv: boolean; balcao: boolean;
   pagoDia: string | null; pagos: [forma: string, valor: number][];
   itens: [itemId: string, quantidade: number, valor: number][];
+  /** Em aberto (pode alterar), faturado ou cancelado. */
+  status?: StatusPdv;
 };
 export type PdvHistorico = {
   geradoEm: string; desde: string; pedidos: PdvPedidoHist[];
@@ -274,6 +277,17 @@ export type PdvOrcamentoLocal = {
   convertidoEm?: string;
   /** Compartilhado na loja: última mudança, se já foi ao ERP, excluído (aguardando envio) e quem fez. */
   atualizadoEm?: string; enviado?: boolean; excluido?: boolean; criadoPor?: string;
+};
+
+/** Pedido do ERP aberto no PDV (GET /api/pdv/pedidos/[id]): detalhe e, em aberto, para alterar. */
+export type PdvPedidoErp = {
+  id: string; numero: string; pdvNumero: string | null; status: StatusPdv; criadoPor: string | null; criadoEm: string;
+  prazo: boolean; situacaoFinanceira: string; print: PedidoPrintData;
+  rascunho: {
+    clienteId: string; vendedorId: string | null; tabelaPrecoId: string | null; condicaoId: string | null; forma: string;
+    frete: number; cpfNota: string; comprador: string; desconto: number; observacoes: string; endereco: PdvEndereco;
+    itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; desconto: number; saida: PdvSaida; observacao: string }[];
+  };
 };
 
 /** Consulta do cliente na tela do pedido (online). */
