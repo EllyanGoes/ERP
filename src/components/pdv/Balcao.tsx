@@ -471,7 +471,7 @@ export default function Balcao() {
               <div className="flex-1" />
               <button type="button" aria-label="Fechar" className={cn(SECUNDARIO, "min-h-9 px-3")} onClick={() => { setAlterando(null); setTela({ t: "venda" }); }}><X aria-hidden className="h-4 w-4" /></button>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]">
           <Venda
             dados={dadosTela}
             historico={historico}
@@ -1466,7 +1466,12 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
   const atual = Math.min(busca.trim() ? Math.max(0, marcado) : marcado, sugestoes.length - 1);
   const marcar = (i: number) => {
     setMarcado(i);
-    listaRef.current?.children[i]?.scrollIntoView({ block: "nearest" });
+    // Rola só a lista (scrollIntoView arrastaria a tela do pedido junto).
+    const ul = listaRef.current, li = ul?.children[i + 1] as HTMLElement | undefined;
+    if (!ul || !li) return;
+    const topo = (ul.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0; // cabeçalho fixo
+    if (li.offsetTop - topo < ul.scrollTop) ul.scrollTop = li.offsetTop - topo;
+    else if (li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = li.offsetTop + li.offsetHeight - ul.clientHeight;
   };
 
   // Preço sempre da tabela ATUAL do pedido: trocar a tabela com o produto
@@ -1636,11 +1641,6 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
           </div>
           <button type="button" disabled={!podeIncluir} onClick={incluir} className={cn(PRIMARIO, "col-span-2 h-11 px-5 md:col-span-1")}>{alterando ? "Salvar item" : "Incluir"}</button>
         </div>
-        <label className="mt-2 flex items-center gap-2">
-          <span className="shrink-0 text-xs font-semibold text-muted-foreground">Observação do item</span>
-          <input id="obs-item" value={obsItem} maxLength={200} disabled={!sel} onKeyDown={enterInclui} onChange={(e) => setObsItem(e.target.value)}
-            placeholder={sel ? "Opcional: sai na impressão junto do produto (ex.: cor, medida, lote)" : ""} className={cn(CAMPO, "block h-9 flex-1 text-sm")} />
-        </label>
         <p id="preco-unit-nota" className={cn("mt-2 text-xs", semPermissao ? "text-danger" : "text-muted-foreground", preco == null && "sr-only")}>
           {semPermissao ? `Preço abaixo da tabela (${formatBRL(tabelaUn)}) é desconto, e o desconto não está liberado para você.`
             : preco != null ? `Unitário editado: ${formatBRL(preco)} (tabela ${formatBRL(tabelaUn)}). Trocar a tabela não muda este valor.${abaixo ? " A diferença entra como desconto." : ""}`
