@@ -29,6 +29,9 @@ export const baseSchema = z.object({
   clienteId: z.string().min(1),
   entrega: z.enum(["RETIRADA", "ENTREGA"]),
   frete: z.number().min(0).max(9_999_999).default(0),
+  /** Aba Transporte: tipo de frete e transportadora (opcionais; aparelho antigo não manda). */
+  tipoFrete: z.enum(["SEM", "CIF", "FOB"]).nullable().optional(),
+  transportadora: z.string().trim().max(120).nullable().optional(),
   cpfNota: z.string().max(20).nullable().optional(),
   desconto: z.number().min(0).default(0),
   credito: z.number().min(0).default(0),

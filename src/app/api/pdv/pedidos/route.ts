@@ -99,6 +99,8 @@ export async function POST(req: NextRequest) {
         cpfNota: cpfNota || null,
         ...enderecoEntrega(p.endereco),
         comprador: p.comprador?.trim() || null,
+        tipoFrete: p.tipoFrete ?? null,
+        transportadora: p.transportadora?.trim() || null,
         documentoFiscal: p.recebimento?.documentoFiscal ?? null,
         dataEmissao: new Date(`${diaSP(vendido)}T00:00:00.000Z`),
         condicaoPagamento: condicao.nome,

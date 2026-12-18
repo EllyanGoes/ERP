@@ -2748,6 +2748,9 @@ model PedidoVenda {
   valorProdutos           Decimal                @default(0) @db.Decimal(15, 2)
   valorDesconto           Decimal                @default(0) @db.Decimal(15, 2)
   valorFrete              Decimal                @default(0) @db.Decimal(15, 2)
+  // PDV › Transporte: SEM (sem frete), CIF (frete por nossa conta) ou FOB (por conta do cliente).
+  tipoFrete               String?
+  transportadora          String?
   valorTotal              Decimal                @default(0) @db.Decimal(15, 2)
   condicaoPagamento       String?
   condicaoPagamentoId     String?

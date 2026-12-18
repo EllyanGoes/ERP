@@ -18,6 +18,9 @@ type PedidoParaPrint = {
   formaPagamento: string | null;
   vendedor?: { nome: string } | null;
   observacoes: string | null;
+  /** PDV › Transporte (opcionais). */
+  tipoFrete?: string | null;
+  transportadora?: string | null;
   valorProdutos: unknown;
   valorDesconto: unknown;
   valorFrete: unknown;
@@ -40,7 +43,11 @@ export function pedidoPrintData(pedido: PedidoParaPrint): PedidoPrintData {
     condicaoPagamento: pedido.condicaoPagamento,
     formaPagamento: pedido.formaPagamento,
     vendedor: pedido.vendedor?.nome ?? null,
-    observacoes: pedido.observacoes,
+    observacoes: [
+      pedido.observacoes,
+      pedido.tipoFrete && (pedido.tipoFrete !== "SEM" || pedido.transportadora)
+        ? `Frete ${pedido.tipoFrete === "SEM" ? "Sem frete" : pedido.tipoFrete}${pedido.transportadora ? ` · Transportadora: ${pedido.transportadora}` : ""}` : "",
+    ].filter(Boolean).join("\n") || null,
     valorProdutos: decimalToNumber(pedido.valorProdutos),
     valorDesconto: decimalToNumber(pedido.valorDesconto),
     valorFrete: decimalToNumber(pedido.valorFrete),
