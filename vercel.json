@@ -42,7 +42,8 @@
       "feat/pdv-pdf-whatsapp": false,
       "fix/pdv-whatsapp-logo": false,
       "feat/pdv-benchmark-horus": false,
-      "feat/pdv-status-alterar-aparelhos": false
+      "feat/pdv-status-alterar-aparelhos": false,
+      "feat/pdv-operacao-transporte-escala": false
     }
   },
   "crons": [

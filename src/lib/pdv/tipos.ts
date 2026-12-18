@@ -106,6 +106,9 @@ export type PdvDados = {
 };
 
 /** Endereço de entrega do pedido; ausente = o do cadastro do cliente. */
+/** Aba Transporte: sem frete, CIF (por nossa conta) ou FOB (por conta do cliente). */
+export type PdvTipoFrete = "SEM" | "CIF" | "FOB";
+
 export type PdvEndereco = {
   cep?: string; logradouro?: string; numero?: string; complemento?: string;
   bairro?: string; cidade?: string; estado?: string; referencia?: string;
@@ -121,6 +124,7 @@ export type PdvPedidoEnvio = {
   entrega: "RETIRADA" | "ENTREGA";
   /** Frete cobrado, em R$ (só com item para entrega). */
   frete?: number;
+  tipoFrete?: PdvTipoFrete | null; transportadora?: string | null;
   /** CPF/CNPJ só para a nota, sem cadastrar (consumidor final). */
   cpfNota?: string | null;
   /** Desconto no pedido inteiro, em R$ (o de cada produto vai em `itens`). */
@@ -258,6 +262,8 @@ export type PdvRascunho = {
   linhas: { produtoId: string; qtd: string; unidade: number; desc?: string; descPct?: boolean; descPorUn?: boolean; preco?: number; saida: PdvSaida; obs?: string }[];
   clienteId: string; vendedorId: string; tabelaId: string; condicaoId: string | null; forma: string;
   freteTxt: string; cpfTxt: string; descTxt: string; descPct: boolean; obs: string; endereco: PdvEndereco;
+  /** Aba Transporte ("" = automático pelo que vai para entrega). */
+  tipoFrete?: PdvTipoFrete | ""; transportadora?: string;
 };
 
 /** Orçamento do PDV: rascunho com validade, guardado no aparelho até virar pedido. */
@@ -286,6 +292,7 @@ export type PdvPedidoErp = {
   rascunho: {
     clienteId: string; vendedorId: string | null; tabelaPrecoId: string | null; condicaoId: string | null; forma: string;
     frete: number; cpfNota: string; comprador: string; desconto: number; observacoes: string; endereco: PdvEndereco;
+    tipoFrete: PdvTipoFrete | null; transportadora: string;
     itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; desconto: number; saida: PdvSaida; observacao: string }[];
   };
 };

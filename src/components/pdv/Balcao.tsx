@@ -27,7 +27,7 @@ import { entradasDaVenda } from "@/lib/pdv/turno";
 import { vale } from "@/lib/pdv/vale";
 import { temChave } from "@/lib/nav-menu";
 import { SessionContext, type SessionUser } from "@/lib/session-context";
-import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvEndereco, PdvHistorico, PdvOrcamentoLocal, PdvPedidoErp, PdvPedidoLocal, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
+import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvEndereco, PdvHistorico, PdvOrcamentoLocal, PdvPedidoErp, PdvPedidoLocal, PdvTipoFrete, PdvProduto, PdvRecebimento, PdvRecebimentoLocal, PdvSaida } from "@/lib/pdv/tipos";
 import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
@@ -39,7 +39,7 @@ import Popup from "./Popup";
 import { motivoTabela, tabelaAutomatica } from "@/lib/pdv/tabela-auto";
 import DetalhePedidoErp, { alterarPedidoErp, Bolinha, EVENTO_ALTERAR, EVENTO_MUDOU, LegendaStatus } from "./DetalhePedidoErp";
 import { SO_EM_ABERTO, type StatusPdv } from "@/lib/pdv/status";
-import { ConsultaProduto, ResumoCliente } from "./Consultas";
+import { ConsultaProduto, DevolucaoDoCliente, ResumoCliente } from "./Consultas";
 import Atalhos from "./Atalhos";
 import ColumnResizer from "@/components/shared/ColumnResizer";
 import { useTurno } from "./CaixaDoTurno";
@@ -95,6 +95,16 @@ const SAIDAS: { value: PdvSaida; label: string }[] = [
   { value: "AGORA", label: "Leva agora" },
   { value: "DEPOSITO", label: "Retira no depósito" },
   { value: "ENTREGA", label: "Entrega" },
+];
+/** Operação do pedido: Venda balcão leva na hora; Venda a entregar manda tudo para entrega. */
+type Operacao = "BALCAO" | "ENTREGA" | "DEVOLUCAO";
+const OPERACOES: { value: Operacao; label: string }[] = [
+  { value: "BALCAO", label: "Venda balcão" }, { value: "ENTREGA", label: "Venda a entregar" }, { value: "DEVOLUCAO", label: "Devolução de cliente" },
+];
+const TIPOS_FRETE: { value: PdvTipoFrete; label: string; dica: string }[] = [
+  { value: "SEM", label: "Sem frete", dica: "Cliente leva, ou entrega sem cobrar." },
+  { value: "CIF", label: "CIF", dica: "Frete por nossa conta: entregamos e cobramos no pedido." },
+  { value: "FOB", label: "FOB", dica: "Frete por conta do cliente (ele busca ou contrata a transportadora)." },
 ];
 const COR_SAIDA: Record<PdvSaida, string> = { AGORA: "bg-slate-400", DEPOSITO: "bg-blue-600", ENTREGA: "bg-green-600" };
 // À vista recebe na hora; a prazo só prevê a forma (o título nasce no faturamento).
@@ -707,6 +717,10 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   const [obs, setObs] = useState("");
   const [abaPedido, setAbaPedido] = useState<"itens" | "endereco">("itens");
   const [endereco, setEndereco] = useState<PdvEndereco>({});
+  const [operacao, setOperacao] = useState<Operacao>("BALCAO");
+  // Aba Transporte: "" = automático (CIF se algum item vai para entrega, senão sem frete).
+  const [tipoFreteEsc, setTipoFreteEsc] = useState<PdvTipoFrete | "">("");
+  const [transportadora, setTransportadora] = useState("");
   const vendedores = dados.vendedores ?? [];
   // Vendedor do pedido: o do usuário logado (Vendedor ligado ao usuário), trocável.
   const vendedorPadrao = dados.vendedorId && vendedores.some((v) => v.id === dados.vendedorId) ? dados.vendedorId : "";
@@ -747,7 +761,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
     setClienteId(id); setUsaCredito(false); setCreditoTxt(""); setTabelaManual(false);
     // Tabela: a automática (entrega/retirada × consumidor/revendedor); sem ela, a última usada para o cliente.
     const c = dados.clientes.find((x) => x.id === id);
-    const auto = tabelaAutomatica(tabelas, linhas.some((l) => l.saida === "ENTREGA"), c?.tipo === "REVENDEDOR");
+    const auto = tabelaAutomatica(tabelas, (tipoFreteEsc || (linhas.some((l) => l.saida === "ENTREGA") ? "CIF" : "SEM")) === "CIF", c?.tipo === "REVENDEDOR");
     const t = auto?.id ?? tabelaDoCliente(id);
     if (t !== tabelaId) trocarTabela(t);
   }
@@ -792,12 +806,17 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
       : `${formatBRL(descontoMaximo(porItem[fora].valorTotal, limitePct))} em ${linhas[fora].produto.descricao}`}. Para passar disso, peça ao gerente no caixa.`;
   const temEntrega = linhas.some((l) => l.saida === "ENTREGA");
   const temDeposito = linhas.some((l) => l.saida === "DEPOSITO");
-  const frete = temEntrega ? round2(Math.max(0, parseDecimal(freteTxt) || 0)) : 0;
+  const tipoFrete: PdvTipoFrete = tipoFreteEsc || (temEntrega ? "CIF" : "SEM");
+  // Frete cobrado no pedido só no CIF com item para entrega.
+  const cobraFrete = temEntrega && tipoFrete === "CIF";
+  const frete = cobraFrete ? round2(Math.max(0, parseDecimal(freteTxt) || 0)) : 0;
+  const linhaTransporte = tipoFrete === "SEM" && !transportadora.trim() ? ""
+    : `Frete ${TIPOS_FRETE.find((t) => t.value === tipoFrete)!.label}${transportadora.trim() ? ` · Transportadora: ${transportadora.trim()}` : ""}`;
   const totalItens = Math.max(0, round2(subtotal - descTotal));
   const total = round2(totalItens + frete);
   const cliente = dados.clientes.find((c) => c.id === clienteId);
   const revendedor = cliente?.tipo === "REVENDEDOR";
-  const tabelaAuto = useMemo(() => tabelaAutomatica(tabelas, temEntrega, revendedor), [tabelas, temEntrega, revendedor]);
+  const tabelaAuto = useMemo(() => tabelaAutomatica(tabelas, tipoFrete === "CIF", revendedor), [tabelas, tipoFrete, revendedor]);
   // Item para entrega entrou ou saiu (ou o cliente mudou): segue a tabela automática.
   const trocarTabelaRef = useRef(trocarTabela);
   trocarTabelaRef.current = trocarTabela;
@@ -832,6 +851,12 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
 
   const mudar = (k: string, m: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.k === k ? { ...l, ...m } : l)));
   const remover = (k: string) => setLinhas((ls) => ls.filter((x) => x.k !== k));
+  /** Venda a entregar manda os itens "leva agora" para entrega; Venda balcão traz de volta. */
+  function mudarOperacao(o: Operacao) {
+    setOperacao(o);
+    if (o === "ENTREGA") setLinhas((ls) => ls.map((l) => (l.saida === "AGORA" ? { ...l, saida: "ENTREGA" } : l)));
+    if (o === "BALCAO") setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? { ...l, saida: "AGORA" } : l)));
+  }
   // Atalhos do pedido (só com a tela do pedido à vista): F4 quantidade, F8
   // produto, F9 cliente, Ctrl+Delete tira o último item. F10 finaliza (global).
   useEffect(() => {
@@ -870,7 +895,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
 
   function limpar() {
     setRecebendo(false); setFinalizando(false); setPerguntar(false); setOrcChave(null); setAvisoOrc("");
-    setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setTabelaManual(false); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? ""); setVendedorId(vendedorPadrao);
+    setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setTabelaManual(false); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setOperacao("BALCAO"); setTipoFreteEsc(""); setTransportadora(""); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? ""); setVendedorId(vendedorPadrao);
     void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
   }
 
@@ -890,7 +915,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
     setLinhas(novas); setClienteId(dados.clientes.some((c) => c.id === r.clienteId) || r.clienteId === CONSUMIDOR_FINAL_ID ? r.clienteId : CONSUMIDOR_FINAL_ID);
     setVendedorId(r.vendedorId); setTabelaId(tb || !r.tabelaId ? r.tabelaId : dados.tabelaPrecoId ?? ""); setTabelaManual(true);
     const ic = condicoes.findIndex((c) => c.id && c.id === r.condicaoId); setCondicaoIdx(ic >= 0 ? ic : idxInicial);
-    setForma(r.forma); setFreteTxt(r.freteTxt); setCpfTxt(r.cpfTxt); setDescTxt(r.descTxt); setDescPct(r.descPct); setObs(r.obs); setEndereco(r.endereco ?? {});
+    setForma(r.forma); setFreteTxt(r.freteTxt); setCpfTxt(r.cpfTxt); setDescTxt(r.descTxt); setDescPct(r.descPct); setObs(r.obs); setEndereco(r.endereco ?? {}); setTipoFreteEsc(r.tipoFrete ?? ""); setTransportadora(r.transportadora ?? ""); setOperacao(r.linhas.some((l) => l.saida === "ENTREGA") ? "ENTREGA" : "BALCAO");
     setUsaCredito(false); setCreditoTxt(""); setAbaPedido("itens"); setFinalizando(false); setPerguntar(false); setErro("");
     setOrcChave(orcamento.convertidoEm ? null : orcamento.chave);
     const vencido = orcamento.validoAte < diaSP(new Date());
@@ -933,7 +958,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
     setLinhas(novas); setClienteId(r.clienteId); setVendedorId(r.vendedorId ?? ""); setTabelaId(tId); setTabelaManual(true);
     const ic = condicoes.findIndex((c) => c.id && c.id === r.condicaoId); setCondicaoIdx(ic >= 0 ? ic : idxInicial);
     setForma(r.forma); setFreteTxt(r.frete > 0 ? virgula(r.frete) : ""); setCpfTxt(r.cpfNota); setDescTxt(r.desconto > 0 ? virgula(r.desconto) : ""); setDescPct(false);
-    setObs(r.observacoes); setEndereco(r.endereco ?? {}); setUsaCredito(false); setCreditoTxt(""); setAbaPedido("itens"); setFinalizando(false); setPerguntar(false); setErro(""); setOrcChave(null);
+    setObs(r.observacoes); setEndereco(r.endereco ?? {}); setTipoFreteEsc(r.tipoFrete ?? ""); setTransportadora(r.transportadora); setOperacao(r.itens.some((i) => i.saida === "ENTREGA") ? "ENTREGA" : "BALCAO"); setUsaCredito(false); setCreditoTxt(""); setAbaPedido("itens"); setFinalizando(false); setPerguntar(false); setErro(""); setOrcChave(null);
     setAvisoOrc([
       `Alterando o pedido ${alterando.numero}${alterando.pdvNumero ? ` (${alterando.pdvNumero})` : ""}${alterando.criadoPor ? `, de ${alterando.criadoPor}` : ""}. Ele continua em aberto; Finalizar grava a alteração no ERP (precisa de internet).`,
       faltou ? `${faltou === 1 ? "1 produto não está" : `${faltou} produtos não estão`} mais à venda e ${faltou === 1 ? "saiu" : "saíram"}.` : "",
@@ -961,6 +986,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           terminalId: dados.terminal.id, clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
           desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, faturar, observacoes: obs.trim().slice(0, 500) || null,
           endereco: Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
+          tipoFrete, transportadora: transportadora.trim() || null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
           itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida, ...(l.obs?.trim() ? { observacao: l.obs.trim() } : {}) })),
         }),
@@ -988,11 +1014,11 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
         chave, criadoEm: agora.toISOString(), validoAte, clienteId, clienteNome: cliente?.nome ?? "Consumidor final", total,
         rascunho: {
           linhas: linhas.map((l) => ({ produtoId: l.produto.id, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, preco: l.preco, saida: l.saida, obs: l.obs })),
-          clienteId, vendedorId, tabelaId, condicaoId: condicao?.id ?? null, forma, freteTxt, cpfTxt, descTxt, descPct, obs, endereco,
+          clienteId, vendedorId, tabelaId, condicaoId: condicao?.id ?? null, forma, freteTxt, cpfTxt, descTxt, descPct, obs, endereco, tipoFrete: tipoFreteEsc, transportadora,
         },
         print: {
           numero: "", status: "ORCAMENTO", dataEmissao: `${diaSP(agora)}T00:00:00.000Z`, condicaoPagamento: condicao?.nome ?? null, formaPagamento: forma || null,
-          vendedor: vendedorNome, observacoes: [obs.trim(), `Válido até ${new Date(`${validoAte}T12:00:00`).toLocaleDateString("pt-BR")}. Preços sujeitos à confirmação no pedido.`].filter(Boolean).join("\n"),
+          vendedor: vendedorNome, observacoes: [obs.trim(), linhaTransporte, `Válido até ${new Date(`${validoAte}T12:00:00`).toLocaleDateString("pt-BR")}. Preços sujeitos à confirmação no pedido.`].filter(Boolean).join("\n"),
           valorProdutos: totalItens, valorDesconto: 0, valorFrete: frete, valorTotal: total,
           cliente: { razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: wa?.telefone || cliente?.fone || null },
           empresa: dados.empresa,
@@ -1030,6 +1056,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
           desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, ...(prazo && !faturar ? { faturar: false } : {}), observacoes: obsFinal,
           endereco: Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
+          tipoFrete, transportadora: transportadora.trim() || null,
           waConversaId: wa?.conversaId || null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
           itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida, ...(l.obs?.trim() ? { observacao: l.obs.trim() } : {}) })),
@@ -1063,7 +1090,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           ...(recebimento ? recebimento.pagamentos.map((x) => (recebimento.pagamentos.length > 1 ? `${x.forma} ${formatBRL(x.valor)}` : x.forma)) : [formaResto]),
         ].filter(Boolean).join(" + "),
         vendedor: vendedorNome,
-        observacoes: [obsFinal, recebimento ? `RECEBIDO${trocoDe(recebimento, resto) > 0 ? ` - troco ${formatBRL(trocoDe(recebimento, resto))}` : ""}` : ""].filter(Boolean).join("\n") || null,
+        observacoes: [obsFinal, linhaTransporte, recebimento ? `RECEBIDO${trocoDe(recebimento, resto) > 0 ? ` - troco ${formatBRL(trocoDe(recebimento, resto))}` : ""}` : ""].filter(Boolean).join("\n") || null,
         valorProdutos: totalItens, valorDesconto: 0, valorFrete: frete, valorTotal: total,
         cliente: {
           razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null,
@@ -1132,6 +1159,9 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
         <div className="space-y-4 rounded-xl border border-border bg-card p-4">
           <dl className="flex flex-wrap gap-x-8 gap-y-1 text-sm">
             <div className="flex gap-2"><dt className="text-muted-foreground">Pedido</dt><dd className="font-semibold tabular-nums">{alterando ? [alterando.numero, alterando.pdvNumero].filter(Boolean).join(" · ") : numeroPrevisto || "Novo"}</dd></div>
+            <div className="flex items-center gap-2"><dt className="text-muted-foreground">Operação</dt>
+              <dd><SelectMenu value={operacao} title="Operação do pedido" triggerClassName="h-8 min-w-48 rounded-lg font-semibold" onChange={(v) => mudarOperacao(v as Operacao)}
+                options={alterando ? OPERACOES.filter((o) => o.value !== "DEVOLUCAO") : OPERACOES} /></dd></div>
             <div className="flex gap-2"><dt className="text-muted-foreground">Emissão</dt><dd className="font-semibold tabular-nums">{(alterando ? new Date(alterando.criadoEm) : agora).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
           </dl>
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
@@ -1151,14 +1181,15 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
               <SelectMenu value={tabelaId} triggerClassName="h-12 w-full rounded-lg text-base" onChange={(v) => { setTabelaManual(true); trocarTabela(v); }}
                 options={[...tabelas.map((t) => ({ value: t.id, label: t.nome })), { value: "", label: "Preço do cadastro" }]} />
               <p className="mt-1.5 h-5 truncate text-xs text-muted-foreground">
-                {!tabelaAuto ? "" : tabelaAuto.id === tabelaId ? `Automática: ${motivoTabela(temEntrega, revendedor, tabelaAuto.nome)}`
+                {!tabelaAuto ? "" : tabelaAuto.id === tabelaId ? `Automática: ${motivoTabela(tipoFrete === "CIF", revendedor, tabelaAuto.nome)}`
                   : <>Escolhida à mão. <button type="button" className="font-semibold text-primary hover:underline" onClick={() => { setTabelaManual(false); trocarTabela(tabelaAuto.id); }}>Usar a automática</button></>}
               </p>
             </div>
           </div>
         </div>
-        <div role="tablist" aria-label="Pedido" className="flex gap-1 border-b border-border">
-          {([["itens", `Itens${linhas.length ? ` (${linhas.length})` : ""}`], ["endereco", "Endereço de entrega"]] as const).map(([a, rotulo]) => (
+        {operacao === "DEVOLUCAO" && <DevolucaoDoCliente dados={dados} clienteId={clienteId} conectado={conectado} />}
+        <div role="tablist" aria-label="Pedido" className={cn("flex gap-1 border-b border-border", operacao === "DEVOLUCAO" && "hidden")}>
+          {([["itens", `Itens${linhas.length ? ` (${linhas.length})` : ""}`], ["endereco", "Transporte"]] as const).map(([a, rotulo]) => (
             <button key={a} type="button" role="tab" aria-selected={abaPedido === a} onClick={() => setAbaPedido(a)}
               className={cn("-mb-px flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 abaPedido === a ? "border-blue-700 text-blue-900 dark:text-blue-100" : "border-transparent text-muted-foreground hover:text-foreground")}>
@@ -1169,14 +1200,17 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
             </button>
           ))}
         </div>
-        <div className={abaPedido === "itens" ? "contents" : "hidden"}>
-        <VendaEmLista
+        <div className={abaPedido === "itens" && operacao !== "DEVOLUCAO" ? "contents" : "hidden"}>
+        <VendaEmLista saidaPadrao={operacao === "ENTREGA" ? "ENTREGA" : "AGORA"}
           achados={achados} produtos={produtos} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
           adicionar={adicionar} mudar={mudar} remover={remover} consultar={setConsultando}
         />
         {consultando && <ConsultaProduto dados={dados} produto={consultando} tabelaId={tabelaId} clienteId={clienteId} clienteNome={cliente?.nome ?? "o cliente"} conectado={conectado} fechar={() => setConsultando(null)} />}
         </div>
-        {abaPedido === "endereco" && <AbaEndereco endereco={endereco} mudar={setEndereco} temEntrega={linhas.some((l) => l.saida === "ENTREGA")} />}
+        {abaPedido === "endereco" && operacao !== "DEVOLUCAO" && (
+          <AbaTransporte tipoFrete={tipoFrete} automatico={!tipoFreteEsc} mudarTipo={setTipoFreteEsc} transportadora={transportadora} mudarTransportadora={setTransportadora}
+            freteTxt={freteTxt} mudarFrete={setFreteTxt} cobraFrete={cobraFrete} temEntrega={temEntrega} endereco={endereco} mudarEndereco={setEndereco} />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap items-center gap-4">
             <Atalhos grupos={[
@@ -1190,7 +1224,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
 
 
       {/* Barra fixa: os totais e um botão só. Nada muda de lugar ao mexer no pedido. */}
-      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-border bg-card px-4 py-3 sm:-mx-6 sm:px-6">
+      <div className={cn("sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-border bg-card px-4 py-3 sm:-mx-6 sm:px-6", operacao === "DEVOLUCAO" && "hidden")}>
         <dl className="flex flex-1 flex-wrap items-baseline gap-x-8 gap-y-1 text-sm">
           {([["Total produtos", subtotal], ["Desconto", descTotal], ["Frete", frete]] as const).map(([r, v]) => (
             <div key={r}><dt className="text-muted-foreground">{r}</dt><dd className="font-semibold tabular-nums">{formatBRL(v)}</dd></div>
@@ -1236,7 +1270,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="frete" className="text-muted-foreground">Frete</label>
-                  {temEntrega ? <input id="frete" inputMode="decimal" value={freteTxt} placeholder="0,00" onChange={(e) => setFreteTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-9 w-24 text-right font-semibold")} />
+                  {cobraFrete ? <input id="frete" inputMode="decimal" value={freteTxt} placeholder="0,00" onChange={(e) => setFreteTxt(e.target.value.replace(/[^0-9.,]/g, ""))} className={cn(CAMPO, "h-9 w-24 text-right font-semibold")} />
                     : <span className="tabular-nums">{formatBRL(0)}</span>}
                 </div>
               </div>
@@ -1338,6 +1372,40 @@ const limpaNum = (t: string) => t.replace(/[^0-9.,]/g, "");
 const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 
 /** Aba Endereço do pedido: onde entregar. Em branco = o endereço do cadastro do cliente. */
+/** Aba Transporte: tipo de frete, transportadora, valor do frete e endereço de entrega. */
+function AbaTransporte({ tipoFrete, automatico, mudarTipo, transportadora, mudarTransportadora, freteTxt, mudarFrete, cobraFrete, temEntrega, endereco, mudarEndereco }: {
+  tipoFrete: PdvTipoFrete; automatico: boolean; mudarTipo: (t: PdvTipoFrete | "") => void; transportadora: string; mudarTransportadora: (v: string) => void;
+  freteTxt: string; mudarFrete: (v: string) => void; cobraFrete: boolean; temEntrega: boolean; endereco: PdvEndereco; mudarEndereco: (e: PdvEndereco) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 rounded-xl border border-border bg-card p-4 md:grid-cols-[auto_minmax(0,1fr)_10rem]">
+        <div className="space-y-1.5">
+          <p className="text-sm font-semibold">Tipo de frete {automatico && <span className="font-normal text-muted-foreground">(automático)</span>}</p>
+          <div role="radiogroup" aria-label="Tipo de frete" className="flex gap-1">
+            {TIPOS_FRETE.map((t) => (
+              <button key={t.value} type="button" role="radio" aria-checked={tipoFrete === t.value} title={t.dica} onClick={() => mudarTipo(t.value)} className={cn(opcao(tipoFrete === t.value), "px-4")}>{t.label}</button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {TIPOS_FRETE.find((t) => t.value === tipoFrete)!.dica}
+            {!automatico && <> <button type="button" className="font-semibold text-primary hover:underline" onClick={() => mudarTipo("")}>Automático</button></>}
+          </p>
+        </div>
+        <label className="block space-y-1.5 text-sm font-semibold">Transportadora <span className="font-normal text-muted-foreground">(opcional)</span>
+          <input value={transportadora} maxLength={120} onChange={(e) => mudarTransportadora(e.target.value)} placeholder={tipoFrete === "FOB" ? "Quem vai buscar para o cliente" : "Caminhão próprio, ou o nome da transportadora"} className={cn(CAMPO, "h-11 font-normal")} />
+        </label>
+        <label className="block space-y-1.5 text-sm font-semibold">Valor do frete
+          <input inputMode="decimal" disabled={!cobraFrete} value={cobraFrete ? freteTxt : ""} placeholder={cobraFrete ? "0,00" : "—"} onChange={(e) => mudarFrete(e.target.value.replace(/[^0-9.,]/g, ""))}
+            className={cn(CAMPO, "h-11 text-right font-semibold disabled:opacity-60")} />
+          {!cobraFrete && <span className="block text-xs font-normal text-muted-foreground">{temEntrega ? "Só no CIF." : "Só com item para entrega."}</span>}
+        </label>
+      </div>
+      <AbaEndereco endereco={endereco} mudar={mudarEndereco} temEntrega={temEntrega} />
+    </div>
+  );
+}
+
 function AbaEndereco({ endereco, mudar, temEntrega }: { endereco: PdvEndereco; mudar: (e: PdvEndereco) => void; temEntrega: boolean }) {
   const campo = (rotulo: string, chave: keyof PdvEndereco, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, classe = "") => (
     <label className={cn("block space-y-1 text-sm font-semibold", classe)}>{rotulo}
@@ -1367,9 +1435,11 @@ function AbaEndereco({ endereco, mudar, temEntrega }: { endereco: PdvEndereco; m
   );
 }
 
-function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover, consultar }: {
+function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover, consultar, saidaPadrao }: {
   achados: PdvProduto[]; produtos: PdvProduto[]; busca: string; setBusca: (v: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
   linhas: Linha[]; podeDesconto: boolean; adicionar: (p: PdvProduto, extra?: Partial<Linha>) => void; mudar: Mudar; remover: (id: string) => void;
+  /** Saída do item novo, pela operação do pedido. */
+  saidaPadrao: PdvSaida;
   /** Consulta do produto (estoque por local, preço nas tabelas, últimas vendas). */
   consultar: (p: PdvProduto) => void;
 }) {
@@ -1378,7 +1448,8 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
   const [sel, setSel] = useState<PdvProduto | null>(null);
   const [qtd, setQtd] = useState("1");
   const [un, setUn] = useState(0);
-  const [saida, setSaida] = useState<PdvSaida>("AGORA");
+  const [saida, setSaida] = useState<PdvSaida>(saidaPadrao);
+  useEffect(() => { setSaida(saidaPadrao); }, [saidaPadrao]);
   // Desconto digitado: guarda o que a pessoa escreveu (% ou R$); o outro é calculado.
   const [desc, setDesc] = useState<{ modo: "pct" | "rs"; txt: string }>({ modo: "rs", txt: "" });
   // Unitário editado à mão (na unidade escolhida). null = segue a tabela.
@@ -1426,7 +1497,7 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
     setBusca(`${p.codigo} — ${p.descricao}`); setMarcado(-1); setAberta(false);
     setTimeout(() => { qtdRef.current?.focus(); qtdRef.current?.select(); }, 0);
   }
-  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida("AGORA"); zerarPreco(); setBusca(""); setObsItem(""); setAlterando(null); }
+  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida(saidaPadrao); zerarPreco(); setBusca(""); setObsItem(""); setAlterando(null); }
   /** Alterar item (F4 do Horus): a linha volta para a inclusão com tudo o que tinha. */
   /** Desiste da alteração: o item fica na grade como estava. */
   function devolver() { setAlterando(null); }

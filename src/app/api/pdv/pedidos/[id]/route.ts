@@ -56,6 +56,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       rascunho: {
         clienteId: p.clienteId, vendedorId: p.vendedorId, tabelaPrecoId: p.tabelaPrecoId, condicaoId: p.condicaoPagamentoId,
         forma: formas[0] ?? "", frete: n(p.valorFrete), cpfNota: p.cpfNota ?? "", comprador: p.comprador ?? "",
+        tipoFrete: (p.tipoFrete as "SEM" | "CIF" | "FOB" | null) ?? null, transportadora: p.transportadora ?? "",
         desconto: round2(p.itens.reduce((s, i) => s + n(i.descontoPdv), 0)),
         observacoes: (p.observacoes ?? "").split("\n").filter((l) => l.trim() && !AUTOMATICAS.test(l.trim())).join("\n"),
         endereco: {
@@ -115,6 +116,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
           cpfNota: cpfNota || null,
           ...enderecoEntrega(p.endereco ?? {}),
           comprador: p.comprador?.trim() || null,
+          tipoFrete: p.tipoFrete ?? null,
+          transportadora: p.transportadora?.trim() || null,
           condicaoPagamento: condicao.nome, condicaoPagamentoId: condicao.id, naturezaFinanceiraId: config.naturezaFinanceiraId,
           formaPagamento: (p.prazo ? p.forma : pagamentos.map((x) => x.forma).join(" + ")) || null,
           observacoes: [p.observacoes?.trim(), avisoFinal, `Alterado no PDV por ${session.nome} em ${quando}.`].filter(Boolean).join("\n") || null,

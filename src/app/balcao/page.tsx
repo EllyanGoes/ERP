@@ -12,6 +12,9 @@ export default function BalcaoPage() {
     <>
       {/* O navegador avisa uma vez só que dá para instalar, e pode ser antes do React. */}
       <script dangerouslySetInnerHTML={{ __html: "addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__instalarBalcao=e;dispatchEvent(new Event('balcao-instalavel'))})" }} />
+      {/* Escala do programa pela tela: num monitor 1366×768 cabe tudo a 100%, como no
+          sistema antigo da loja; em tela grande volta ao tamanho normal. Tudo é rem. */}
+      <style dangerouslySetInnerHTML={{ __html: "html{font-size:clamp(12px,min(1vw,1.7vh),16px)}" }} />
       <Balcao />
     </>
   );
