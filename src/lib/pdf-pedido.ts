@@ -213,14 +213,20 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
 /**
  * Envia o orçamento/pedido em PDF pelo WhatsApp.
  * Celular/tablet: compartilhar nativo com o PDF anexado (escolhe o WhatsApp).
- * Computador: abre o WhatsApp Web na conversa do cliente com a mensagem e baixa
- * o PDF para arrastar na conversa. A aba abre já no clique (antes de gerar o
- * PDF), senão o bloqueador de pop-up do navegador a barra.
+ * Computador com a extensão "PDV no WhatsApp" (programa do PDV): a extensão abre
+ * a conversa do cliente no WhatsApp Web e anexa o PDF com a mensagem; o
+ * vendedor confere e envia. Sem a extensão: abre o WhatsApp Web com a mensagem
+ * e baixa o PDF para arrastar na conversa. A aba abre já no clique (antes de
+ * gerar o PDF), senão o bloqueador de pop-up do navegador a barra.
  */
 export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void> {
   const texto = buildPedidoWhatsAppText(p);
   const tel = telWhatsApp(p.cliente.telefone);
   const computador = !ehCelular();
+  if (computador && (await extensaoPresente())) {
+    const { blob, nome } = await gerarPedidoPDFBlob(p);
+    if (await anexarPelaExtensao({ telefone: tel, texto, arquivo: nome, pdf: await emBase64(blob) })) return;
+  }
   const janela = computador ? window.open("about:blank", "_blank") : null;
   let gerado: { blob: Blob; nome: string };
   try { gerado = await gerarPedidoPDFBlob(p); }
@@ -250,4 +256,34 @@ export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void>
   const destino = linkWhatsApp(tel, texto, computador);
   if (janela && !janela.closed) janela.location.href = destino;
   else window.open(destino, "_blank");
+}
+
+// ── Extensão "PDV no WhatsApp" (extensao-whatsapp/ponte.js) ─────────────────
+/** A extensão responde na página do PDV? (versão 1.1+ anexa o PDF). */
+function extensaoPresente(): Promise<boolean> {
+  return conversar({ tipo: "pdv-ext-ping" }, "pdv-ext-pong", 400).then((r) => !!r);
+}
+
+/** Entrega o PDF à extensão, que abre a conversa e anexa. false = não deu (cai no download). */
+function anexarPelaExtensao(d: { telefone: string; texto: string; arquivo: string; pdf: string }): Promise<boolean> {
+  return conversar({ tipo: "pdv-ext-anexo", ...d }, "pdv-ext-anexo-ok", 5000).then((r) => !!r?.ok);
+}
+
+function conversar(msg: Record<string, unknown>, resposta: string, ms: number): Promise<{ ok?: boolean } | null> {
+  return new Promise((pronto) => {
+    const fim = (v: { ok?: boolean } | null) => { clearTimeout(t); window.removeEventListener("message", ouvir); pronto(v); };
+    const ouvir = (e: MessageEvent) => { if (e.source === window && e.data?.tipo === resposta) fim(e.data); };
+    const t = setTimeout(() => fim(null), ms);
+    window.addEventListener("message", ouvir);
+    window.postMessage(msg, window.location.origin);
+  });
+}
+
+function emBase64(blob: Blob): Promise<string> {
+  return new Promise((ok, falha) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => falha(r.error);
+    r.readAsDataURL(blob);
+  });
 }

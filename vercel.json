@@ -48,7 +48,8 @@
       "fix/pdv-prazo-leva-agora": false,
       "fix/pdv-telas-ajustes": false,
       "feat/pdv-padrao-deposito": false,
-      "feat/pdv-natureza-revenda": false
+      "feat/pdv-natureza-revenda": false,
+      "feat/pdv-config-saida-whatsapp-pdf": false
     }
   },
   "crons": [

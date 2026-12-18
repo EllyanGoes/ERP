@@ -854,8 +854,9 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   /** Venda a entregar manda os itens do depósito para entrega; Venda balcão traz de volta. "Leva agora" fica como está. */
   function mudarOperacao(o: Operacao) {
     setOperacao(o);
-    if (o === "ENTREGA") setLinhas((ls) => ls.map((l) => (l.saida === "DEPOSITO" ? { ...l, saida: "ENTREGA" } : l)));
-    if (o === "BALCAO") setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? { ...l, saida: "DEPOSITO" } : l)));
+    const padrao = dados.saidaPadrao ?? "DEPOSITO";
+    if (o === "ENTREGA") setLinhas((ls) => ls.map((l) => (l.saida === padrao ? { ...l, saida: "ENTREGA" } : l)));
+    if (o === "BALCAO") setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? { ...l, saida: padrao } : l)));
   }
   // Atalhos do pedido (só com a tela do pedido à vista): F4 quantidade, F8
   // produto, F9 cliente, Ctrl+Delete tira o último item. F10 finaliza (global).
@@ -1201,7 +1202,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           ))}
         </div>
         <div className={abaPedido === "itens" && operacao !== "DEVOLUCAO" ? "contents" : "hidden"}>
-        <VendaEmLista saidaPadrao={operacao === "ENTREGA" ? "ENTREGA" : "DEPOSITO"}
+        <VendaEmLista saidaPadrao={operacao === "ENTREGA" ? "ENTREGA" : dados.saidaPadrao ?? "DEPOSITO"}
           achados={achados} produtos={produtos} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
           adicionar={adicionar} mudar={mudar} remover={remover} consultar={setConsultando}
         />

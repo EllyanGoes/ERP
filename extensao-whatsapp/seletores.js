@@ -6,8 +6,8 @@
 // aqui. Depois de ajustar: suba a "version" do manifest.json e recarregue a
 // extensão em chrome://extensions em cada computador (ver LEIAME.md).
 //
-// A extensão só LÊ a conversa aberta. Não envia, não clica e não lê outras
-// conversas.
+// A extensão LÊ a conversa aberta e, quando o PDV pede, ANEXA o PDF do pedido
+// (com a mensagem na legenda). Não envia, não clica e não lê outras conversas.
 // ============================================================================
 (function () {
   const soDigitos = (s) => String(s || "").replace(/\D/g, "");
@@ -49,7 +49,21 @@
     return !!um;
   }
 
+  /** Caixa de mensagem da conversa aberta (onde o PDF é colado). */
+  function caixaDeTexto() {
+    return document.querySelector("#main footer div[contenteditable='true']");
+  }
+
+  /** Legenda da tela de anexo (abre depois de colar o PDF), fora da conversa. */
+  function legendaDoAnexo() {
+    const campos = Array.from(document.querySelectorAll("div[contenteditable='true']"))
+      .filter((el) => !el.closest("#main footer") && !el.closest("#side"));
+    return campos[campos.length - 1] || null;
+  }
+
   window.PDV_SELETORES = {
+    caixaDeTexto,
+    legendaDoAnexo,
     /** { aberta, nome, telefone, grupo } da conversa aberta agora. */
     contatoAtual() {
       if (!cabecalho()) return { aberta: false, nome: "", telefone: "", grupo: false };
