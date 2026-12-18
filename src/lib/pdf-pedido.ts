@@ -213,9 +213,9 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
 /**
  * Envia o orçamento/pedido em PDF pelo WhatsApp.
  * Celular/tablet: compartilhar nativo com o PDF anexado (escolhe o WhatsApp).
- * Computador com a extensão "PDV no WhatsApp" (programa do PDV): a extensão abre
- * a conversa do cliente no WhatsApp Web e anexa o PDF com a mensagem; o
- * vendedor confere e envia. Sem a extensão: abre o WhatsApp Web com a mensagem
+ * Computador com a extensão "PDV no WhatsApp" (1.2+): ENCAMINHAR — a extensão
+ * abre o WhatsApp Web na lista de contatos; a conversa que o vendedor escolher
+ * recebe o PDF anexado com a mensagem na legenda, e ele confere e envia. Sem a extensão: abre o WhatsApp Web com a mensagem
  * e baixa o PDF para arrastar na conversa. A aba abre já no clique (antes de
  * gerar o PDF), senão o bloqueador de pop-up do navegador a barra.
  */
@@ -223,9 +223,13 @@ export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void>
   const texto = buildPedidoWhatsAppText(p);
   const tel = telWhatsApp(p.cliente.telefone);
   const computador = !ehCelular();
-  if (computador && (await extensaoPresente())) {
+  const versao = computador ? await versaoDaExtensao() : null;
+  if (versao) {
     const { blob, nome } = await gerarPedidoPDFBlob(p);
-    if (await anexarPelaExtensao({ telefone: tel, texto, arquivo: nome, pdf: await emBase64(blob) })) return;
+    // 1.2+: sem telefone, o vendedor escolhe o contato no WhatsApp (encaminhar); o do cadastro vai como sugestão.
+    // 1.1 colaria na conversa que estiver aberta: segue abrindo a do cliente.
+    const encaminhar = versaoMaiorOuIgual(versao, "1.2.0");
+    if (await anexarPelaExtensao({ telefone: encaminhar ? "" : tel, sugestao: tel, pedido: p.numero, texto, arquivo: nome, pdf: await emBase64(blob) })) return;
   }
   const janela = computador ? window.open("about:blank", "_blank") : null;
   let gerado: { blob: Blob; nome: string };
@@ -259,19 +263,25 @@ export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void>
 }
 
 // ── Extensão "PDV no WhatsApp" (extensao-whatsapp/ponte.js) ─────────────────
-/** A extensão responde na página do PDV? (versão 1.1+ anexa o PDF). */
-function extensaoPresente(): Promise<boolean> {
-  return conversar({ tipo: "pdv-ext-ping" }, "pdv-ext-pong", 400).then((r) => !!r);
+/** Versão da extensão que responde na página do PDV (1.1+ anexa o PDF; 1.2+ encaminha), ou null. */
+function versaoDaExtensao(): Promise<string | null> {
+  return conversar({ tipo: "pdv-ext-ping" }, "pdv-ext-pong", 400).then((r) => (r ? String((r as { versao?: string }).versao ?? "1.1.0") : null));
+}
+
+function versaoMaiorOuIgual(a: string, b: string): boolean {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d > 0; }
+  return true;
 }
 
 /** Entrega o PDF à extensão, que abre a conversa e anexa. false = não deu (cai no download). */
-function anexarPelaExtensao(d: { telefone: string; texto: string; arquivo: string; pdf: string }): Promise<boolean> {
+function anexarPelaExtensao(d: { telefone: string; sugestao?: string; pedido?: string; texto: string; arquivo: string; pdf: string }): Promise<boolean> {
   return conversar({ tipo: "pdv-ext-anexo", ...d }, "pdv-ext-anexo-ok", 5000).then((r) => !!r?.ok);
 }
 
-function conversar(msg: Record<string, unknown>, resposta: string, ms: number): Promise<{ ok?: boolean } | null> {
+function conversar(msg: Record<string, unknown>, resposta: string, ms: number): Promise<{ ok?: boolean; versao?: string } | null> {
   return new Promise((pronto) => {
-    const fim = (v: { ok?: boolean } | null) => { clearTimeout(t); window.removeEventListener("message", ouvir); pronto(v); };
+    const fim = (v: { ok?: boolean; versao?: string } | null) => { clearTimeout(t); window.removeEventListener("message", ouvir); pronto(v); };
     const ouvir = (e: MessageEvent) => { if (e.source === window && e.data?.tipo === resposta) fim(e.data); };
     const t = setTimeout(() => fim(null), ms);
     window.addEventListener("message", ouvir);

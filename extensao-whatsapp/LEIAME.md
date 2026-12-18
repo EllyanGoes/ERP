@@ -6,9 +6,9 @@ Painel ao lado do WhatsApp Web. Ao abrir uma conversa, ele mostra:
 - os últimos pedidos e o que está em aberto no financeiro;
 - o botão **Fazer pedido** que abre o PDV (`/balcao`) já com o contato. Lá dá para fazer o pedido, salvar orçamento ou cadastrar o cliente com nome e celular preenchidos.
 
-No PDV, **PDF pelo WhatsApp** usa a extensão (versão 1.1+): ela abre a conversa do cliente no WhatsApp Web, anexa o PDF do pedido e põe a mensagem na legenda. O vendedor confere e envia. Sem a extensão, o PDF é baixado e o WhatsApp abre só com a mensagem (o arquivo é arrastado à mão).
+No PDV, **Encaminhar PDF pelo WhatsApp** usa a extensão (versão 1.2+): ela abre o WhatsApp Web na lista de contatos (Nova conversa) com uma faixa azul no topo. A conversa que o vendedor abrir recebe o PDF do pedido anexado, com a mensagem na legenda; ele confere e envia. Se a conversa certa já estiver aberta, use "Anexar nesta conversa" na faixa; "Cancelar" desiste. Na versão 1.1 o PDF ia direto para a conversa do cliente do cadastro. Sem a extensão, o PDF é baixado e o WhatsApp abre só com a mensagem (o arquivo é arrastado à mão).
 
-A extensão **lê** a conversa aberta e só **anexa** o PDF quando o PDV pede. Não envia mensagens, não clica em nada e não lê outras conversas.
+A extensão **lê** a conversa aberta e só **anexa** o PDF quando o PDV pede (para isso abre a lista "Nova conversa"). Não envia mensagens e não lê outras conversas.
 
 Ela usa o login do ERP no mesmo Chrome e a empresa que estiver ativa nele. O computador precisa estar preparado como aparelho do PDV para o botão Fazer pedido funcionar.
 

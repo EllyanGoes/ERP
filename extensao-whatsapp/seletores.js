@@ -7,7 +7,8 @@
 // extensão em chrome://extensions em cada computador (ver LEIAME.md).
 //
 // A extensão LÊ a conversa aberta e, quando o PDV pede, ANEXA o PDF do pedido
-// (com a mensagem na legenda). Não envia, não clica e não lê outras conversas.
+// (com a mensagem na legenda) na conversa que o vendedor escolher. Para isso abre
+// a lista "Nova conversa". Não envia e não lê outras conversas.
 // ============================================================================
 (function () {
   const soDigitos = (s) => String(s || "").replace(/\D/g, "");
@@ -61,8 +62,18 @@
     return campos[campos.length - 1] || null;
   }
 
+  /** Botão "Nova conversa" (abre a lista de contatos para escolher a quem encaminhar). */
+  function botaoNovaConversa() {
+    const el = document.querySelector(
+      "[data-icon='new-chat-outline'], [data-icon='new-chat'], [data-icon='chat'], " +
+      "[aria-label='Nova conversa'], [title='Nova conversa'], [aria-label='New chat'], [title='New chat']",
+    );
+    return el ? el.closest("button, [role='button']") || el : null;
+  }
+
   window.PDV_SELETORES = {
     caixaDeTexto,
+    botaoNovaConversa,
     legendaDoAnexo,
     /** { aberta, nome, telefone, grupo } da conversa aberta agora. */
     contatoAtual() {
