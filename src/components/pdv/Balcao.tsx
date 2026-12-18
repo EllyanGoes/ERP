@@ -727,7 +727,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   const [descTxt, setDescTxt] = useState("");
   const [descPct, setDescPct] = useState(false); // false = R$, true = %
   const [obs, setObs] = useState("");
-  const [abaPedido, setAbaPedido] = useState<"itens" | "endereco">("itens");
+  const [abaPedido, setAbaPedido] = useState<"itens" | "endereco" | "obs">("itens");
   const [endereco, setEndereco] = useState<PdvEndereco>({});
   const [operacao, setOperacao] = useState<Operacao>("BALCAO");
   // Aba Transporte: "" = automático (CIF se algum item vai para entrega, senão sem frete).
@@ -1208,11 +1208,12 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
         </div>
         {operacao === "DEVOLUCAO" && <DevolucaoDoCliente dados={dados} clienteId={clienteId} conectado={conectado} />}
         <div role="tablist" aria-label="Pedido" className={cn("flex gap-1 border-b border-border", operacao === "DEVOLUCAO" && "hidden")}>
-          {([["itens", `Itens${linhas.length ? ` (${linhas.length})` : ""}`], ["endereco", "Transporte"]] as const).map(([a, rotulo]) => (
+          {([["itens", `Itens${linhas.length ? ` (${linhas.length})` : ""}`], ["endereco", "Transporte"], ["obs", "Observação"]] as const).map(([a, rotulo]) => (
             <button key={a} type="button" role="tab" aria-selected={abaPedido === a} onClick={() => setAbaPedido(a)}
               className={cn("-mb-px flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 abaPedido === a ? "border-blue-700 text-blue-900 dark:text-blue-100" : "border-transparent text-muted-foreground hover:text-foreground")}>
               {rotulo}
+              {a === "obs" && obs.trim() && <span className="h-2 w-2 rounded-full bg-blue-600" aria-label="tem observação" />}
               {a === "endereco" && linhas.some((l) => l.saida === "ENTREGA") && (
                 <span className={cn("h-2 w-2 rounded-full", Object.values(endereco).some((v) => v?.trim()) ? "bg-green-600" : "bg-amber-500")} aria-label={Object.values(endereco).some((v) => v?.trim()) ? "preenchido" : "tem item para entrega"} />
               )}
@@ -1230,6 +1231,15 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           <AbaTransporte tipoFrete={tipoFreteEsc} mudarTipo={setTipoFreteEsc} transportadora={transportadora} mudarTransportadora={setTransportadora}
             freteTxt={freteTxt} mudarFrete={setFreteTxt} cobraFrete={cobraFrete} temEntrega={temEntrega} endereco={endereco} mudarEndereco={setEndereco}
             clienteId={consumidor ? null : clienteId} conectado={conectado} />
+        )}
+        {abaPedido === "obs" && operacao !== "DEVOLUCAO" && (
+          <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+            <label htmlFor="pdv-obs" className="text-sm font-semibold">Observação do pedido</label>
+            <textarea id="pdv-obs" value={obs} maxLength={500} rows={5} onChange={(e) => setObs(e.target.value)}
+              placeholder="Ex.: entregar pela manhã, cliente confere na obra, separar paletes inteiros…"
+              className={cn(CAMPO, "min-h-32 w-full resize-y py-2 font-normal")} />
+            <p className="text-xs text-muted-foreground">Sai no pedido impresso e no PDF. {obs.length}/500</p>
+          </div>
         )}
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap items-center gap-4">
