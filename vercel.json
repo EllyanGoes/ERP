@@ -46,7 +46,8 @@
       "feat/pdv-operacao-transporte-escala": false,
       "fix/parse-decimal-milhar": false,
       "fix/pdv-prazo-leva-agora": false,
-      "fix/pdv-telas-ajustes": false
+      "fix/pdv-telas-ajustes": false,
+      "feat/pdv-padrao-deposito": false
     }
   },
   "crons": [
