@@ -12,7 +12,7 @@ import {
   AlertTriangle, Camera, Check, CheckCircle2, Clock, ExternalLink, FileText, Loader2, LockOpen, Package, Pause, Play, Plus, RotateCw, Search, Square,
   Timer, Trash2, UserRound, X,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, normalizarDecimal } from "@/lib/utils";
 import DatePicker from "@/components/shared/DatePicker";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import type { DadosOSPublica } from "@/lib/manutencao/os-publica";
@@ -467,7 +467,7 @@ function ItensOS({ token, d, meuNome, ocupado, onAdicionar, onTirar }: {
     ...d.atividades.filter((a) => a.itens.length).map((a) => ({ titulo: `${numAtv(a.seq)} · ${a.descricao}`, itens: a.itens })),
   ].filter((g) => g.itens.length);
   const atividades = useMemo(() => d.atividades.map((a) => ({ value: a.id, label: `${numAtv(a.seq)} ${a.descricao}` })), [d.atividades]);
-  const qtdOk = Number(quantidade.replace(",", ".")) > 0;
+  const qtdOk = Number(normalizarDecimal(quantidade)) > 0;
   return (
     <>
       {grupos.length > 0 ? grupos.map((g, i) => (

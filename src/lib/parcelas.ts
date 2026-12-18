@@ -1,3 +1,4 @@
+import { normalizarDecimal } from "@/lib/utils";
 const num = (d: unknown) => parseFloat(String(d));
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -16,7 +17,7 @@ function parseNums(s?: string | null): number[] {
   if (!s) return [];
   return s
     .split(/[,;/\s]+/)
-    .map((x) => parseFloat(x.trim().replace(",", ".")))
+    .map((x) => parseFloat(normalizarDecimal(x.trim())))
     .filter((n) => Number.isFinite(n) && n >= 0);
 }
 

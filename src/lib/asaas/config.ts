@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { prismaSemEscopo } from "@/lib/prisma";
 import { cifrar, decifrar, cofreConfigurado } from "@/lib/processos-cofre";
 import type { AmbienteAsaas, CredencialAsaas } from "./api";
+import { normalizarDecimal } from "@/lib/utils";
 
 export const PROVEDOR_ASAAS = "ASAAS";
 
@@ -54,7 +55,7 @@ export const CONFIG_PADRAO: ConfigAsaas = {
 
 export function normalizarConfig(v: unknown): ConfigAsaas {
   const o = (v && typeof v === "object" ? v : {}) as Partial<ConfigAsaas>;
-  const num = (x: unknown, d = 0) => (typeof x === "number" && isFinite(x) ? x : typeof x === "string" && x.trim() !== "" && isFinite(Number(x.replace(",", "."))) ? Number(x.replace(",", ".")) : d);
+  const num = (x: unknown, d = 0) => (typeof x === "number" && isFinite(x) ? x : typeof x === "string" && x.trim() !== "" && isFinite(Number(normalizarDecimal(x))) ? Number(normalizarDecimal(x)) : d);
   const imp = (o.impostos ?? {}) as Partial<ImpostosNfse>;
   const str = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : null);
   return {
@@ -79,7 +80,7 @@ type ConfigLegada = { servicos?: unknown; servicoMunicipalId?: unknown; servicoM
 /** Lista de serviços; config antiga (um serviço só) vira lista de um. Garante exatamente um padrão. */
 function normalizarServicos(o: ConfigLegada): ServicoNfse[] {
   const str = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : null);
-  const num = (x: unknown) => (typeof x === "number" && isFinite(x) ? x : typeof x === "string" && isFinite(Number(x.replace(",", "."))) ? Number(x.replace(",", ".")) : 0);
+  const num = (x: unknown) => (typeof x === "number" && isFinite(x) ? x : typeof x === "string" && isFinite(Number(normalizarDecimal(x))) ? Number(normalizarDecimal(x)) : 0);
   let lista: ServicoNfse[] = Array.isArray(o.servicos)
     ? (o.servicos as Record<string, unknown>[]).map((x) => ({ id: str(x?.id), codigo: str(x?.codigo), nome: str(x?.nome) ?? str(x?.codigo) ?? "", iss: num(x?.iss), padrao: !!x?.padrao }))
         .filter((x) => x.id || x.codigo)

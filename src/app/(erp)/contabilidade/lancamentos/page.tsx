@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogT
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import DatePicker from "@/components/shared/DatePicker";
 import { useTabTitle } from "@/lib/tabs-context";
-import { formatBRL, formatDate, decimalToNumber, cn } from "@/lib/utils";
+import { formatBRL, formatDate, decimalToNumber, cn, normalizarDecimal } from "@/lib/utils";
 import { Loader2, BookText, Plus, Trash2, HelpCircle, X, ShieldCheck, PenLine } from "lucide-react";
 import ModalPortal from "@/components/shared/ModalPortal";
 import EscClose from "@/components/shared/EscClose";
@@ -248,7 +248,7 @@ function NovoLancamentoDialog({ onDone }: { onDone: () => void }) {
     fetch("/api/contabilidade/plano-contas").then((r) => r.json()).then((j) => setContas((j.flat ?? []).filter((c: ContaOpt) => c.aceitaLancamento)));
   }, [open, contas.length]);
 
-  const num = (s: string) => { const n = parseFloat(s.replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+  const num = (s: string) => { const n = parseFloat(normalizarDecimal(s)); return Number.isFinite(n) ? n : 0; };
   const totalD = linhas.filter((l) => l.tipo === "DEBITO").reduce((s, l) => s + num(l.valor), 0);
   const totalC = linhas.filter((l) => l.tipo === "CREDITO").reduce((s, l) => s + num(l.valor), 0);
   const balanceado = Math.abs(totalD - totalC) < 0.005 && totalD > 0;
