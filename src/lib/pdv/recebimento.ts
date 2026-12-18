@@ -15,7 +15,9 @@ export const maquinetasDa = (forma: string, cx: PdvCaixa) => cx.maquinetas.filte
 /** Contas que podem receber a forma: eletrônica não cai no caixa em dinheiro. */
 export function contasDa(forma: string, cx: PdvCaixa) {
   if (ehDinheiro(forma, cx)) return cx.contas.filter((c) => c.tipo === "CAIXA");
-  const bancos = cx.contas.filter((c) => c.tipo !== "CAIXA" && c.tipo !== "CARTAO");
+  // Pix e transferência entram em qualquer conta que não seja a gaveta —
+  // inclusive a da maquininha (tipo CARTAO), que é onde muita loja recebe o Pix.
+  const bancos = cx.contas.filter((c) => c.tipo !== "CAIXA");
   return bancos.length ? bancos : cx.contas;
 }
 
