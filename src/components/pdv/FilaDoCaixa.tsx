@@ -246,6 +246,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
           <li key={p.id}>
             <button type="button" disabled={p.conferir || !!abrindo} onClick={() => void abrir(p)} className="flex min-h-16 w-full flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 text-left hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed">
               <span className="w-28"><span className="block font-bold">{p.numero}</span><span className="text-sm text-muted-foreground">{p.pdvNumero !== p.numero && p.pdvNumero}</span></span>
+              <span className="w-28 text-sm tabular-nums text-muted-foreground">{p.emitidoEm ? new Date(p.emitidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</span>
               <span className="min-w-0 flex-1 truncate">{p.clienteNome}{p.feitoEm && <span className="block text-sm text-muted-foreground">Feito em {p.feitoEm}</span>}{p.conferir && <span className="block text-sm font-semibold text-amber-800 dark:text-amber-200">Já recebido: conferir na tela Caixa do ERP</span>}</span>
               <span className="text-sm text-muted-foreground">{p.forma ?? (p.prazo ? "A prazo" : "")}</span>
               <span className="w-32 text-right text-lg font-bold tabular-nums">{formatBRL(p.total)}</span>
