@@ -151,4 +151,5 @@ Programa de Windows (`central/`, Go sem dependências) que um computador da loja
 - Painel da extensão (1.2.1): botão verde "PDF" em cada pedido dos Últimos pedidos → a aba do PDV gera o PDF (`pdfParaExtensao`, rota /api/pdv/extensao/pedido-print) → anexa na conversa aberta. A ponte roda em todas as páginas do ERP. Se a extensão falhar, o PDV mostra o motivo e baixa o PDF.
 - Botões de WhatsApp no verde da marca (`shared/WhatsAppIcone` + `BOTAO_WHATSAPP`).
 - Expedição: coluna Pedido no padrão da lista (PV em negrito, código do aparelho embaixo).
+- 18/12: tipo de frete OBRIGATÓRIO (sem "Automático"; a tabela automática usa entrega→CIF só como prévia até escolher). Frete CIF exige endereço de entrega (rua, número, bairro, cidade, UF) — bloqueia Finalizar e Salvar orçamento. Consulta do cliente em abas (Títulos em aberto / Últimos pedidos).
 

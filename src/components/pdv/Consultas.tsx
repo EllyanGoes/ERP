@@ -161,20 +161,32 @@ export function ResumoCliente({ dados, clienteId, conectado }: { dados: PdvDados
 }
 
 function ConsultaCliente({ nome, credito, consulta, conectado, fechar }: { nome: string; credito: number; consulta: PdvConsultaCliente | null; conectado: boolean; fechar: () => void }) {
+  const [aba, setAba] = useState<"titulos" | "pedidos">("titulos");
+  const abas = [
+    { a: "titulos" as const, rotulo: "Títulos em aberto", n: consulta?.titulos.length ?? 0 },
+    { a: "pedidos" as const, rotulo: "Últimos pedidos", n: consulta?.pedidos.length ?? 0 },
+  ];
   return (
     <Popup titulo={nome} descricao="Situação no financeiro e últimos pedidos desta empresa." fechar={fechar} largura="max-w-4xl">
       {!consulta ? <p className="text-muted-foreground">{conectado ? "Buscando…" : "Sem internet: a consulta aparece quando o aparelho conectar."}</p> : (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <dl className="flex flex-wrap gap-x-8 gap-y-2 rounded-xl border border-border p-4">
             <div><dt className="text-sm text-muted-foreground">Crédito disponível</dt><dd className="text-lg font-bold tabular-nums">{formatBRL(credito)}</dd></div>
             <div><dt className="text-sm text-muted-foreground">Em aberto</dt><dd className="text-lg font-bold tabular-nums">{formatBRL(consulta.aberto)}</dd></div>
             <div><dt className="text-sm text-muted-foreground">Vencido</dt><dd className={cn("text-lg font-bold tabular-nums", consulta.vencido > 0 && "text-danger")}>{formatBRL(consulta.vencido)}</dd></div>
           </dl>
-          <section className="space-y-2">
-            <h4 className="font-semibold">Títulos em aberto</h4>
-            {consulta.titulos.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum título em aberto.</p> : (
+          <div role="tablist" aria-label="Consulta do cliente" className="flex gap-1 border-b border-border">
+            {abas.map((x) => (
+              <button key={x.a} type="button" role="tab" id={`cc-aba-${x.a}`} aria-selected={aba === x.a} aria-controls={`cc-painel-${x.a}`} onClick={() => setAba(x.a)}
+                className={cn("-mb-px border-b-2 px-4 py-2 text-sm font-semibold", aba === x.a ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
+                {x.rotulo} <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-foreground">{x.n}</span>
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id={`cc-painel-${aba}`} aria-labelledby={`cc-aba-${aba}`} className="max-h-[55vh] overflow-y-auto rounded-xl border border-border">
+            {aba === "titulos" && (consulta.titulos.length === 0 ? <p className="p-4 text-sm text-muted-foreground">Nenhum título em aberto.</p> : (
               <table className="w-full text-sm">
-                <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className={TH}>Título</th><th className={TH}>Pedido</th><th className={TH}>Vencimento</th><th className={cn(TH, "text-right")}>Saldo</th></tr></thead>
+                <thead className="sticky top-0 bg-muted"><tr className="text-left text-xs text-muted-foreground"><th className={TH}>Título</th><th className={TH}>Pedido</th><th className={TH}>Vencimento</th><th className={cn(TH, "text-right")}>Saldo</th></tr></thead>
                 <tbody>
                   {consulta.titulos.map((t) => (
                     <tr key={t.numero} className="border-b border-border last:border-0">
@@ -186,13 +198,10 @@ function ConsultaCliente({ nome, credito, consulta, conectado, fechar }: { nome:
                   ))}
                 </tbody>
               </table>
-            )}
-          </section>
-          <section className="space-y-2">
-            <h4 className="font-semibold">Últimos pedidos</h4>
-            {consulta.pedidos.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum pedido ainda.</p> : (
+            ))}
+            {aba === "pedidos" && (consulta.pedidos.length === 0 ? <p className="p-4 text-sm text-muted-foreground">Nenhum pedido ainda.</p> : (
               <table className="w-full text-sm">
-                <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className={TH}>Pedido</th><th className={TH}>Data</th><th className={TH}>Pagamento</th><th className={cn(TH, "text-right")}>Itens</th><th className={cn(TH, "text-right")}>Total</th></tr></thead>
+                <thead className="sticky top-0 bg-muted"><tr className="text-left text-xs text-muted-foreground"><th className={TH}>Pedido</th><th className={TH}>Data</th><th className={TH}>Pagamento</th><th className={cn(TH, "text-right")}>Itens</th><th className={cn(TH, "text-right")}>Total</th></tr></thead>
                 <tbody>
                   {consulta.pedidos.map((p) => (
                     <tr key={p.numero} className="border-b border-border last:border-0">
@@ -205,8 +214,8 @@ function ConsultaCliente({ nome, credito, consulta, conectado, fechar }: { nome:
                   ))}
                 </tbody>
               </table>
-            )}
-          </section>
+            ))}
+          </div>
         </div>
       )}
     </Popup>

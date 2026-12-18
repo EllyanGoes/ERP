@@ -53,7 +53,8 @@
       "fix/pdv-fila-data-a4-preco": false,
       "feat/pdv-trocar-saida": false,
       "feat/pdv-encaminhar-pdf-whatsapp": false,
-      "feat/pdv-pdf-painel-whatsapp": false
+      "feat/pdv-pdf-painel-whatsapp": false,
+      "feat/pdv-frete-obrigatorio-consulta-abas": false
     }
   },
   "crons": [
