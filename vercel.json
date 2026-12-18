@@ -38,7 +38,8 @@
       "feat/pdv-conta-pesquisar": false,
       "feat/pdv-extensao-whatsapp": false,
       "feat/pdv-tabela-cliente": false,
-      "fix/pdv-orcamento-na-lista": false
+      "fix/pdv-orcamento-na-lista": false,
+      "feat/pdv-pdf-whatsapp": false
     }
   },
   "crons": [
