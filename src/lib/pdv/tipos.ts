@@ -238,7 +238,7 @@ export type PdvHistorico = {
 
 /** O que foi lançado na tela do pedido, para reabrir o orçamento (preços reconferidos ao abrir). */
 export type PdvRascunho = {
-  linhas: { produtoId: string; qtd: string; unidade: number; desc?: string; descPct?: boolean; descPorUn?: boolean; saida: PdvSaida }[];
+  linhas: { produtoId: string; qtd: string; unidade: number; desc?: string; descPct?: boolean; descPorUn?: boolean; preco?: number; saida: PdvSaida }[];
   clienteId: string; vendedorId: string; tabelaId: string; condicaoId: string | null; forma: string;
   freteTxt: string; cpfTxt: string; descTxt: string; descPct: boolean; obs: string; endereco: PdvEndereco;
 };

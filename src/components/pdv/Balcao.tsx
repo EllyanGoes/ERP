@@ -57,6 +57,8 @@ type Linha = {
   desc?: string; descPct?: boolean;
   /** Desconto em R$ POR UNIDADE (linha de inclusão): vale qtd × valor. */
   descPorUn?: boolean;
+  /** Preço digitado ACIMA da tabela, por unidade base. Abaixo da tabela é desconto. */
+  preco?: number;
   /** Como o item sai: leva na hora, retira no depósito ou entrega. */
   saida: PdvSaida;
 };
@@ -580,7 +582,9 @@ function Registrar({ aoRegistrar }: { aoRegistrar: (id: string) => Promise<Rede>
 
 const fatorDe = (l: Linha) => l.produto.unidades[l.unidade]?.fator ?? 1;
 const qtdBase = (l: Linha) => Math.round((parseDecimal(l.qtd) || 0) * fatorDe(l) * 1000) / 1000;
-const calculo = (l: Linha) => ({ quantidade: qtdBase(l), precoUnitario: l.produto.preco, descontoPct: l.produto.descontoPct });
+const calculo = (l: Linha) => l.preco != null && l.preco > 0
+  ? { quantidade: qtdBase(l), precoUnitario: l.preco, descontoPct: 0 }
+  : { quantidade: qtdBase(l), precoUnitario: l.produto.preco, descontoPct: l.produto.descontoPct };
 const cheio = (l: Linha) => calcularLinha(calculo(l)).valorTotal;
 /** Desconto do produto em R$, sobre o total da linha. */
 function descontoLinha(l: Linha): number {
@@ -743,8 +747,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   /** Linha de inclusão: o mesmo produto na mesma unidade soma a quantidade. */
   function adicionar(p: PdvProduto, extra: Partial<Linha> = {}) {
     const nova = { qtd: "1", unidade: 0, saida: "AGORA" as PdvSaida, ...extra };
-    // Soma só quando produto, unidade e saída são os mesmos; senão é outra linha.
-    const ja = linhas.find((l) => l.produto.id === p.id && l.unidade === nova.unidade && l.saida === nova.saida);
+    // Soma só quando produto, unidade, saída e preço são os mesmos; senão é outra linha.
+    const ja = linhas.find((l) => l.produto.id === p.id && l.unidade === nova.unidade && l.saida === nova.saida && (l.preco ?? null) === (nova.preco ?? null));
     if (!ja) { setLinhas((ls) => [...ls, { k: crypto.randomUUID(), produto: p, ...nova }]); return; }
     const soma = (parseDecimal(ja.qtd) || 0) + (parseDecimal(nova.qtd) || 0);
     mudar(ja.k, { ...nova, qtd: String(Math.round(soma * 1000) / 1000).replace(".", ",") });
@@ -773,7 +777,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     };
     const novas: Linha[] = [];
     let faltou = 0;
-    for (const l of r.linhas) { const p = atual(l.produtoId); if (p) novas.push({ k: crypto.randomUUID(), produto: p, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, saida: l.saida }); else faltou++; }
+    for (const l of r.linhas) { const p = atual(l.produtoId); if (p) novas.push({ k: crypto.randomUUID(), produto: p, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, preco: l.preco, saida: l.saida }); else faltou++; }
     setLinhas(novas); setClienteId(dados.clientes.some((c) => c.id === r.clienteId) || r.clienteId === CONSUMIDOR_FINAL_ID ? r.clienteId : CONSUMIDOR_FINAL_ID);
     setVendedorId(r.vendedorId); setTabelaId(tb || !r.tabelaId ? r.tabelaId : dados.tabelaPrecoId ?? "");
     const ic = condicoes.findIndex((c) => c.id && c.id === r.condicaoId); setCondicaoIdx(ic >= 0 ? ic : idxInicial);
@@ -810,7 +814,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       const o = await salvarOrcamentoLocal(dados.terminal.numero, {
         chave, criadoEm: agora.toISOString(), validoAte, clienteId, clienteNome: cliente?.nome ?? "Consumidor final", total,
         rascunho: {
-          linhas: linhas.map((l) => ({ produtoId: l.produto.id, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, saida: l.saida })),
+          linhas: linhas.map((l) => ({ produtoId: l.produto.id, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, preco: l.preco, saida: l.saida })),
           clienteId, vendedorId, tabelaId, condicaoId: condicao?.id ?? null, forma, freteTxt, cpfTxt, descTxt, descPct, obs, endereco,
         },
         print: {
@@ -1182,6 +1186,8 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
   const [saida, setSaida] = useState<PdvSaida>("AGORA");
   const [descPct, setDescPct] = useState("");
   const [descRs, setDescRs] = useState("");
+  const [precoTxt, setPrecoTxt] = useState("");
+  const [avisoPreco, setAvisoPreco] = useState("");
   const qtdRef = useRef<HTMLInputElement>(null);
   const listaRef = useRef<HTMLUListElement>(null);
   const sugestoes = aberta ? achados.slice(0, 200) : [];
@@ -1192,7 +1198,12 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
     listaRef.current?.children[i]?.scrollIntoView({ block: "nearest" });
   };
 
-  const unitario = sel ? round2(sel.preco * (sel.unidades[un]?.fator ?? 1) * (1 - (sel.descontoPct ?? 0) / 100)) : 0;
+  const fator = sel?.unidades[un]?.fator ?? 1;
+  const tabelaUn = sel ? round2(sel.preco * fator * (1 - (sel.descontoPct ?? 0) / 100)) : 0;
+  // Preço digitado: acima da tabela vale como preço; abaixo vira desconto (acertarPreco).
+  const precoNum = round2(parseDecimal(precoTxt) || 0);
+  const acima = precoTxt !== "" && precoNum > tabelaUn;
+  const unitario = acima ? precoNum : tabelaUn;
   const pctNum = Math.min(100, Math.max(0, parseDecimal(descPct) || 0));
   const rsNum = Math.min(unitario, Math.max(0, parseDecimal(descRs) || 0));
   const unitLiq = round2(unitario - rsNum);
@@ -1201,15 +1212,24 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
 
   function escolher(p: PdvProduto | undefined) {
     if (!p || p.preco <= 0) return;
-    setSel(p); setUn(0); setQtd("1"); setDescPct(""); setDescRs("");
+    setSel(p); setUn(0); setQtd("1"); setDescPct(""); setDescRs(""); setPrecoTxt(""); setAvisoPreco("");
     setBusca(`${p.codigo} — ${p.descricao}`); setMarcado(-1); setAberta(false);
     setTimeout(() => { qtdRef.current?.focus(); qtdRef.current?.select(); }, 0);
   }
-  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida("AGORA"); setDescPct(""); setDescRs(""); setBusca(""); }
+  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida("AGORA"); setDescPct(""); setDescRs(""); setPrecoTxt(""); setAvisoPreco(""); setBusca(""); }
+  /** Ao sair do campo: preço abaixo da tabela vira desconto por unidade (respeita o limite). */
+  function acertarPreco() {
+    if (precoTxt === "" || acima) return;
+    setPrecoTxt("");
+    if (precoNum <= 0 || precoNum === tabelaUn) return;
+    if (!podeDesconto) { setAvisoPreco(`Preço abaixo da tabela (${formatBRL(tabelaUn)}) é desconto, e o desconto não está liberado para você.`); return; }
+    const d = round2(tabelaUn - precoNum);
+    setDescRs(num(d)); setDescPct(num((d / tabelaUn) * 100));
+  }
   function incluir() {
     if (!sel || !podeIncluir) return;
     const desconto: Partial<Linha> = rsNum > 0 ? { desc: String(rsNum).replace(".", ","), descPct: false, descPorUn: true } : { desc: undefined, descPct: undefined, descPorUn: false };
-    adicionar(sel, { qtd, unidade: un, saida, ...desconto });
+    adicionar(sel, { qtd, unidade: un, saida, ...desconto, preco: acima ? Math.round((precoNum / fator) * 1e6) / 1e6 : undefined });
     limparEntrada();
     buscaRef.current?.focus();
   }
@@ -1256,10 +1276,14 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
               </ul>
             )}
           </div>
-          <div>
+          <label>
             <span className={rotulo}>Unitário</span>
-            <p className="flex h-11 items-center justify-end rounded-lg bg-muted px-3 tabular-nums">{num(unitario)}</p>
-          </div>
+            <input id="preco-unit" inputMode="decimal" value={precoTxt} disabled={!sel} placeholder={num(tabelaUn)} aria-describedby="preco-unit-nota"
+              onFocus={(e) => { setAvisoPreco(""); if (!precoTxt && sel) setPrecoTxt(num(tabelaUn)); setTimeout(() => e.target.select(), 0); }}
+              onChange={(e) => setPrecoTxt(limpaNum(e.target.value))} onBlur={acertarPreco}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); qtdRef.current?.focus(); } }}
+              className={cn(CAMPO, "h-11 text-right", acima && "font-semibold")} />
+          </label>
           <label>
             <span className={rotulo}>Desc. unit. (%)</span>
             <input inputMode="decimal" value={descPct} disabled={!sel || !podeDesconto} placeholder="0,00" onKeyDown={enterInclui}
@@ -1280,7 +1304,7 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
             <span className={rotulo}>Unidade</span>
             {sel && sel.unidades.length > 1 ? (
               <SelectMenu value={String(un)} title="Unidade" triggerClassName="h-11 w-full rounded-lg"
-                options={sel.unidades.map((u, i) => ({ value: String(i), label: u.sigla }))} onChange={(v) => { setUn(Number(v)); setDescPct(""); setDescRs(""); }} />
+                options={sel.unidades.map((u, i) => ({ value: String(i), label: u.sigla }))} onChange={(v) => { setUn(Number(v)); setDescPct(""); setDescRs(""); setPrecoTxt(""); setAvisoPreco(""); }} />
             ) : <p className="flex h-11 items-center rounded-lg bg-muted px-3 text-muted-foreground">{sel?.unidades[0].sigla ?? "—"}</p>}
           </div>
           <label>
@@ -1294,6 +1318,9 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
           </div>
           <button type="button" disabled={!podeIncluir} onClick={incluir} className={cn(PRIMARIO, "col-span-2 h-11 px-5 md:col-span-1")}>Incluir</button>
         </div>
+        <p id="preco-unit-nota" className={cn("mt-2 text-xs", avisoPreco ? "text-danger" : "text-muted-foreground", !avisoPreco && !acima && "sr-only")}>
+          {avisoPreco || (acima ? `Preço da tabela: ${formatBRL(tabelaUn)}. Este item sai por ${formatBRL(precoNum)}.` : "Dá para digitar outro preço. Abaixo da tabela entra como desconto.")}
+        </p>
         {podeDesconto && rsNum > 0 && pctNum > 0 && <p className="mt-2 text-xs text-muted-foreground">Desconto de {num(pctNum)}% por unidade ({formatBRL(rsNum)}); o limite do seu desconto vale para o pedido.</p>}
       </div>
 
@@ -1349,7 +1376,9 @@ function VendaEmLista({ achados, busca, setBusca, buscaRef, linhas, podeDesconto
                     <SelectMenu value={l.saida} triggerClassName="h-9 w-40 rounded-lg" title={`Saída de ${p.descricao}`}
                       options={SAIDAS} onChange={(v) => mudar(l.k, { saida: v as PdvSaida })} />
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{num(unit)}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{num(unit)}
+                    {l.preco != null && <span className="block text-xs text-muted-foreground">tabela {num(round2(p.preco * fatorDe(l) * (1 - (p.descontoPct ?? 0) / 100)))}</span>}
+                  </td>
                   <td className="hidden whitespace-nowrap px-2 py-1.5 text-right tabular-nums xl:table-cell">{num(total)}</td>
                   <td className="px-2 py-1.5 text-right">
                     {podeDesconto ? (

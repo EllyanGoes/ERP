@@ -33,7 +33,8 @@
       "fix/pdv-seguranca": false,
       "fix/pdv-uso": false,
       "fix/pdv-foco-novo-pedido": false,
-      "fix/pdv-pix-conta-cartao": false
+      "fix/pdv-pix-conta-cartao": false,
+      "feat/pdv-preco-unitario": false
     }
   },
   "crons": [
