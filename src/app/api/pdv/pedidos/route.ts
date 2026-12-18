@@ -68,6 +68,7 @@ const schema = z.object({
     descontoPct: z.number().min(0).max(100),
     desconto: z.number().min(0).default(0),
     saida: z.enum(["AGORA", "DEPOSITO", "ENTREGA"]).optional(),
+    observacao: z.string().trim().max(200).optional().nullable(),
   })).min(1).max(200),
 });
 
@@ -261,6 +262,7 @@ export async function POST(req: NextRequest) {
           create: p.itens.map((l, i) => ({
             empresaId, itemId: l.itemId, quantidade: l.quantidade, precoUnitario: l.precoUnitario,
             ...linhas[i], descontoPdvItem: porItem[i].desconto, desconto: linhas[i].valorDesconto, pdvSaida: saidas[i],
+            observacao: l.observacao || null,
           })),
         },
         ...(pagamentos.length ? { pagamentos: { create: pagamentos } } : {}),

@@ -18,6 +18,7 @@ import {
   listarOrcamentos, salvarOrcamento as salvarOrcamentoLocal, mudarOrcamento, excluirOrcamento,
 } from "@/lib/pdv/banco";
 import { chamar, enviarPendentes } from "@/lib/pdv/envio";
+import { sincronizarOrcamentos } from "@/lib/pdv/orcamentos";
 import { ligarLeituraLocal } from "@/lib/pdv/leitura";
 import { comSaidas, responderLocal } from "@/lib/pdv/local";
 import { compartilhar, ligarRede, redeAgora, useRede, type SituacaoRede } from "@/lib/pdv/rede";
@@ -35,6 +36,8 @@ import { usePersistedState } from "@/lib/use-persisted-state";
 import Receber from "./Receber";
 import NovoCliente, { type ClienteCriado } from "./NovoCliente";
 import Popup from "./Popup";
+import { motivoTabela, tabelaAutomatica } from "@/lib/pdv/tabela-auto";
+import { ConsultaProduto, ResumoCliente } from "./Consultas";
 import Atalhos from "./Atalhos";
 import ColumnResizer from "@/components/shared/ColumnResizer";
 import { useTurno } from "./CaixaDoTurno";
@@ -47,7 +50,7 @@ import Clientes from "./telas/Clientes";
 import EstoqueTela from "./telas/Estoque";
 import Fiscal from "./telas/Fiscal";
 import TabelaPrecos from "./telas/TabelaPrecos";
-import { FileText, MessageCircle, Monitor, MoreHorizontal, PackageSearch, Plus, Receipt, Settings, Tag, Trash2, Truck, Users, X, type LucideIcon } from "lucide-react";
+import { FileText, MessageCircle, Monitor, MoreHorizontal, PackageSearch, Pencil, Plus, Receipt, Search, Settings, Tag, Trash2, Truck, Users, X, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
@@ -63,6 +66,8 @@ type Linha = {
   preco?: number;
   /** Como o item sai: leva na hora, retira no depósito ou entrega. */
   saida: PdvSaida;
+  /** Observação só deste item (sai na impressão e no pedido do ERP). */
+  obs?: string;
 };
 /**
  * Venda aberta por PDV › WhatsApp › "Fazer pedido no Balcão" (/balcao?wa=<conversa>)
@@ -207,6 +212,8 @@ export default function Balcao() {
     const terminal = dadosRef.current?.terminal.id;
     if (!terminal) return;
     const envio = await enviarPendentes(incluirErros);
+    // Orçamentos da loja: os daqui vão ao ERP e os dos outros aparelhos chegam.
+    if (envio === "ok") await sincronizarOrcamentos(terminal).catch(() => false);
     await Promise.all([recarregarPedidos(), recarregarTurno()]);
     // Um cliente novo que chegou ao ERP muda os dados guardados.
     const d = await lerDados();
@@ -324,7 +331,7 @@ export default function Balcao() {
     if (ehClienteNovo(c.id)) { await recarregarPedidos(); return; }
     const d = dadosRef.current;
     if (!d || d.clientes.some((x) => x.id === c.id)) return;
-    const novo = { ...d, clientes: [...d.clientes, { id: c.id, nome: c.nome, doc: c.doc, credito: 0 }] };
+    const novo = { ...d, clientes: [...d.clientes, { id: c.id, nome: c.nome, doc: c.doc, credito: 0, tipo: c.tipo ?? null }] };
     await gravarDados(novo).catch(() => {}); // se falhar, ainda vale nesta tela
     setDados(novo);
   }, [recarregarPedidos]);
@@ -343,7 +350,7 @@ export default function Balcao() {
   const dadosTela = useMemo(() => {
     if (!dados) return null;
     const d = comSaidas(dados, pedidos, recebimentos, redeLoja);
-    return clientesNovos.length === 0 ? d : { ...d, clientes: [...d.clientes, ...clientesNovos.map((c) => ({ id: c.id, nome: c.dados.nome, doc: c.dados.cpfCnpj.replace(/\D/g, "").slice(-4), credito: 0 }))] };
+    return clientesNovos.length === 0 ? d : { ...d, clientes: [...d.clientes, ...clientesNovos.map((c) => ({ id: c.id, tipo: c.dados.tipoCliente === "REVENDEDOR" ? "REVENDEDOR" as const : null, nome: c.dados.nome, doc: c.dados.cpfCnpj.replace(/\D/g, "").slice(-4), credito: 0 }))] };
   }, [dados, pedidos, recebimentos, clientesNovos, redeLoja]);
 
   const usuario = useMemo<SessionUser | null>(() => (dados?.usuario ? { ...dados.usuario, email: "", activeEmpresaId: dados.empresaId } : null), [dados?.usuario, dados?.empresaId]);
@@ -380,6 +387,11 @@ export default function Balcao() {
         e.preventDefault();
         flushSync(() => setTela({ t: item.t === "venda" ? "novo" : item.t })); // F2 já inclui; focar já: quem digita rápido não perde tecla
         document.getElementById(item.t === "venda" ? "busca" : "pedido")?.focus();
+      } else if (e.key === "F7" && dadosRef.current && !document.querySelector("[data-popup]")) {
+        // Buscar pedido (como o F7 do Horus): vai à lista deste aparelho com a busca em foco.
+        e.preventDefault();
+        flushSync(() => setTela({ t: "venda" }));
+        window.dispatchEvent(new Event("pdv-buscar-pedido"));
       } else if (e.key === "F10") {
         e.preventDefault();
         Array.from(document.querySelectorAll<HTMLButtonElement>("[data-f10]")).find((b) => b.offsetParent && !b.disabled)?.click();
@@ -417,7 +429,7 @@ export default function Balcao() {
             excluir={async (p) => { await excluirPedido(p.chave); await recarregarPedidos(); }}
             orcamentos={orcamentos}
             abrirOrcamento={(o) => { setOrcAberto(o); setTela({ t: "novo" }); }}
-            excluirOrcamento={async (o) => { await excluirOrcamento(o.chave); await recarregarPedidos(); }}
+            excluirOrcamento={async (o) => { await excluirOrcamento(o.chave); await recarregarPedidos(); void sincronizar(); }}
           />
         )}
         {/* Inclusão em popup sobre a lista. Fica montada ao fechar: o que foi lançado não se perde. */}
@@ -433,6 +445,7 @@ export default function Balcao() {
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <Venda
             dados={dadosTela}
+            historico={historico}
             aviso={avisoDados}
             conectado={rede === "conectado"}
             aoCriarCliente={clienteCriado}
@@ -441,7 +454,7 @@ export default function Balcao() {
             largarWa={largarWa}
             aoSalvar={(p) => { largarWa(); setOrcAberto(null); setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }}
             orcamento={orcAberto}
-            aoSalvarOrcamento={() => { setOrcAberto(null); setTela({ t: "venda" }); void recarregarPedidos(); }}
+            aoSalvarOrcamento={() => { setOrcAberto(null); setTela({ t: "venda" }); void recarregarPedidos(); void sincronizar(); }}
           />
             </div>
           </div>
@@ -633,8 +646,8 @@ function Estoque({ p, className }: { p: PdvProduto; className?: string }) {
   );
 }
 
-function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, aoSalvar, orcamento, aoSalvarOrcamento }: {
-  dados: PdvDados; aviso: string; conectado: boolean; aoCriarCliente: (c: ClienteCriado) => Promise<void>; wa: PedidoWa | null; largarWa: () => void;
+function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId, aoSalvar, orcamento, aoSalvarOrcamento }: {
+  dados: PdvDados; historico: PdvHistorico | null; aviso: string; conectado: boolean; aoCriarCliente: (c: ClienteCriado) => Promise<void>; wa: PedidoWa | null; largarWa: () => void;
   turnoId: string | null; aoSalvar: (p: PdvPedidoLocal) => void;
   /** Orçamento para reabrir na tela (vira pedido ao finalizar). */
   orcamento: PdvOrcamentoLocal | null; aoSalvarOrcamento: (o: PdvOrcamentoLocal) => void;
@@ -644,6 +657,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [clienteId, setClienteId] = useState(CONSUMIDOR_FINAL_ID);
   const [novoWa, setNovoWa] = useState(false);
+  const [consultando, setConsultando] = useState<PdvProduto | null>(null);
   const condicoes = condicoesDe(dados);
   // Abre na condição à vista; a condição é escolhida na finalização.
   const idxInicial = Math.max(0, condicoes.findIndex((c) => !c.prazo));
@@ -668,6 +682,8 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   // Tabela de preço do pedido: começa na do balcão; "" = preço do cadastro.
   const tabelas = useMemo(() => dados.tabelas ?? [], [dados.tabelas]);
   const [tabelaId, setTabelaId] = useState(dados.tabelaPrecoId ?? "");
+  // Escolhida à mão neste pedido: a automática (frete × tipo do cliente) não troca mais.
+  const [tabelaManual, setTabelaManual] = useState(false);
   const produtos = useMemo(() => {
     if (tabelaId === (dados.tabelaPrecoId ?? "")) return dados.produtos;
     const tb = tabelas.find((t) => t.id === tabelaId);
@@ -695,8 +711,11 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     return ultima === "" || ultima === padrao || tabelas.some((t) => t.id === ultima) ? ultima : padrao;
   }
   function escolherCliente(id: string) {
-    setClienteId(id); setUsaCredito(false); setCreditoTxt("");
-    const t = tabelaDoCliente(id);
+    setClienteId(id); setUsaCredito(false); setCreditoTxt(""); setTabelaManual(false);
+    // Tabela: a automática (entrega/retirada × consumidor/revendedor); sem ela, a última usada para o cliente.
+    const c = dados.clientes.find((x) => x.id === id);
+    const auto = tabelaAutomatica(tabelas, linhas.some((l) => l.saida === "ENTREGA"), c?.tipo === "REVENDEDOR");
+    const t = auto?.id ?? tabelaDoCliente(id);
     if (t !== tabelaId) trocarTabela(t);
   }
   const [numeroPrevisto, setNumeroPrevisto] = useState("");
@@ -744,6 +763,14 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   const totalItens = Math.max(0, round2(subtotal - descTotal));
   const total = round2(totalItens + frete);
   const cliente = dados.clientes.find((c) => c.id === clienteId);
+  const revendedor = cliente?.tipo === "REVENDEDOR";
+  const tabelaAuto = useMemo(() => tabelaAutomatica(tabelas, temEntrega, revendedor), [tabelas, temEntrega, revendedor]);
+  // Item para entrega entrou ou saiu (ou o cliente mudou): segue a tabela automática.
+  const trocarTabelaRef = useRef(trocarTabela);
+  trocarTabelaRef.current = trocarTabela;
+  useEffect(() => {
+    if (!tabelaManual && tabelaAuto && tabelaAuto.id !== tabelaId) trocarTabelaRef.current(tabelaAuto.id);
+  }, [tabelaAuto, tabelaManual, tabelaId]);
   // O cliente cadastrado sem internet chegou ao ERP no meio desta venda.
   const apelido = dados.apelidos?.[clienteId];
   useEffect(() => { if (apelido) setClienteId(apelido); }, [apelido]);
@@ -797,7 +824,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
   function adicionar(p: PdvProduto, extra: Partial<Linha> = {}) {
     const nova = { qtd: "1", unidade: 0, saida: "AGORA" as PdvSaida, ...extra };
     // Soma só quando produto, unidade, saída e preço são os mesmos; senão é outra linha.
-    const ja = linhas.find((l) => l.produto.id === p.id && l.unidade === nova.unidade && l.saida === nova.saida && (l.preco ?? null) === (nova.preco ?? null));
+    const ja = linhas.find((l) => l.produto.id === p.id && l.unidade === nova.unidade && l.saida === nova.saida && (l.preco ?? null) === (nova.preco ?? null) && (l.obs ?? "") === (nova.obs ?? ""));
     if (!ja) { setLinhas((ls) => [...ls, { k: crypto.randomUUID(), produto: p, ...nova }]); return; }
     const soma = (parseDecimal(ja.qtd) || 0) + (parseDecimal(nova.qtd) || 0);
     mudar(ja.k, { ...nova, qtd: String(Math.round(soma * 1000) / 1000).replace(".", ",") });
@@ -810,7 +837,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
 
   function limpar() {
     setRecebendo(false); setFinalizando(false); setPerguntar(false); setOrcChave(null); setAvisoOrc("");
-    setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? ""); setVendedorId(vendedorPadrao);
+    setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setTabelaManual(false); setCondicaoIdx(idxInicial); setForma(""); setFreteTxt(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? ""); setVendedorId(vendedorPadrao);
     void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
   }
 
@@ -826,9 +853,9 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
     };
     const novas: Linha[] = [];
     let faltou = 0;
-    for (const l of r.linhas) { const p = atual(l.produtoId); if (p) novas.push({ k: crypto.randomUUID(), produto: p, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, preco: l.preco, saida: l.saida }); else faltou++; }
+    for (const l of r.linhas) { const p = atual(l.produtoId); if (p) novas.push({ k: crypto.randomUUID(), produto: p, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, preco: l.preco, saida: l.saida, obs: l.obs }); else faltou++; }
     setLinhas(novas); setClienteId(dados.clientes.some((c) => c.id === r.clienteId) || r.clienteId === CONSUMIDOR_FINAL_ID ? r.clienteId : CONSUMIDOR_FINAL_ID);
-    setVendedorId(r.vendedorId); setTabelaId(tb || !r.tabelaId ? r.tabelaId : dados.tabelaPrecoId ?? "");
+    setVendedorId(r.vendedorId); setTabelaId(tb || !r.tabelaId ? r.tabelaId : dados.tabelaPrecoId ?? ""); setTabelaManual(true);
     const ic = condicoes.findIndex((c) => c.id && c.id === r.condicaoId); setCondicaoIdx(ic >= 0 ? ic : idxInicial);
     setForma(r.forma); setFreteTxt(r.freteTxt); setCpfTxt(r.cpfTxt); setDescTxt(r.descTxt); setDescPct(r.descPct); setObs(r.obs); setEndereco(r.endereco ?? {});
     setUsaCredito(false); setCreditoTxt(""); setAbaPedido("itens"); setFinalizando(false); setPerguntar(false); setErro("");
@@ -863,7 +890,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
       const o = await salvarOrcamentoLocal(dados.terminal.numero, {
         chave, criadoEm: agora.toISOString(), validoAte, clienteId, clienteNome: cliente?.nome ?? "Consumidor final", total,
         rascunho: {
-          linhas: linhas.map((l) => ({ produtoId: l.produto.id, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, preco: l.preco, saida: l.saida })),
+          linhas: linhas.map((l) => ({ produtoId: l.produto.id, qtd: l.qtd, unidade: l.unidade, desc: l.desc, descPct: l.descPct, descPorUn: l.descPorUn, preco: l.preco, saida: l.saida, obs: l.obs })),
           clienteId, vendedorId, tabelaId, condicaoId: condicao?.id ?? null, forma, freteTxt, cpfTxt, descTxt, descPct, obs, endereco,
         },
         print: {
@@ -874,7 +901,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           empresa: dados.empresa,
           itens: linhas.map((l, i) => {
             const c = calculo(l);
-            return { codigo: l.produto.codigo, descricao: l.produto.descricao, un: l.produto.unidades[0].sigla, quantidade: c.quantidade, precoUnitario: c.precoUnitario, valorDesconto: liquidas[i].valorDesconto, valorTotal: liquidas[i].valorTotal };
+            return { codigo: l.produto.codigo, descricao: l.obs?.trim() ? `${l.produto.descricao} — ${l.obs.trim()}` : l.produto.descricao, un: l.produto.unidades[0].sigla, quantidade: c.quantidade, precoUnitario: c.precoUnitario, valorDesconto: liquidas[i].valorDesconto, valorTotal: liquidas[i].valorTotal };
           }),
         },
       });
@@ -908,7 +935,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           endereco: Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
           waConversaId: wa?.conversaId || null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
-          itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida })),
+          itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida, ...(l.obs?.trim() ? { observacao: l.obs.trim() } : {}) })),
           ...(recebimento ? { recebimento: { ...recebimento, documentoFiscal: nota } } : {}),
         },
         print: comprovante(numero),
@@ -943,12 +970,12 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         valorProdutos: totalItens, valorDesconto: 0, valorFrete: frete, valorTotal: total,
         cliente: {
           razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null,
-          logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: null,
+          logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: wa?.telefone || cliente?.fone || null,
         },
         empresa: dados.empresa,
         itens: linhas.map((l, i) => {
           const c = calculo(l);
-          return { codigo: l.produto.codigo, descricao: l.produto.descricao, un: l.produto.unidades[0].sigla, quantidade: c.quantidade, precoUnitario: c.precoUnitario, valorDesconto: liquidas[i].valorDesconto, valorTotal: liquidas[i].valorTotal };
+          return { codigo: l.produto.codigo, descricao: l.obs?.trim() ? `${l.produto.descricao} — ${l.obs.trim()}` : l.produto.descricao, un: l.produto.unidades[0].sigla, quantidade: c.quantidade, precoUnitario: c.precoUnitario, valorDesconto: liquidas[i].valorDesconto, valorTotal: liquidas[i].valorTotal };
         }),
       };
     }
@@ -1012,6 +1039,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <div className="min-w-0">
               <EscolherCliente dados={dados} aoCriar={aoCriarCliente} valor={clienteId} mudar={escolherCliente} />
+              <ResumoCliente dados={dados} clienteId={clienteId} historico={historico} conectado={conectado} />
             </div>
             <div className="space-y-1.5">
               <p className="text-sm font-semibold">Vendedor</p>
@@ -1022,8 +1050,12 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
             </div>
             <div className="space-y-1.5">
               <p className="text-sm font-semibold">Tabela de preço</p>
-              <SelectMenu value={tabelaId} triggerClassName="h-12 w-full rounded-lg text-base" onChange={trocarTabela}
+              <SelectMenu value={tabelaId} triggerClassName="h-12 w-full rounded-lg text-base" onChange={(v) => { setTabelaManual(true); trocarTabela(v); }}
                 options={[...tabelas.map((t) => ({ value: t.id, label: t.nome })), { value: "", label: "Preço do cadastro" }]} />
+              <p className="mt-1.5 h-5 truncate text-xs text-muted-foreground">
+                {!tabelaAuto ? "" : tabelaAuto.id === tabelaId ? `Automática: ${motivoTabela(temEntrega, revendedor, tabelaAuto.nome)}`
+                  : <>Escolhida à mão. <button type="button" className="font-semibold text-primary hover:underline" onClick={() => { setTabelaManual(false); trocarTabela(tabelaAuto.id); }}>Usar a automática</button></>}
+              </p>
             </div>
           </div>
         </div>
@@ -1042,16 +1074,17 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
         <div className={abaPedido === "itens" ? "contents" : "hidden"}>
         <VendaEmLista
           achados={achados} produtos={produtos} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
-          adicionar={adicionar} mudar={mudar} remover={remover}
+          adicionar={adicionar} mudar={mudar} remover={remover} consultar={setConsultando}
         />
+        {consultando && <ConsultaProduto dados={dados} produto={consultando} tabelaId={tabelaId} clienteId={clienteId} clienteNome={cliente?.nome ?? "o cliente"} conectado={conectado} fechar={() => setConsultando(null)} />}
         </div>
         {abaPedido === "endereco" && <AbaEndereco endereco={endereco} mudar={setEndereco} temEntrega={linhas.some((l) => l.saida === "ENTREGA")} />}
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap items-center gap-4">
             <Atalhos grupos={[
               [["F2", "Novo pedido"], ["F4", "Quantidade"], ["F8", "Pesquisar produto"]],
-              [["F9", "Cliente"], ["Enter", "Incluir item"], ["Ctrl+Del", "Tirar último item"]],
-              [["F10", "Finalizar pedido"], ["F6", "Salvar orçamento"], ["Esc", "Fechar"]],
+              [["F9", "Cliente"], ["Shift+F3", "Consultar cliente"], ["Ctrl+F3", "Consultar produto"], ["Enter", "Incluir item"], ["Ctrl+Del", "Tirar último item"]],
+              [["F10", "Finalizar pedido"], ["F6", "Salvar orçamento"], ["F7", "Buscar pedido"], ["Esc", "Fechar"]],
             ]} />{SAIDAS.map((x) => <span key={x.value} className="flex items-center gap-1.5"><span className={cn("h-2.5 w-2.5 rounded-full", COR_SAIDA[x.value])} />{x.label}</span>)}</span>
           <span>Produtos, preços e estoque salvos neste aparelho em {hora(dados.atualizadoEm)}.</span>
         </div>
@@ -1236,9 +1269,11 @@ function AbaEndereco({ endereco, mudar, temEntrega }: { endereco: PdvEndereco; m
   );
 }
 
-function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover }: {
+function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover, consultar }: {
   achados: PdvProduto[]; produtos: PdvProduto[]; busca: string; setBusca: (v: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
   linhas: Linha[]; podeDesconto: boolean; adicionar: (p: PdvProduto, extra?: Partial<Linha>) => void; mudar: Mudar; remover: (id: string) => void;
+  /** Consulta do produto (estoque por local, preço nas tabelas, últimas vendas). */
+  consultar: (p: PdvProduto) => void;
 }) {
   const [marcado, setMarcado] = useState(-1);
   const [aberta, setAberta] = useState(false);
@@ -1252,6 +1287,9 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
   const [preco, setPreco] = useState<number | null>(null);
   const [precoTxt, setPrecoTxt] = useState("");
   const [editandoPreco, setEditandoPreco] = useState(false);
+  const [obsItem, setObsItem] = useState("");
+  // Item da grade em alteração: fica na grade (marcado) até "Salvar item"; Esc desiste.
+  const [alterando, setAlterando] = useState<Linha | null>(null);
   const qtdRef = useRef<HTMLInputElement>(null);
   const listaRef = useRef<HTMLUListElement>(null);
   const sugestoes = aberta ? achados.slice(0, 200) : [];
@@ -1290,7 +1328,28 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
     setBusca(`${p.codigo} — ${p.descricao}`); setMarcado(-1); setAberta(false);
     setTimeout(() => { qtdRef.current?.focus(); qtdRef.current?.select(); }, 0);
   }
-  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida("AGORA"); zerarPreco(); setBusca(""); }
+  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida("AGORA"); zerarPreco(); setBusca(""); setObsItem(""); setAlterando(null); }
+  /** Alterar item (F4 do Horus): a linha volta para a inclusão com tudo o que tinha. */
+  /** Desiste da alteração: o item fica na grade como estava. */
+  function devolver() { setAlterando(null); }
+  function alterar(l: Linha) {
+    const f = l.produto.unidades[l.unidade]?.fator ?? 1;
+    const q = parseDecimal(l.qtd) || 0;
+    setAlterando(l);
+    setSel(l.produto); setUn(l.unidade); setQtd(l.qtd); setSaida(l.saida); setObsItem(l.obs ?? "");
+    setBusca(`${l.produto.codigo} — ${l.produto.descricao}`); setAberta(false); setMarcado(-1);
+    setEditandoPreco(false); setPrecoTxt("");
+    if (l.preco != null) { setPreco(round2(l.preco * f)); setDesc({ modo: "rs", txt: "" }); }
+    else {
+      setPreco(null);
+      const txt = l.desc ?? "";
+      // Desconto da linha inteira vira desconto por unidade (a inclusão trabalha por unidade).
+      setDesc(l.descPct ? { modo: "pct", txt } : l.descPorUn || !txt || q <= 0 ? { modo: "rs", txt } : { modo: "rs", txt: num(round2((parseDecimal(txt) || 0) / q)) });
+    }
+    setTimeout(() => { qtdRef.current?.focus(); qtdRef.current?.select(); }, 0);
+  }
+  /** Esc durante a alteração: o item volta para a grade como estava. */
+  function cancelarAlteracao() { devolver(); limparEntrada(); }
   /** Ao sair do Unitário: guarda o valor digitado (igual à tabela = volta a seguir a tabela). */
   function fixarPreco() {
     setEditandoPreco(false);
@@ -1302,11 +1361,25 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
   function incluir() {
     if (!item || !podeIncluir) return;
     const desconto: Partial<Linha> = rsNum > 0 ? { desc: String(rsNum).replace(".", ","), descPct: false, descPorUn: true } : { desc: undefined, descPct: undefined, descPorUn: false };
-    adicionar(item, { qtd, unidade: un, saida, ...desconto, preco: acima ? Math.round((preco! / fator) * 1e6) / 1e6 : undefined });
+    const novo: Partial<Linha> = { qtd, unidade: un, saida, ...desconto, preco: acima ? Math.round((preco! / fator) * 1e6) / 1e6 : undefined, obs: obsItem.trim() || undefined };
+    // Alteração: troca a própria linha (não soma com outra igual).
+    if (alterando) mudar(alterando.k, { produto: item, ...novo }); else adicionar(item, novo);
+    setAlterando(null);
     limparEntrada();
     buscaRef.current?.focus();
   }
   const enterInclui = (e: React.KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); incluir(); } };
+  // Ctrl+F3: consulta o produto escolhido (ou o último da grade).
+  const paraConsultar = item ?? linhas[linhas.length - 1]?.produto ?? null;
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== "F3" || !e.ctrlKey || e.shiftKey || e.altKey || !paraConsultar) return;
+      if (!buscaRef.current?.offsetParent || document.querySelector("[data-popup]")) return;
+      e.preventDefault(); consultar(paraConsultar);
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [paraConsultar, consultar, buscaRef]);
   const rotulo = "mb-1 block text-xs font-semibold text-muted-foreground";
 
   return (
@@ -1314,17 +1387,20 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
       <div className="rounded-xl border border-border bg-card p-3">
         <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-4 xl:grid-cols-[minmax(240px,3fr)_repeat(7,minmax(0,1fr))_auto]">
           <div className="relative col-span-2 md:col-span-4 xl:col-span-1">
-            <label htmlFor="busca" className={rotulo}>Produto (código ou nome)</label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="busca" className={rotulo}>{alterando ? "Alterando item (Esc desiste)" : "Produto (código ou nome)"}</label>
+              {item && <button type="button" onClick={() => consultar(item)} className="mb-1 text-xs font-semibold text-primary hover:underline">Consultar produto <kbd className="font-normal opacity-70">Ctrl+F3</kbd></button>}
+            </div>
             <input
               id="busca" ref={buscaRef} type="search" autoComplete="off" value={busca} placeholder="Clique para ver os produtos"
               role="combobox" aria-expanded={aberta} aria-controls="sugestoes" aria-activedescendant={aberta && atual >= 0 ? `sug-${atual}` : undefined}
               onClick={() => setAberta(true)} onBlur={() => setAberta(false)}
-              onChange={(e) => { setBusca(e.target.value); setSel(null); setMarcado(-1); setAberta(true); listaRef.current?.scrollTo({ top: 0 }); }}
+              onChange={(e) => { devolver(); setBusca(e.target.value); setSel(null); setMarcado(-1); setAberta(true); listaRef.current?.scrollTo({ top: 0 }); }}
               onKeyDown={(e) => {
                 if (e.key === "ArrowDown") { e.preventDefault(); if (!aberta) setAberta(true); else marcar(Math.min(atual + 1, sugestoes.length - 1)); }
                 else if (e.key === "ArrowUp") { e.preventDefault(); marcar(Math.max(atual - 1, 0)); }
                 else if (e.key === "Enter") { e.preventDefault(); if (aberta) escolher(sugestoes[atual]); else if (sel) qtdRef.current?.focus(); }
-                else if (e.key === "Escape") { if (aberta || busca || sel) e.nativeEvent.stopImmediatePropagation(); /* só limpa a busca: o pedido fica aberto */ limparEntrada(); setAberta(false); }
+                else if (e.key === "Escape") { if (aberta || busca || sel) e.nativeEvent.stopImmediatePropagation(); /* só limpa a busca: o pedido fica aberto */ cancelarAlteracao(); setAberta(false); }
               }}
               className={cn(CAMPO, "h-11")}
             />
@@ -1389,8 +1465,13 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
             <span className={rotulo}>Saída</span>
             <SelectMenu value={saida} title="Saída" triggerClassName="h-11 w-full rounded-lg" options={SAIDAS} onChange={(v) => setSaida(v as PdvSaida)} />
           </div>
-          <button type="button" disabled={!podeIncluir} onClick={incluir} className={cn(PRIMARIO, "col-span-2 h-11 px-5 md:col-span-1")}>Incluir</button>
+          <button type="button" disabled={!podeIncluir} onClick={incluir} className={cn(PRIMARIO, "col-span-2 h-11 px-5 md:col-span-1")}>{alterando ? "Salvar item" : "Incluir"}</button>
         </div>
+        <label className="mt-2 flex items-center gap-2">
+          <span className="shrink-0 text-xs font-semibold text-muted-foreground">Observação do item</span>
+          <input id="obs-item" value={obsItem} maxLength={200} disabled={!sel} onKeyDown={enterInclui} onChange={(e) => setObsItem(e.target.value)}
+            placeholder={sel ? "Opcional: sai na impressão junto do produto (ex.: cor, medida, lote)" : ""} className={cn(CAMPO, "block h-9 flex-1 text-sm")} />
+        </label>
         <p id="preco-unit-nota" className={cn("mt-2 text-xs", semPermissao ? "text-danger" : "text-muted-foreground", preco == null && "sr-only")}>
           {semPermissao ? `Preço abaixo da tabela (${formatBRL(tabelaUn)}) é desconto, e o desconto não está liberado para você.`
             : preco != null ? `Unitário editado: ${formatBRL(preco)} (tabela ${formatBRL(tabelaUn)}). Trocar a tabela não muda este valor.${abaixo ? " A diferença entra como desconto." : ""}`
@@ -1414,7 +1495,7 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
               <th scope="col" className="px-2 py-2 text-right font-semibold">Total desc.</th>
               <th scope="col" className="hidden px-2 py-2 text-right font-semibold xl:table-cell">Vlr unit. líq.</th>
               <th scope="col" className="px-2 py-2 text-right font-semibold">Total líquido</th>
-              <th scope="col" className="w-12 px-1 py-2"><span className="sr-only">Ações</span></th>
+              <th scope="col" className="w-32 px-1 py-2"><span className="sr-only">Ações</span></th>
             </tr>
           </thead>
           {linhas.length === 0 && (
@@ -1426,11 +1507,12 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
             const total = cheio(l), desc = descontoLinha(l), liq = Math.max(0, round2(total - desc));
             const unit = q > 0 ? total / q : round2(p.preco * fatorDe(l));
             return (
-              <tbody key={l.k} className="border-b border-border last:border-0">
+              <tbody key={l.k} className={cn("border-b border-border last:border-0", alterando?.k === l.k && "bg-amber-50 dark:bg-amber-500/10")}>
                 <tr>
                   <td className="py-1.5 pl-3"><span title={SAIDAS.find((x) => x.value === l.saida)?.label} className={cn("block h-2.5 w-2.5 rounded-full", COR_SAIDA[l.saida])} /></td>
                   <td className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground xl:table-cell">{p.codigo}</td>
                   <th scope="row" className="px-2 py-1.5 font-semibold">{p.descricao}
+                    {l.obs && <span className="block text-xs font-normal italic text-foreground">Obs.: {l.obs}</span>}
                     <span className={cn("block text-xs font-normal", passaDoEstoque(l) ? "text-amber-800 dark:text-amber-200" : "text-muted-foreground")}>
                       Estoque {p.estoque == null ? "–" : `${semPontos(p.estoque)} ${p.unidades[0].sigla}`}
                     </span>
@@ -1469,6 +1551,8 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
                   <td className="whitespace-nowrap px-2 py-1.5 text-right font-semibold tabular-nums">{num(liq)}</td>
                   <td className="px-1 py-1.5">
                     <div className="flex justify-end">
+                      <button type="button" title="Alterar item (preço, desconto, observação)" aria-label={`Alterar ${p.descricao}`} onClick={() => alterar(l)} className={cn(BOTAO, "w-10 px-0 text-muted-foreground hover:bg-muted")}><Pencil aria-hidden className="h-4 w-4" /></button>
+                      <button type="button" title="Consultar produto" aria-label={`Consultar ${p.descricao}`} onClick={() => consultar(p)} className={cn(BOTAO, "w-10 px-0 text-muted-foreground hover:bg-muted")}><PackageSearch aria-hidden className="h-4 w-4" /></button>
                       <button type="button" aria-label={`Tirar ${p.descricao} do pedido`} onClick={() => { remover(l.k); buscaRef.current?.focus(); }} className={cn(BOTAO, "w-11 px-0 text-xl text-muted-foreground hover:bg-muted")}>×</button>
                     </div>
                   </td>
@@ -1639,6 +1723,11 @@ function ListaDePedidos({ incluir, orcamentos, abrirOrcamento, excluirOrcamento,
   // Orçamentos ficam junto dos pedidos deste aparelho ("orcamentos" é valor antigo guardado).
   const [ver, setVer] = usePersistedState<"aparelho" | "loja" | "orcamentos">("pdv.pedidos.ver", "aparelho");
   const daLoja = ver === "loja";
+  useEffect(() => {
+    const buscar = () => { flushSync(() => setVer("aparelho")); const el = document.getElementById("buscar-pedido") as HTMLInputElement | null; el?.focus(); el?.select(); };
+    window.addEventListener("pdv-buscar-pedido", buscar);
+    return () => window.removeEventListener("pdv-buscar-pedido", buscar);
+  }, [setVer]);
   return (
     <div className="flex-1">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
@@ -1664,9 +1753,12 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
   const [erroEnvio, setErroEnvio] = useState("");
   const hoje = diaSP(new Date());
   // Pedidos e orçamentos (os que ainda não viraram pedido) numa lista só, do mais novo.
+  const [busca, setBusca] = useState("");
+  const termos = semAcento(busca).split(/\s+/).filter(Boolean);
+  const acha = (...txt: (string | null | undefined)[]) => { const t = semAcento(txt.filter(Boolean).join(" ")); return termos.every((x) => t.includes(x)); };
   const linhas = [
-    ...pedidos.map((p) => ({ tipo: "pedido" as const, em: p.envio.vendidoEm, p })),
-    ...orcamentos.filter((o) => !o.convertidoEm).map((o) => ({ tipo: "orcamento" as const, em: o.criadoEm, o })),
+    ...pedidos.filter((p) => acha(p.envio.numero, p.numeroErp, p.clienteNome)).map((p) => ({ tipo: "pedido" as const, em: p.envio.vendidoEm, p })),
+    ...orcamentos.filter((o) => !o.convertidoEm && acha(o.numero, o.clienteNome)).map((o) => ({ tipo: "orcamento" as const, em: o.criadoEm, o })),
   ].sort((a, b) => b.em.localeCompare(a.em));
   const [detalhe, setDetalhe] = useState<PdvPedidoLocal | null>(null);
   const faltam = recebimentos.filter((r) => r.situacao !== "ENVIADO").length;
@@ -1676,9 +1768,16 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
     <div className="w-full space-y-5 p-4 pt-2 sm:p-6 sm:pt-2">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-muted-foreground">{pendentes === 0 ? "Últimos 7 dias neste aparelho. Tudo enviado ao ERP." : pendentes === 1 ? "1 para enviar ao ERP. " : `${pendentes} para enviar ao ERP. `}{pendentes === 0 ? "" : `${clientesNovos > 0 ? `${clientesNovos === 1 ? "Inclui 1 cliente novo" : `Inclui ${clientesNovos} clientes novos`}. ` : ""}Não limpe os dados do navegador antes do envio.`}</p>
+          <p className="text-muted-foreground">{pendentes === 0 ? "Pedidos deste aparelho (7 dias) e orçamentos da loja. Tudo enviado ao ERP." : pendentes === 1 ? "1 para enviar ao ERP. " : `${pendentes} para enviar ao ERP. `}{pendentes === 0 ? "" : `${clientesNovos > 0 ? `${clientesNovos === 1 ? "Inclui 1 cliente novo" : `Inclui ${clientesNovos} clientes novos`}. ` : ""}Não limpe os dados do navegador antes do envio.`}</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="relative">
+            <span className="sr-only">Buscar pedido</span>
+            <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input id="buscar-pedido" type="search" value={busca} onChange={(e) => setBusca(e.target.value)} autoComplete="off"
+              onKeyDown={(e) => { if (e.key === "Escape" && busca) { e.nativeEvent.stopImmediatePropagation(); setBusca(""); } }}
+              placeholder="Buscar nº ou cliente (F7)" className={cn(CAMPO, "block h-10 w-72 pl-9 text-sm")} />
+          </label>
           {pendentes > 0 && <button type="button" disabled={indo} className={PRIMARIO} onClick={async () => { setIndo(true); try { await tentar(); } finally { setIndo(false); } }}>{indo ? "Enviando…" : "Enviar agora"}</button>}
         </div>
       </div>
@@ -1706,7 +1805,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
         </section>
       )}
       {erroEnvio && <p role="alert" className="text-sm text-danger">{erroEnvio}</p>}
-      {linhas.length === 0 && <p className="text-muted-foreground">Nenhum pedido neste aparelho ainda.</p>}
+      {linhas.length === 0 && <p className="text-muted-foreground">{termos.length ? `Nada encontrado para "${busca.trim()}" (pedidos deste aparelho dos últimos 7 dias e orçamentos da loja dos últimos 60).` : "Nenhum pedido neste aparelho ainda."}</p>}
       {linhas.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[760px] text-left text-sm">
@@ -1764,7 +1863,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
       )}
       {excluindoOrc && (
         <Popup titulo={`Excluir o orçamento ${excluindoOrc.numero}?`} fechar={() => setExcluindoOrc(null)}>
-          <p>Ele está guardado só neste aparelho e não dá para recuperar.</p>
+          <p>Ele sai da lista de todos os aparelhos da loja e não dá para recuperar.</p>
           <div className="mt-4 flex justify-end gap-2">
             <button type="button" className={SECUNDARIO} onClick={() => setExcluindoOrc(null)}>Cancelar</button>
             <button type="button" className={cn(SECUNDARIO, "text-danger")} onClick={() => { const o = excluindoOrc; setExcluindoOrc(null); void excluirOrcamento(o); }}>Excluir</button>
@@ -1792,7 +1891,7 @@ function LinhaOrcamento({ o, vencido, abrir, excluir, erro }: { o: PdvOrcamentoL
   const validade = new Date(`${o.validoAte}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
   return (
     <tr className="cursor-pointer align-top hover:bg-muted/40" onClick={() => abrir(o)} title="Abrir o orçamento">
-      <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{o.numero}<span className="block text-xs font-normal text-muted-foreground">Orçamento</span></th>
+      <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{o.numero}<span className="block text-xs font-normal text-muted-foreground">Orçamento{o.criadoPor ? ` · ${o.criadoPor.split(" ")[0]}` : ""}</span></th>
       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{hora(o.criadoEm)}</td>
       <td className="px-3 py-2">{o.clienteNome}</td>
       <td className="px-3 py-2 text-muted-foreground">{vencido ? `Venceu em ${validade}` : `Válido até ${validade}`}</td>

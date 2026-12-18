@@ -254,8 +254,9 @@ export async function atualizarRecebimento(pedidoId: string, mudanca: Partial<Pd
 }
 
 // ── Orçamentos ──────────────────────────────────────────────────────────────
-// Ficam neste aparelho: não entram na fila do caixa, não reservam estoque nem
-// geram título. Ao virar pedido, guardam o número do pedido.
+// Guardados no aparelho e compartilhados com os outros aparelhos da empresa
+// (lib/pdv/orcamentos.ts). Não entram na fila do caixa, não reservam estoque
+// nem geram título. Ao virar pedido, guardam o número do pedido.
 const GUARDAR_ORCAMENTOS_MS = 60 * 86_400_000;
 
 export async function listarOrcamentos(): Promise<PdvOrcamentoLocal[]> {
@@ -264,7 +265,41 @@ export async function listarOrcamentos(): Promise<PdvOrcamentoLocal[]> {
   const todos = (await pedir(loja.getAll())) as PdvOrcamentoLocal[];
   const corte = new Date(Date.now() - GUARDAR_ORCAMENTOS_MS).toISOString();
   for (const o of todos) if (o.criadoEm < corte) loja.delete(o.chave);
-  return todos.filter((o) => o.criadoEm >= corte).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+  return todos.filter((o) => o.criadoEm >= corte && !o.excluido).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+}
+
+/** Orçamentos mudados aqui que ainda não foram ao ERP (inclui os excluídos aqui). */
+export async function orcamentosParaEnviar(): Promise<PdvOrcamentoLocal[]> {
+  const todos = (await pedir((await abrir()).transaction("orcamentos").objectStore("orcamentos").getAll())) as PdvOrcamentoLocal[];
+  return todos.filter((o) => o.enviado !== true);
+}
+
+/**
+ * Junta o que veio do ERP (orçamentos da loja): o ERP aceitou os `aceitos`
+ * (ficam marcados como enviados; os excluídos somem). Dos que vieram, vale o mais
+ * novo, a não ser que o daqui ainda não tenha sido enviado.
+ */
+export async function aplicarOrcamentosDaLoja(daLoja: PdvOrcamentoLocal[] | null, aceitos: string[]): Promise<void> {
+  const tx = (await abrir()).transaction("orcamentos", "readwrite");
+  const fim = concluir(tx);
+  const loja = tx.objectStore("orcamentos");
+  const locais = new Map(((await pedir(loja.getAll())) as PdvOrcamentoLocal[]).map((o) => [o.chave, o]));
+  for (const chave of aceitos) {
+    const o = locais.get(chave);
+    if (!o) continue;
+    if (o.excluido) { loja.delete(chave); locais.delete(chave); } else { o.enviado = true; loja.put(o); }
+  }
+  if (!daLoja) { await fim; return; } // só confirmou o envio; a lista da loja não veio
+  const noErp = new Set(daLoja.map((o) => o.chave));
+  for (const o of daLoja) {
+    const aqui = locais.get(o.chave);
+    if (aqui && aqui.enviado !== true) continue; // mudança daqui ainda não enviada
+    if (o.excluido) { if (aqui) loja.delete(o.chave); continue; }
+    if (!aqui || (o.atualizadoEm ?? "") > (aqui.atualizadoEm ?? "")) loja.put({ ...o, enviado: true });
+  }
+  // Enviado antes e sumiu do ERP (mais de 60 dias): sai daqui também.
+  for (const o of Array.from(locais.values())) if (o.enviado === true && !noErp.has(o.chave)) loja.delete(o.chave);
+  await fim;
 }
 
 /** Grava (novo ganha número O<aparelho>-0001) ou atualiza um orçamento. */
@@ -279,7 +314,7 @@ export async function salvarOrcamento(terminalNumero: number, o: Omit<PdvOrcamen
     meta.put(seq, `orc:${terminalNumero}`);
     numero = `O${terminalNumero}-${String(seq).padStart(4, "0")}`;
   }
-  const salvo = { ...o, numero } as PdvOrcamentoLocal;
+  const salvo = { ...o, numero, atualizadoEm: new Date().toISOString(), enviado: false } as PdvOrcamentoLocal;
   loja.put(salvo);
   await fim;
   return salvo;
@@ -290,15 +325,13 @@ export async function mudarOrcamento(chave: string, mudanca: Partial<PdvOrcament
   const fim = concluir(tx);
   const loja = tx.objectStore("orcamentos");
   const atual = (await pedir(loja.get(chave))) as PdvOrcamentoLocal | undefined;
-  if (atual) loja.put({ ...atual, ...mudanca });
+  if (atual) loja.put({ ...atual, ...mudanca, atualizadoEm: new Date().toISOString(), enviado: false });
   await fim;
 }
 
+/** Excluir: fica marcado até o ERP saber (para sumir dos outros aparelhos também). */
 export async function excluirOrcamento(chave: string): Promise<void> {
-  const tx = (await abrir()).transaction("orcamentos", "readwrite");
-  const fim = concluir(tx);
-  tx.objectStore("orcamentos").delete(chave);
-  await fim;
+  await mudarOrcamento(chave, { excluido: true });
 }
 
 /**

@@ -11,6 +11,8 @@ export const clienteSchema = z.object({
   telefone: z.string().optional().nullable(),
   celular: z.string().optional().nullable(),
   status: z.enum(["ATIVO", "INATIVO", "PROSPECTO"]),
+  // Escolhe a tabela de preço no PDV (com o frete: CIF/FOB). Vazio = consumidor.
+  tipoCliente: z.enum(["CONSUMIDOR", "REVENDEDOR"]).optional().nullable(),
   observacoes: z.string().optional().nullable(),
   cep: z.string().optional().nullable(),
   logradouro: z.string().optional().nullable(),

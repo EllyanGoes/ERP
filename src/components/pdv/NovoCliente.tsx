@@ -13,13 +13,13 @@ import type { PdvClienteNovo } from "@/lib/pdv/tipos";
 import { cn } from "@/lib/utils";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 
-export type ClienteCriado = { id: string; nome: string; doc: string; aviso: string | null };
+export type ClienteCriado = { id: string; nome: string; doc: string; aviso: string | null; tipo?: "REVENDEDOR" | null };
 type Dados = PdvClienteNovo["dados"];
 
 const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const VAZIO: Required<Dados> = {
   tipoPessoa: "FISICA", nome: "", nomeFantasia: "", cpfCnpj: "", ie: "", email: "", telefone: "", celular: "",
-  cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", estado: "", observacoes: "",
+  cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", estado: "", observacoes: "", tipoCliente: "CONSUMIDOR",
 };
 
 export default function NovoCliente({ nomeInicial = "", celularInicial = "", terminalId, aoCriar, cancelar }: {
@@ -39,6 +39,7 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
     e.preventDefault();
     e.stopPropagation();
     setIndo(true); setErro("");
+    const revenda = f.tipoCliente === "REVENDEDOR" ? "REVENDEDOR" as const : null;
     // No programa vale a empresa do aparelho, não a que está aberta no ERP.
     const terminal = terminalId ?? (noPrograma() ? (await lerDados())?.terminal.id : undefined);
     const res = navigator.onLine ? await chamar("/api/pdv/clientes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, terminalId: terminal }) }) : null;
@@ -47,12 +48,12 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
       try {
         const c = await salvarClienteNovo(f);
         setIndo(false);
-        aoCriar({ id: c.id, nome: c.dados.nome, doc: digitos.slice(-4), aviso: `${c.dados.nome} está guardado neste aparelho e vai para o ERP quando houver internet.` });
+        aoCriar({ id: c.id, nome: c.dados.nome, doc: digitos.slice(-4), tipo: revenda, aviso: `${c.dados.nome} está guardado neste aparelho e vai para o ERP quando houver internet.` });
         return;
       } catch { setErro("Não foi possível guardar neste aparelho. Tente de novo."); setIndo(false); return; }
     }
     setIndo(false);
-    if (res?.ok && j?.data) aoCriar(j.data);
+    if (res?.ok && j?.data) aoCriar({ ...j.data, tipo: revenda });
     else setErro(!res ? "Sem internet. O cadastro de cliente precisa de conexão." : j?.error ?? "Não foi possível cadastrar.");
   }
 
@@ -72,6 +73,14 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
             <button key={t} type="button" aria-pressed={f.tipoPessoa === t} onClick={() => setF((x) => ({ ...x, tipoPessoa: t }))}
               className={cn("min-h-10 rounded-lg border px-4 text-sm font-semibold", f.tipoPessoa === t ? "border-blue-700 bg-blue-50 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "border-border bg-card hover:bg-muted")}>
               {t === "FISICA" ? "Pessoa física" : "Pessoa jurídica"}
+            </button>
+          ))}
+          <span className="mx-1 w-px self-stretch bg-border" />
+          {(["CONSUMIDOR", "REVENDEDOR"] as const).map((t) => (
+            <button key={t} type="button" aria-pressed={f.tipoCliente === t} onClick={() => setF((x) => ({ ...x, tipoCliente: t }))}
+              title="Escolhe a tabela de preço do pedido (com entrega ou retirada)"
+              className={cn("min-h-10 rounded-lg border px-4 text-sm font-semibold", f.tipoCliente === t ? "border-blue-700 bg-blue-50 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "border-border bg-card hover:bg-muted")}>
+              {t === "CONSUMIDOR" ? "Consumidor" : "Revendedor"}
             </button>
           ))}
         </div>

@@ -339,6 +339,8 @@ model Cliente {
   telefone               String?
   celular                String?
   status                 StatusCliente          @default(ATIVO)
+  // CONSUMIDOR | REVENDEDOR: escolhe a tabela de preço do PDV (com CIF/FOB). null = consumidor.
+  tipoCliente            String?
   observacoes            String?
   cep                    String?
   logradouro             String?
@@ -2848,6 +2850,8 @@ model PedidoVendaItem {
   // Idem, para o desconto dado só neste produto.
   descontoPdvItem        Decimal               @default(0) @db.Decimal(15, 2)
   valorTotal             Decimal               @db.Decimal(15, 2)
+  // Observação só deste item (PDV); sai na impressão.
+  observacao             String?
   movimentacoes          MovimentacaoEstoque[]
   minutaItens            MinutaItem[]
   item                   Item                  @relation(fields: [itemId], references: [id])
@@ -8357,6 +8361,24 @@ model PdvConfig {
 
 // PDV — aparelho que vende offline. O `numero` é o prefixo do pedido (B1, B2…):
 // cada aparelho numera sozinho sem colidir com os outros.
+// Orçamento do PDV compartilhado entre os aparelhos da empresa (cada aparelho
+// guarda uma cópia e envia/recebe por aqui). "dados" é o PdvOrcamentoLocal.
+model PdvOrcamento {
+  chave        String    @id
+  empresaId    String
+  numero       String
+  terminalId   String?
+  criadoPor    String?
+  atualizadoPor String?
+  dados        Json
+  criadoEm     DateTime
+  atualizadoEm DateTime
+  convertidoEm DateTime?
+  excluidoEm   DateTime?
+
+  @@index([empresaId, criadoEm])
+}
+
 model PdvTerminal {
   id             String    @id @default(cuid())
   empresaId      String
