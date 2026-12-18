@@ -148,4 +148,7 @@ Programa de Windows (`central/`, Go sem dependências) que um computador da loja
 ### Encaminhar PDF pelo WhatsApp (extensão 1.2, 18/12)
 - PDV → "Encaminhar PDF pelo WhatsApp" → WhatsApp Web abre na lista de contatos (Nova conversa) com faixa azul → a conversa escolhida recebe o PDF anexado com a mensagem na legenda → o vendedor envia.
 - O PDV lê a versão no ping: 1.2+ encaminha (sem telefone); 1.1 segue abrindo a conversa do cliente do cadastro (senão colaria na conversa aberta).
+- Painel da extensão (1.2.1): botão verde "PDF" em cada pedido dos Últimos pedidos → a aba do PDV gera o PDF (`pdfParaExtensao`, rota /api/pdv/extensao/pedido-print) → anexa na conversa aberta. A ponte roda em todas as páginas do ERP. Se a extensão falhar, o PDV mostra o motivo e baixa o PDF.
+- Botões de WhatsApp no verde da marca (`shared/WhatsAppIcone` + `BOTAO_WHATSAPP`).
+- Expedição: coluna Pedido no padrão da lista (PV em negrito, código do aparelho embaixo).
 

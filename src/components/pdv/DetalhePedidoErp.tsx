@@ -10,6 +10,7 @@ import { printEscPosUSB } from "@/lib/webusb-print";
 import { SO_EM_ABERTO, STATUS_PDV, type StatusPdv } from "@/lib/pdv/status";
 import type { PdvPedidoErp } from "@/lib/pdv/tipos";
 import SelectMenu from "@/components/shared/SelectMenu";
+import WhatsAppIcone, { BOTAO_WHATSAPP } from "@/components/shared/WhatsAppIcone";
 import Popup from "./Popup";
 import { PRIMARIO, SECUNDARIO } from "./estilos";
 
@@ -140,7 +141,9 @@ export default function DetalhePedidoErp({ id, fechar }: { id: string; fechar: (
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className={SECUNDARIO} onClick={() => void imprimirTermica(pr)}>Imprimir</button>
             <button type="button" className={SECUNDARIO} onClick={() => printPedidoA4(pr)}>PDF A4</button>
-            <button type="button" className={SECUNDARIO} onClick={() => { void enviarPedidoWhatsAppPDF(pr).catch(() => setErro("Não consegui gerar o PDF.")); }}>Encaminhar PDF pelo WhatsApp</button>
+            <button type="button" className={cn(BOTAO_WHATSAPP, "min-h-11")} onClick={() => { void enviarPedidoWhatsAppPDF(pr).then((m) => { if (m) setAviso(m); }, () => setErro("Não consegui gerar o PDF.")); }}>
+              <WhatsAppIcone className="h-5 w-5" />Encaminhar PDF pelo WhatsApp
+            </button>
             <button type="button" className={PRIMARIO} onClick={() => {
               if (p.status !== "ABERTO") { setBloqueio(true); return; }
               window.dispatchEvent(new CustomEvent(EVENTO_ALTERAR, { detail: p }));

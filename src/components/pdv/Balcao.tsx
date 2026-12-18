@@ -9,7 +9,8 @@ import { flushSync } from "react-dom";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
 import { buildPedidoEscPos, enviarPedidoWhatsApp, printPedidoA4, printPedidoTermicaDialog, type PedidoPrintData } from "@/lib/print-pedido";
-import { enviarPedidoWhatsAppPDF } from "@/lib/pdf-pedido";
+import { enviarPedidoWhatsAppPDF, pdfParaExtensao } from "@/lib/pdf-pedido";
+import WhatsAppIcone, { BOTAO_WHATSAPP } from "@/components/shared/WhatsAppIcone";
 import { printEscPosUSB } from "@/lib/webusb-print";
 import { calcularLinha, descontarItem, descontoMaximo, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import {
@@ -327,9 +328,20 @@ export default function Balcao() {
       setWaId(""); setWa({ conversaId: "", nome, telefone, clienteId }); setTela({ t: "novo" });
       window.postMessage({ tipo: "pdv-ext-ok" }, window.location.origin);
     };
+    // Painel da extensão pede o PDF de um pedido (para anexar na conversa aberta).
+    const pdfDaExtensao = (e: MessageEvent) => {
+      const d = e.data;
+      if (e.source !== window || e.origin !== window.location.origin || d?.tipo !== "pdv-ext-gerar-pdf" || typeof d.pedidoId !== "string") return;
+      const pedido = String(d.pedidoId).slice(0, 64), pedidoChave = String(d.chave ?? "");
+      void pdfParaExtensao(pedido).then(
+        (r) => window.postMessage({ tipo: "pdv-ext-pdf-gerado", chave: pedidoChave, ok: true, ...r }, window.location.origin),
+        (err) => window.postMessage({ tipo: "pdv-ext-pdf-gerado", chave: pedidoChave, ok: false, erro: err instanceof Error ? err.message : "erro" }, window.location.origin),
+      );
+    };
     window.addEventListener("message", daExtensao);
+    window.addEventListener("message", pdfDaExtensao);
     window.addEventListener("message", ouvir);
-    return () => { window.removeEventListener("message", ouvir); window.removeEventListener("message", daExtensao); };
+    return () => { window.removeEventListener("message", ouvir); window.removeEventListener("message", daExtensao); window.removeEventListener("message", pdfDaExtensao); };
   }, []);
   const largarWa = useCallback(() => {
     setWa(null); setWaId("");
@@ -1828,7 +1840,7 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
  * no computador baixa o PDF e abre o WhatsApp na conversa do cliente para anexar.
  */
 async function pdfPeloWhatsApp(p: PedidoPrintData): Promise<string> {
-  try { await enviarPedidoWhatsAppPDF(p); return ""; }
+  try { return await enviarPedidoWhatsAppPDF(p); }
   catch (e) { return e instanceof Error ? `Não consegui gerar o PDF: ${e.message}` : "Não consegui gerar o PDF."; }
 }
 
@@ -1874,8 +1886,8 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Novo pedido</button>
           <button type="button" onClick={() => imprimir(pedido.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
-          <button type="button" disabled={enviandoPdf} onClick={async () => { setEnviandoPdf(true); setErroPdf(await pdfPeloWhatsApp(pedido.print)); setEnviandoPdf(false); }} className={cn(SECUNDARIO, "min-h-12 gap-2")}>
-            <MessageCircle aria-hidden className="h-4 w-4" />{enviandoPdf ? "Gerando PDF…" : "Encaminhar PDF pelo WhatsApp"}
+          <button type="button" disabled={enviandoPdf} onClick={async () => { setEnviandoPdf(true); setErroPdf(await pdfPeloWhatsApp(pedido.print)); setEnviandoPdf(false); }} className={cn(BOTAO_WHATSAPP, "min-h-12")}>
+            <WhatsAppIcone className="h-5 w-5" />{enviandoPdf ? "Gerando PDF…" : "Encaminhar PDF pelo WhatsApp"}
           </button>
           {rec && emiteNoFiscal(rec.documentoFiscal) && enviado && pedido.idErp && pedido.numeroErp && (
             <a href={linkEmitirNota(pedido.idErp, pedido.numeroErp)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12 inline-flex items-center")}>
@@ -2061,8 +2073,8 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
 function MenuEnviar({ print, erro }: { print: PedidoPrintData; erro: (m: string) => void }) {
   return (
     <>
-      <DropdownMenuItem onClick={async () => { erro(""); erro(await pdfPeloWhatsApp(print)); }}><MessageCircle className="mr-2 h-4 w-4" />Encaminhar PDF pelo WhatsApp</DropdownMenuItem>
-      <DropdownMenuItem onClick={() => enviarPedidoWhatsApp(print)}><MessageCircle className="mr-2 h-4 w-4" />Enviar texto pelo WhatsApp</DropdownMenuItem>
+      <DropdownMenuItem onClick={async () => { erro(""); erro(await pdfPeloWhatsApp(print)); }}><WhatsAppIcone className="mr-2 text-[#25D366]" />Encaminhar PDF pelo WhatsApp</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => enviarPedidoWhatsApp(print)}><WhatsAppIcone className="mr-2 text-[#25D366]" />Enviar texto pelo WhatsApp</DropdownMenuItem>
       <DropdownMenuItem onClick={() => printPedidoA4(print)}><FileText className="mr-2 h-4 w-4" />PDF (salvar ou imprimir A4)</DropdownMenuItem>
     </>
   );

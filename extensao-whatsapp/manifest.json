@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PDV no WhatsApp",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Painel do ERP ao lado do WhatsApp Web: quem é o cliente, últimos pedidos e o que está em aberto, o atalho para fazer o pedido no PDV e o PDF do pedido anexado na conversa.",
   "permissions": [
     "sidePanel",
@@ -36,8 +36,8 @@
     },
     {
       "matches": [
-        "https://erp-ruby-sigma.vercel.app/balcao*",
-        "http://localhost:3111/balcao*"
+        "https://erp-ruby-sigma.vercel.app/*",
+        "http://localhost:3111/*"
       ],
       "js": [
         "ponte.js"

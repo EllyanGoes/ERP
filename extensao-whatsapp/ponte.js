@@ -24,13 +24,35 @@
     if (e.data.tipo === "pdv-ext-anexo") {
       const { telefone, sugestao, pedido, texto, arquivo, pdf } = e.data;
       chrome.runtime.sendMessage({ tipo: "anexar", dados: { telefone: String(telefone || ""), sugestao: String(sugestao || ""), pedido: String(pedido || ""), texto: String(texto || ""), arquivo: String(arquivo || "pedido.pdf"), pdf: String(pdf || "") } })
-        .then((r) => window.postMessage({ tipo: "pdv-ext-anexo-ok", ok: !!(r && r.ok) }, window.location.origin))
-        .catch(() => window.postMessage({ tipo: "pdv-ext-anexo-ok", ok: false }, window.location.origin));
+        .then((r) => window.postMessage({ tipo: "pdv-ext-anexo-ok", ok: !!(r && r.ok), erro: r && r.erro ? String(r.erro) : (r ? "" : "sem resposta da extensão") }, window.location.origin))
+        .catch((err) => window.postMessage({ tipo: "pdv-ext-anexo-ok", ok: false, erro: String((err && err.message) || err) }, window.location.origin));
     }
   });
 
+  // Painel › PDF de um pedido: pede à página (o PDV gera o PDF) e devolve ao background.
+  // Repete o pedido até a página responder (pode estar carregando).
+  function gerarPdf(pedidoId, responder) {
+    const chave = Math.random().toString(36).slice(2);
+    let feito = false, tentativas = 0;
+    const ouvir = (e) => {
+      if (e.source !== window || !e.data || e.data.tipo !== "pdv-ext-pdf-gerado" || e.data.chave !== chave) return;
+      feito = true; window.removeEventListener("message", ouvir);
+      const { ok, erro, pdf, arquivo, texto, pedido } = e.data;
+      responder({ ok: !!ok, erro, pdf, arquivo, texto, pedido });
+    };
+    window.addEventListener("message", ouvir);
+    const pedir = () => {
+      if (feito) return;
+      if (tentativas++ > 25) { window.removeEventListener("message", ouvir); responder({ ok: false, erro: "o PDV não respondeu (abra o PDV e tente de novo)" }); return; }
+      window.postMessage({ tipo: "pdv-ext-gerar-pdf", pedidoId, chave }, window.location.origin);
+      setTimeout(pedir, 1200);
+    };
+    pedir();
+  }
+
   chrome.runtime.onMessage.addListener((msg, _de, responder) => {
     if (msg && msg.tipo === "pdv-ext-pedido") { entregar(msg.dados || {}); responder({ ok: true }); }
+    if (msg && msg.tipo === "pdv-ext-gerar-pdf") { gerarPdf(String(msg.pedidoId || ""), responder); return true; }
   });
 
   // Aba aberta agora pela extensão: busca o pedido que ficou esperando.

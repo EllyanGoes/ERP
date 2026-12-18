@@ -37,3 +37,9 @@ td { padding: 6px 0; border-bottom: 1px solid var(--borda); vertical-align: top;
 tr:last-child td { border-bottom: 0; }
 .dir { text-align: right; font-variant-numeric: tabular-nums; }
 .acoes { display: grid; gap: 4px; }
+
+/* Botão no padrão do WhatsApp (verde da marca). */
+.wa { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; margin-left: 8px; border: 0; border-radius: 999px; background: #25d366; color: #fff; font-size: 12px; }
+.wa:hover:not(:disabled) { background: #1ebe5b; }
+.wa svg { width: 14px; height: 14px; fill: currentColor; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
