@@ -9,7 +9,7 @@ import { z } from "zod";
 import { requireModuloOuPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
-import { faturarPedidoPdv } from "@/lib/pdv/faturar";
+import { faturarPedidoPdv, type Faturado } from "@/lib/pdv/faturar";
 import { empresaDaSessao, erro, terminalDaSessao } from "@/lib/pdv/servidor";
 
 const schema = z.object({ terminalId: z.string().min(1), condicaoId: z.string().min(1) });
@@ -48,11 +48,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   });
   if (mudou.count === 0) return erro(`${pedido.numero} acabou de ser recebido em outro caixa. Atualize a fila.`, 409);
 
-  const f = await faturarPedidoPdv(pedido.id, auth.session.perfil).catch(() => ({ erro: "não foi possível faturar agora" }));
+  const f = await faturarPedidoPdv(pedido.id, auth.session.perfil).catch((): Faturado => ({ erro: "não foi possível faturar agora" }));
   if (f.erro) {
     // Volta para a fila à vista: nada foi confirmado.
     await db.pedidoVenda.updateMany({ where: { id: pedido.id, status: "ORCAMENTO" }, data: { necessidadePagamento: pedido.necessidadePagamento, condicaoPagamentoId: pedido.condicaoPagamentoId, condicaoPagamento: pedido.condicaoPagamento } });
     return erro(`Não deu para faturar ${pedido.numero}: ${f.erro}.`, 422);
   }
-  return NextResponse.json({ data: { numero: pedido.numero, condicao: condicao.nome } });
+  return NextResponse.json({ data: { numero: pedido.numero, condicao: condicao.nome, aviso: f.aviso ?? null } });
 }

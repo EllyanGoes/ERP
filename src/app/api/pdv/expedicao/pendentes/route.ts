@@ -48,6 +48,7 @@ export async function GET() {
       pedido: { id: p.id, numero: p.numero, codigo: p.pdvNumero },
       vendidoEm: p.dataEmissao,
       opcao: i.pdvSaida === "ENTREGA" ? "ENTREGA" as const : "RETIRADA" as const,
+      levaAgora: i.pdvSaida === "AGORA",
       quantidade, entregue, emEntrega: Math.round((minutado - entregue) * 1000) / 1000,
       saldo: Math.round((quantidade - minutado) * 1000) / 1000,
       produto: { codigo: i.item.codigo, descricao: i.item.descricao, un: i.item.unidade?.sigla ?? i.item.unidadeMedida ?? "" },

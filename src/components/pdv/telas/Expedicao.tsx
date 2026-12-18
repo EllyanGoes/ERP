@@ -31,7 +31,7 @@ type Saida = {
 };
 type Pendente = {
   id: string; pedido: { id: string; numero: string; codigo: string | null }; vendidoEm: string;
-  opcao: "RETIRADA" | "ENTREGA"; quantidade: number; entregue: number; emEntrega: number; saldo: number;
+  opcao: "RETIRADA" | "ENTREGA"; levaAgora?: boolean; quantidade: number; entregue: number; emEntrega: number; saldo: number;
   produto: { codigo: string; descricao: string; un: string };
   cliente: { nome: string; endereco: string | null; bairro: string | null; cidade: string | null; uf: string | null };
 };
@@ -178,8 +178,8 @@ function ItensPendentes({ dados, aviso, recarregar }: {
                   <tr key={i.id} className={cn(on && "bg-blue-50 dark:bg-blue-500/10")}>
                     <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Selecionar ${i.produto.descricao} de ${i.cliente.nome}`} className="h-4 w-4" checked={on} onChange={(e) => marcar(i, e.target.checked)} /></td>
                     <td className="whitespace-nowrap px-3 py-1.5">
-                      <span className={cn("rounded-md px-2 py-0.5 text-xs font-semibold", i.opcao === "ENTREGA" ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" : "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>
-                        {i.opcao === "ENTREGA" ? "Entrega" : "Retira"}
+                      <span className={cn("rounded-md px-2 py-0.5 text-xs font-semibold", i.opcao === "ENTREGA" ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" : i.levaAgora ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-100" : "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>
+                        {i.opcao === "ENTREGA" ? "Entrega" : i.levaAgora ? "Leva agora" : "Depósito"}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 font-semibold">{i.pedido.codigo ?? i.pedido.numero}</td>

@@ -17,7 +17,7 @@ import { notifyPedidoVendaCriado } from "@/lib/notify-pedido-venda";
 import { decimalToNumber, generateSimpleDocNumber } from "@/lib/utils";
 import { diaSP, round2 } from "@/lib/pdv/calculo";
 import { registrarRecebimento, type Recebimento } from "@/lib/pdv/registrar";
-import { faturarPedidoPdv } from "@/lib/pdv/faturar";
+import { faturarPedidoPdv, type Faturado } from "@/lib/pdv/faturar";
 import { statusPedidoPdv } from "@/lib/pdv/status";
 import { enderecoEntrega, envioSchema, NAO_FATUROU, prepararPedidoPdv } from "@/lib/pdv/preparar-pedido";
 import { empresaDaSessao, erro, requireUmaDe, terminalDaSessao, USA_O_APARELHO } from "@/lib/pdv/servidor";
@@ -27,15 +27,15 @@ type Gravado = { id: string; numero: string; empresaId: string };
 /** Responde ao aparelho e, se houver, registra o recebimento feito nele. */
 async function responder(req: NextRequest, p: Gravado, aviso: string | null, status: number, rec: Recebimento | undefined, credito: number, perfil: string | null, faturar = true) {
   const ok = (conferir: string | null = null) => NextResponse.json({ data: { id: p.id, numero: p.numero, aviso, conferir } }, { status });
-  // A prazo ("Faturar a prazo"): confirma (gera o título); os itens vão para
-  // Expedição › Itens pendentes, onde viram entrega.
+  // A prazo ("Faturar a prazo"): confirma (gera o título) e dá a saída do
+  // "Leva agora"; depósito e entrega vão para Expedição › Itens pendentes.
   if (!rec) {
     if (!faturar) return ok(); // fica na fila do caixa, que fatura
     const f = await faturarPedidoPdv(p.id, perfil).catch((e) => {
       console.error("[pdv/pedidos] faturarPedidoPdv", e);
-      return { erro: "não foi possível faturar agora" };
+      return { erro: "não foi possível faturar agora" } as Faturado;
     });
-    return ok(f.erro ? `O pedido entrou, mas falta faturar no ERP: ${f.erro}.` : null);
+    return ok(f.erro ? `O pedido entrou, mas falta faturar no ERP: ${f.erro}.` : f.aviso ?? null);
   }
   const r = await registrarRecebimento(req, p.id, rec, credito);
   if (r === "tentar") return erro("O ERP não conseguiu registrar o recebimento.", 500); // o aparelho tenta de novo

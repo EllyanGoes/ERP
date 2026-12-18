@@ -76,7 +76,9 @@ export function saidasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: str
   const somar = (p: { entrega: "RETIRADA" | "ENTREGA"; itens: { itemId: string; quantidade: number; saida?: PdvSaida }[] }) => {
     for (const i of p.itens) if (saidaDe(i, p.entrega) === "AGORA") m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade);
   };
-  for (const p of pedidos) if (p.envio.recebimento && !refletida(p)) somar(p.envio);
+  // Recebido no balcão ou faturado a prazo: o "Leva agora" sai junto nos dois.
+  const saiu = (e: PdvPedidoLocal["envio"]) => !!e.recebimento || (e.prazo && e.faturar !== false);
+  for (const p of pedidos) if (saiu(p.envio) && !refletida(p)) somar(p.envio);
   for (const r of recebimentos) if (!refletida(r)) somar(r.pedido);
   for (const o of outros) if (!refletida(o)) somar(o);
   return m;
