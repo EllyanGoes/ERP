@@ -6,7 +6,9 @@ Painel ao lado do WhatsApp Web. Ao abrir uma conversa, ele mostra:
 - os últimos pedidos e o que está em aberto no financeiro;
 - o botão **Fazer pedido** que abre o PDV (`/balcao`) já com o contato. Lá dá para fazer o pedido, salvar orçamento ou cadastrar o cliente com nome e celular preenchidos.
 
-A extensão só **lê** a conversa aberta. Não envia mensagens, não clica em nada e não lê outras conversas.
+No PDV, **PDF pelo WhatsApp** usa a extensão (versão 1.1+): ela abre a conversa do cliente no WhatsApp Web, anexa o PDF do pedido e põe a mensagem na legenda. O vendedor confere e envia. Sem a extensão, o PDF é baixado e o WhatsApp abre só com a mensagem (o arquivo é arrastado à mão).
+
+A extensão **lê** a conversa aberta e só **anexa** o PDF quando o PDV pede. Não envia mensagens, não clica em nada e não lê outras conversas.
 
 Ela usa o login do ERP no mesmo Chrome e a empresa que estiver ativa nele. O computador precisa estar preparado como aparelho do PDV para o botão Fazer pedido funcionar.
 
@@ -35,8 +37,8 @@ A mesma recarga vale para qualquer outra mudança na extensão.
 
 | Arquivo | O que faz |
 |---|---|
-| `seletores.js` | Lê nome e telefone da conversa aberta. **O que muda quando o WhatsApp muda.** |
-| `whatsapp.js` | Avisa o painel quando a conversa aberta muda. |
+| `seletores.js` | Lê nome e telefone da conversa aberta e acha a caixa de mensagem e a legenda do anexo. **O que muda quando o WhatsApp muda.** |
+| `whatsapp.js` | Avisa o painel quando a conversa aberta muda e anexa o PDF que veio do PDV. |
 | `painel.html/.js/.css` | O painel lateral. Consulta `POST /api/pdv/extensao/contato` no ERP. |
 | `background.js` | Liga o WhatsApp, o painel e a aba do PDV. |
 | `ponte.js` | Roda na aba do PDV e entrega o contato à página (`pdv-ext-pedido`). |

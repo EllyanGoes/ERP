@@ -24,6 +24,7 @@ export async function GET() {
 const schema = z.object({
   naturezaFinanceiraId: z.string().min(1, "Escolha a natureza financeira"),
   naturezaRevendaId: z.string().min(1).nullable().default(null),
+  saidaPadrao: z.enum(["DEPOSITO", "AGORA"]).default("DEPOSITO"),
   tabelaPrecoId: z.string().min(1).nullable(),
   condicaoVistaId: z.string().min(1, "Escolha a condição à vista"),
   condicaoPrazoId: z.string().min(1).nullable(),

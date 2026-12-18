@@ -8350,6 +8350,8 @@ model PdvConfig {
   naturezaFinanceiraId String?
   // Pedido de revenda (categoria de estoque MERCADORIA): cimento, areia, brita…
   naturezaRevendaId    String?
+  // Saída padrão do item na Venda balcão: DEPOSITO (retira no depósito) ou AGORA (leva na hora).
+  saidaPadrao          String   @default("DEPOSITO")
   tabelaPrecoId        String?
   condicaoVistaId      String?
   condicaoPrazoId      String?

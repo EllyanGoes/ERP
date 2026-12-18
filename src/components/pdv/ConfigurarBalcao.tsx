@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
+import SelectMenu from "@/components/shared/SelectMenu";
 import { decimalToNumber, parseDecimal } from "@/lib/utils";
 import { temChave } from "@/lib/nav-menu";
 import { useSession } from "@/lib/session-context";
@@ -13,7 +14,7 @@ import Aparelhos from "./Aparelhos";
 type Opcao = { id: string; nome?: string; codigo?: string | null; descricao?: string };
 type Terminal = { id: string; numero: number; nome: string; ativo: boolean; ultimoAcessoEm: string | null };
 type Dados = {
-  config: { naturezaFinanceiraId: string | null; naturezaRevendaId?: string | null; tabelaPrecoId: string | null; condicaoVistaId: string | null; condicaoPrazoId: string | null; permitePrazo: boolean; permiteCredito: boolean; modoPadrao?: string; descontoMaxPct: unknown } | null;
+  config: { naturezaFinanceiraId: string | null; naturezaRevendaId?: string | null; tabelaPrecoId: string | null; condicaoVistaId: string | null; condicaoPrazoId: string | null; permitePrazo: boolean; permiteCredito: boolean; modoPadrao?: string; saidaPadrao?: string; descontoMaxPct: unknown } | null;
   naturezas: Opcao[]; tabelas: Opcao[]; condicoes: Opcao[]; terminais: Terminal[];
 };
 
@@ -21,7 +22,7 @@ const rotulo = (o: Opcao) => [o.codigo, o.nome ?? o.descricao].filter(Boolean).j
 
 export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void }) {
   const [d, setD] = useState<Dados | null>(null);
-  const [f, setF] = useState({ naturezaFinanceiraId: "", naturezaRevendaId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, descontoMaxPct: "5" });
+  const [f, setF] = useState({ naturezaFinanceiraId: "", naturezaRevendaId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, saidaPadrao: "DEPOSITO", descontoMaxPct: "5" });
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const { user } = useSession();
@@ -36,7 +37,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     if (c) setF({
       naturezaFinanceiraId: c.naturezaFinanceiraId ?? "", naturezaRevendaId: c.naturezaRevendaId ?? "", tabelaPrecoId: c.tabelaPrecoId ?? "",
       condicaoVistaId: c.condicaoVistaId ?? "", condicaoPrazoId: c.condicaoPrazoId ?? "",
-      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
+      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, saidaPadrao: c.saidaPadrao === "AGORA" ? "AGORA" : "DEPOSITO", descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
     });
   }, []);
   useEffect(() => { void carregar(); }, [carregar]);
@@ -74,6 +75,12 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
             {campo("Tabela de preço", "tabelaPrecoId", d?.tabelas ?? [], "Preço do cadastro do produto", "O pedido abre nesta tabela; o vendedor pode trocar por outra vigente.")}
             {campo("Condição à vista", "condicaoVistaId", d?.condicoes ?? [], "— Selecionar —", "Recebida na hora: dinheiro, Pix e cartão.")}
             {f.permitePrazo && campo("Condição a prazo padrão", "condicaoPrazoId", d?.condicoes ?? [], "— Selecionar —", "Aparece primeiro na finalização; dá para escolher outra condição ativa. Só para cliente cadastrado.")}
+          </div>
+          <div className="block max-w-sm space-y-1.5">
+            <span className="text-sm font-semibold text-foreground">Saída padrão do item</span>
+            <SelectMenu value={f.saidaPadrao} title="Saída padrão do item" triggerClassName="h-10 w-full rounded-lg" onChange={(v) => setF({ ...f, saidaPadrao: v })}
+              options={[{ value: "DEPOSITO", label: "Retira no depósito" }, { value: "AGORA", label: "Leva agora" }]} />
+            <span className="block text-xs text-muted-foreground">Como o item entra na Venda balcão. O vendedor troca item a item; “Venda a entregar” manda para Entrega.</span>
           </div>
           <label className="block max-w-sm space-y-1.5">
             <span className="text-sm font-semibold text-foreground">Desconto máximo (%)</span>

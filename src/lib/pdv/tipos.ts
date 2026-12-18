@@ -86,6 +86,8 @@ export type PdvDados = {
   permitePrazo: boolean;
   /** Como o pedido abre: CAIXA (pagar agora) ou FATURAR (a prazo, direto p/ expedição). */
   modoPadrao?: "CAIXA" | "FATURAR";
+  /** Saída padrão do item na Venda balcão (Configuração do PDV). */
+  saidaPadrao?: "AGORA" | "DEPOSITO";
   permiteCredito: boolean;
   /** Pode cadastrar cliente pelo balcão (com internet). */
   podeCadastrar?: boolean;

@@ -1,5 +1,5 @@
 // Roda na aba do PDV (/balcao): repassa "fazer pedido" da extensão para a
-// página, que abre o pedido com o contato. Repete até o PDV confirmar
+// página, que abre o pedido com o contato, e leva o PDF do pedido ao WhatsApp Web. Repete até o PDV confirmar
 // (a página pode ainda estar carregando).
 (function () {
   function entregar(dados) {
@@ -15,6 +15,19 @@
     };
     enviar();
   }
+
+  // PDF do pedido: a página pergunta se a extensão está aí e entrega o arquivo,
+  // que vai para o WhatsApp Web (whatsapp.js anexa na conversa do cliente).
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || !e.data) return;
+    if (e.data.tipo === "pdv-ext-ping") window.postMessage({ tipo: "pdv-ext-pong", versao: chrome.runtime.getManifest().version }, window.location.origin);
+    if (e.data.tipo === "pdv-ext-anexo") {
+      const { telefone, texto, arquivo, pdf } = e.data;
+      chrome.runtime.sendMessage({ tipo: "anexar", dados: { telefone: String(telefone || ""), texto: String(texto || ""), arquivo: String(arquivo || "pedido.pdf"), pdf: String(pdf || "") } })
+        .then((r) => window.postMessage({ tipo: "pdv-ext-anexo-ok", ok: !!(r && r.ok) }, window.location.origin))
+        .catch(() => window.postMessage({ tipo: "pdv-ext-anexo-ok", ok: false }, window.location.origin));
+    }
+  });
 
   chrome.runtime.onMessage.addListener((msg, _de, responder) => {
     if (msg && msg.tipo === "pdv-ext-pedido") { entregar(msg.dados || {}); responder({ ok: true }); }

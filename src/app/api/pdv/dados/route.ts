@@ -100,6 +100,7 @@ export async function GET(req: NextRequest) {
     configurado: !!config?.naturezaFinanceiraId && !!condicao(config.condicaoVistaId),
     permitePrazo: !!config?.permitePrazo && !!condicao(config.condicaoPrazoId),
     permiteCredito,
+    saidaPadrao: config?.saidaPadrao === "AGORA" ? "AGORA" : "DEPOSITO",
     modoPadrao: config?.permitePrazo && config.modoPadrao === "FATURAR" ? "FATURAR" : "CAIXA",
     podeCadastrar: auth.session.perfil === "ADMIN" || (await temPermissao(auth.session.sub, "pdv.clientes.inserir")),
     descontoMaxPct: await limiteDesconto(auth.session, config),

@@ -1,26 +1,47 @@
 {
   "manifest_version": 3,
   "name": "PDV no WhatsApp",
-  "version": "1.0.0",
-  "description": "Painel do ERP ao lado do WhatsApp Web: quem é o cliente, últimos pedidos e o que está em aberto, e o atalho para fazer o pedido no PDV.",
-  "permissions": ["sidePanel", "storage", "tabs"],
+  "version": "1.1.0",
+  "description": "Painel do ERP ao lado do WhatsApp Web: quem é o cliente, últimos pedidos e o que está em aberto, o atalho para fazer o pedido no PDV e o PDF do pedido anexado na conversa.",
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "tabs"
+  ],
   "host_permissions": [
     "https://web.whatsapp.com/*",
     "https://erp-ruby-sigma.vercel.app/*",
     "http://localhost:3111/*"
   ],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "side_panel": { "default_path": "painel.html" },
-  "action": { "default_title": "Abrir o painel do PDV" },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "painel.html"
+  },
+  "action": {
+    "default_title": "Abrir o painel do PDV"
+  },
   "content_scripts": [
     {
-      "matches": ["https://web.whatsapp.com/*"],
-      "js": ["seletores.js", "whatsapp.js"],
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "seletores.js",
+        "whatsapp.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://erp-ruby-sigma.vercel.app/balcao*", "http://localhost:3111/balcao*"],
-      "js": ["ponte.js"],
+      "matches": [
+        "https://erp-ruby-sigma.vercel.app/balcao*",
+        "http://localhost:3111/balcao*"
+      ],
+      "js": [
+        "ponte.js"
+      ],
       "run_at": "document_idle"
     }
   ]

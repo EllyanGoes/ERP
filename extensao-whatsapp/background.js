@@ -1,4 +1,5 @@
 // Liga as três partes: WhatsApp Web (whatsapp.js) → painel (painel.js) → aba do PDV (ponte.js).
+// E o caminho de volta do PDF do pedido: aba do PDV → WhatsApp Web.
 import { erpAtual } from "./config.js";
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -26,8 +27,34 @@ async function abrirPdv(dados) {
   await chrome.tabs.create({ url: `${erp}/balcao` });
 }
 
+// PDF do pedido: guarda o arquivo (storage da sessão: o service worker pode
+// dormir enquanto o WhatsApp Web recarrega) e abre a conversa do cliente.
+async function anexar(dados) {
+  await chrome.storage.session.set({ anexo: { ...dados, em: Date.now() } });
+  const url = dados.telefone ? `https://web.whatsapp.com/send?phone=${dados.telefone}` : "https://web.whatsapp.com/";
+  const [aba] = await chrome.tabs.query({ url: "https://web.whatsapp.com/*" });
+  if (!aba) { await chrome.tabs.create({ url }); return; }
+  await chrome.windows.update(aba.windowId, { focused: true });
+  if (dados.telefone) await chrome.tabs.update(aba.id, { active: true, url });
+  else {
+    await chrome.tabs.update(aba.id, { active: true });
+    await chrome.tabs.sendMessage(aba.id, { tipo: "anexo-pronto" }).catch(() => {});
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, de, responder) => {
   if (!msg) return;
+  if (msg.tipo === "anexar") {
+    anexar(msg.dados).then(() => responder({ ok: true }), (e) => responder({ ok: false, erro: String(e?.message || e) }));
+    return true;
+  }
+  if (msg.tipo === "anexo-pendente") {
+    chrome.storage.session.get("anexo").then(({ anexo }) => {
+      chrome.storage.session.remove("anexo");
+      responder(anexo && Date.now() - anexo.em < 3 * 60 * 1000 ? anexo : null);
+    });
+    return true;
+  }
   if (msg.tipo === "contato" && de.tab) {
     chrome.storage.session.set({ contato: { ...msg.contato, tabId: de.tab.id, em: Date.now() } });
   } else if (msg.tipo === "pedido-pendente") {
