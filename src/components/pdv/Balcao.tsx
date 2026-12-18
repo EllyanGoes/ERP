@@ -46,7 +46,8 @@ import Clientes from "./telas/Clientes";
 import EstoqueTela from "./telas/Estoque";
 import Fiscal from "./telas/Fiscal";
 import TabelaPrecos from "./telas/TabelaPrecos";
-import { FileText, MessageCircle, Monitor, PackageSearch, Plus, Receipt, Settings, Tag, Truck, Users, X, type LucideIcon } from "lucide-react";
+import { FileText, MessageCircle, Monitor, MoreHorizontal, PackageSearch, Plus, Receipt, Settings, Tag, Trash2, Truck, Users, X, type LucideIcon } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
 type Linha = {
@@ -1535,9 +1536,10 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
   return (
     <div ref={caixaRef} className="relative space-y-1.5">
       <EscClose onClose={() => { setAberto(false); setQ(""); }} />
+      {/* Mesma altura do estado fechado (p + botão h-12): abrir não mexe na tela. */}
       <label className="block space-y-1.5">
-        <span className="text-sm font-semibold">Cliente</span>
-        <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, fantasia ou CPF/CNPJ" className={cn(CAMPO, "h-12")} />
+        <span className="block text-sm font-semibold">Cliente</span>
+        <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, fantasia ou CPF/CNPJ" className={cn(CAMPO, "block h-12")} />
       </label>
       {/* Por cima da tela: a lista não estica o cabeçalho do pedido. */}
       <div onMouseDown={(e) => e.preventDefault()}
@@ -1618,87 +1620,37 @@ function ListaDePedidos({ incluir, orcamentos, abrirOrcamento, excluirOrcamento,
   incluir: () => void; pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void>;
   orcamentos: PdvOrcamentoLocal[]; abrirOrcamento: (o: PdvOrcamentoLocal) => void; excluirOrcamento: (o: PdvOrcamentoLocal) => Promise<void>;
 }) {
+  // Orçamentos ficam junto dos pedidos deste aparelho ("orcamentos" é valor antigo guardado).
   const [ver, setVer] = usePersistedState<"aparelho" | "loja" | "orcamentos">("pdv.pedidos.ver", "aparelho");
   const daLoja = ver === "loja";
-  const abertos = orcamentos.filter((o) => !o.convertidoEm).length;
   return (
     <div className="flex-1">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
       <h2 className="text-2xl font-bold">Pedidos de venda</h2>
       <div role="group" aria-label="Quais pedidos" className="flex flex-wrap items-center gap-2">
-        <button type="button" aria-pressed={ver === "aparelho"} onClick={() => setVer("aparelho")} className={cn(opcao(ver === "aparelho"), "px-4")}>Deste aparelho</button>
+        <button type="button" aria-pressed={!daLoja} onClick={() => setVer("aparelho")} className={cn(opcao(!daLoja), "px-4")}>Deste aparelho</button>
         <button type="button" aria-pressed={daLoja} onClick={() => setVer("loja")} className={cn(opcao(daLoja), "px-4")}>Da loja no dia</button>
-        <button type="button" aria-pressed={ver === "orcamentos"} onClick={() => setVer("orcamentos")} className={cn(opcao(ver === "orcamentos"), "px-4")}>Orçamentos{abertos > 0 ? ` (${abertos})` : ""}</button>
         <span className="mx-2 hidden h-6 w-px bg-border sm:block" />
         <button type="button" autoFocus onClick={incluir} className={cn(PRIMARIO, "gap-2 px-5")}><Plus aria-hidden className="h-4 w-4" />Incluir pedido<kbd className="ml-1 hidden text-xs font-normal opacity-80 lg:inline">F2</kbd></button>
       </div>
       </div>
-      {daLoja ? <PedidosDoDia noPrograma /> : ver === "orcamentos" ? <Orcamentos orcamentos={orcamentos} abrir={abrirOrcamento} excluir={excluirOrcamento} /> : <PedidosDoAparelho {...p} />}
+      {daLoja ? <PedidosDoDia noPrograma /> : <PedidosDoAparelho {...p} orcamentos={orcamentos} abrirOrcamento={abrirOrcamento} excluirOrcamento={excluirOrcamento} />}
     </div>
   );
 }
 
-function Orcamentos({ orcamentos, abrir, excluir }: { orcamentos: PdvOrcamentoLocal[]; abrir: (o: PdvOrcamentoLocal) => void; excluir: (o: PdvOrcamentoLocal) => Promise<void> }) {
-  const hoje = diaSP(new Date());
-  const [busca, setBusca] = useState("");
-  const [confirmar, setConfirmar] = useState<string | null>(null);
-  const q = busca.trim().toLowerCase();
-  const lista = orcamentos.filter((o) => !q || o.numero.toLowerCase().includes(q) || o.clienteNome.toLowerCase().includes(q));
-  const data = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("pt-BR");
-  return (
-    <div className="w-full space-y-4 p-4 pt-2 sm:p-6 sm:pt-2">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-muted-foreground">Guardados neste aparelho por 60 dias. Não entram no caixa nem reservam estoque. &quot;Virar pedido&quot; abre com os preços conferidos para finalizar.</p>
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar número ou cliente" aria-label="Buscar orçamento" className={cn(CAMPO, "h-10 w-64")} />
-      </div>
-      {lista.length === 0 ? <p className="text-muted-foreground">{orcamentos.length === 0 ? "Nenhum orçamento ainda. No pedido, use \"Salvar orçamento\" (F6)." : "Nada encontrado."}</p> : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted-foreground"><tr className="border-b border-border">
-              <th className="px-3 py-2 font-medium">Orçamento</th><th className="px-3 py-2 font-medium">Criado</th><th className="px-3 py-2 font-medium">Cliente</th>
-              <th className="px-3 py-2 font-medium">Validade</th><th className="px-3 py-2 text-right font-medium">Total</th><th className="px-3 py-2 font-medium">Situação</th><th className="px-3 py-2" />
-            </tr></thead>
-            <tbody className="divide-y divide-border">
-              {lista.map((o) => {
-                const vencido = !o.convertidoEm && o.validoAte < hoje;
-                return (
-                  <tr key={o.chave} className="cursor-pointer hover:bg-muted/40" onClick={() => abrir(o)}>
-                    <td className="px-3 py-2 font-semibold">{o.numero}</td>
-                    <td className="px-3 py-2 tabular-nums text-muted-foreground">{new Date(o.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td>
-                    <td className="px-3 py-2">{o.clienteNome}</td>
-                    <td className="px-3 py-2 tabular-nums">{data(o.validoAte)}</td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatBRL(o.total)}</td>
-                    <td className="px-3 py-2">
-                      <span className={cn("rounded px-2 py-0.5 text-xs font-semibold", o.convertidoEm ? "bg-green-100 text-green-900 dark:bg-green-500/20 dark:text-green-200" : vencido ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" : "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>
-                        {o.convertidoEm ? `Virou ${o.pedidoNumero}` : vencido ? "Vencido" : "Aberto"}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex justify-end gap-2">
-                        <button type="button" className={cn(PRIMARIO, "min-h-8 px-3 text-xs")} onClick={() => abrir(o)}>{o.convertidoEm ? "Novo pedido igual" : "Virar pedido"}</button>
-                        <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} title="Abre o WhatsApp com o orçamento escrito, para escolher ou confirmar o contato" onClick={() => enviarPedidoWhatsApp(o.print)}>WhatsApp</button>
-                        <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} title="Folha A4: na janela de impressão, escolha Salvar como PDF" onClick={() => printPedidoA4(o.print)}>PDF</button>
-                        <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} onClick={() => void imprimir(o.print)}>Imprimir</button>
-                        {confirmar === o.chave
-                          ? <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs text-danger")} onClick={() => { setConfirmar(null); void excluir(o); }}>Confirmar exclusão</button>
-                          : <button type="button" className={cn(SECUNDARIO, "min-h-8 px-3 text-xs")} onClick={() => setConfirmar(o.chave)}>Excluir</button>}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, excluir }: {
+function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, excluir, orcamentos, abrirOrcamento, excluirOrcamento }: {
   pedidos: PdvPedidoLocal[]; recebimentos: PdvRecebimentoLocal[]; clientesNovos: number; tentar: () => Promise<void>; excluir: (p: PdvPedidoLocal) => Promise<void>;
+  orcamentos: PdvOrcamentoLocal[]; abrirOrcamento: (o: PdvOrcamentoLocal) => void; excluirOrcamento: (o: PdvOrcamentoLocal) => Promise<void>;
 }) {
   const [indo, setIndo] = useState(false);
+  const [excluindoOrc, setExcluindoOrc] = useState<PdvOrcamentoLocal | null>(null);
+  const hoje = diaSP(new Date());
+  // Pedidos e orçamentos (os que ainda não viraram pedido) numa lista só, do mais novo.
+  const linhas = [
+    ...pedidos.map((p) => ({ tipo: "pedido" as const, em: p.envio.vendidoEm, p })),
+    ...orcamentos.filter((o) => !o.convertidoEm).map((o) => ({ tipo: "orcamento" as const, em: o.criadoEm, o })),
+  ].sort((a, b) => b.em.localeCompare(a.em));
   const [detalhe, setDetalhe] = useState<PdvPedidoLocal | null>(null);
   const faltam = recebimentos.filter((r) => r.situacao !== "ENVIADO").length;
   const pendentes = pedidos.filter((p) => p.situacao !== "ENVIADO").length + faltam + clientesNovos;
@@ -1736,8 +1688,8 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
           </ul>
         </section>
       )}
-      {pedidos.length === 0 && <p className="text-muted-foreground">Nenhum pedido neste aparelho ainda.</p>}
-      {pedidos.length > 0 && (
+      {linhas.length === 0 && <p className="text-muted-foreground">Nenhum pedido neste aparelho ainda.</p>}
+      {linhas.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead>
@@ -1752,7 +1704,9 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {pedidos.map((p) => (
+              {linhas.map((l) => l.tipo === "orcamento" ? (
+                <LinhaOrcamento key={l.o.chave} o={l.o} vencido={l.o.validoAte < hoje} abrir={abrirOrcamento} excluir={() => setExcluindoOrc(l.o)} />
+              ) : ((p) => (
                 <tr key={p.chave} className="cursor-pointer align-top hover:bg-muted/40" onClick={() => setDetalhe(p)}>
                   <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{p.envio.numero}{p.numeroErp && <span className="block text-xs font-normal text-muted-foreground">{p.numeroErp}</span>}</th>
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{hora(p.envio.vendidoEm)}</td>
@@ -1781,13 +1735,57 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
                     )}
                   </td>
                 </tr>
-              ))}
+              ))(l.p))}
             </tbody>
           </table>
         </div>
       )}
+      {excluindoOrc && (
+        <Popup titulo={`Excluir o orçamento ${excluindoOrc.numero}?`} fechar={() => setExcluindoOrc(null)}>
+          <p>Ele está guardado só neste aparelho e não dá para recuperar.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" className={SECUNDARIO} onClick={() => setExcluindoOrc(null)}>Cancelar</button>
+            <button type="button" className={cn(SECUNDARIO, "text-danger")} onClick={() => { const o = excluindoOrc; setExcluindoOrc(null); void excluirOrcamento(o); }}>Excluir</button>
+          </div>
+        </Popup>
+      )}
       {detalhe && <DetalhePedido pedido={detalhe} fechar={() => setDetalhe(null)} />}
     </div>
+  );
+}
+
+/** Orçamento na lista do aparelho: mesma linha dos pedidos, situação "Orçamento". */
+function LinhaOrcamento({ o, vencido, abrir, excluir }: { o: PdvOrcamentoLocal; vencido: boolean; abrir: (o: PdvOrcamentoLocal) => void; excluir: () => void }) {
+  const validade = new Date(`${o.validoAte}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return (
+    <tr className="cursor-pointer align-top hover:bg-muted/40" onClick={() => abrir(o)} title="Abrir o orçamento">
+      <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{o.numero}<span className="block text-xs font-normal text-muted-foreground">Orçamento</span></th>
+      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{hora(o.criadoEm)}</td>
+      <td className="px-3 py-2">{o.clienteNome}</td>
+      <td className="px-3 py-2 text-muted-foreground">{vencido ? `Venceu em ${validade}` : `Válido até ${validade}`}</td>
+      <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{formatBRL(o.total)}</td>
+      <td className="px-3 py-2">
+        <span className={cn("whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold",
+          vencido ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" : "bg-violet-100 text-violet-900 dark:bg-violet-500/20 dark:text-violet-100")}>
+          {vencido ? "Orçamento vencido" : "Orçamento"}
+        </span>
+      </td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-2">
+          <button type="button" className={cn(PRIMARIO, "min-h-9 px-3 text-sm")} onClick={() => abrir(o)}>Virar pedido</button>
+          <button type="button" className={cn(SECUNDARIO, "min-h-9 px-3 text-sm")} onClick={() => void imprimir(o.print)}>Imprimir</button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<button type="button" aria-label={`Mais ações do orçamento ${o.numero}`} className={cn(SECUNDARIO, "min-h-9 w-9 px-0")}><MoreHorizontal className="h-4 w-4" /></button>} />
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => enviarPedidoWhatsApp(o.print)}><MessageCircle className="mr-2 h-4 w-4" />Enviar pelo WhatsApp</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => printPedidoA4(o.print)}><FileText className="mr-2 h-4 w-4" />PDF (folha A4)</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={excluir}><Trash2 className="mr-2 h-4 w-4" />Excluir</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </td>
+    </tr>
   );
 }
 
