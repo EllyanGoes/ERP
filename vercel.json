@@ -49,7 +49,8 @@
       "fix/pdv-telas-ajustes": false,
       "feat/pdv-padrao-deposito": false,
       "feat/pdv-natureza-revenda": false,
-      "feat/pdv-config-saida-whatsapp-pdf": false
+      "feat/pdv-config-saida-whatsapp-pdf": false,
+      "fix/pdv-fila-data-a4-preco": false
     }
   },
   "crons": [

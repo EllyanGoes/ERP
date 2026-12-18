@@ -1491,7 +1491,10 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
   const pctNum = unitario > 0 ? (rsNum / unitario) * 100 : 0;
   const unitLiq = round2(unitario - rsNum);
   const qtdNum = parseDecimal(qtd) || 0;
-  const podeIncluir = !!item && item.preco > 0 && qtdNum > 0;
+  // Unitário 10× acima da tabela é quase sempre unidade trocada (preço do milheiro
+  // digitado na unidade UN): o pedido saía com R$ 2.000/UN e um desconto gigante.
+  const unidadeTrocada = acima && tabelaUn > 0 && preco! > tabelaUn * 10;
+  const podeIncluir = !!item && item.preco > 0 && qtdNum > 0 && !unidadeTrocada;
   const descPctTxt = preco != null || desc.modo === "rs" ? (rsNum > 0 ? num(pctNum) : "") : desc.txt;
   const descRsTxt = preco != null || desc.modo === "pct" ? (rsNum > 0 ? num(rsNum) : "") : desc.txt;
   const precoMostrado = editandoPreco ? precoTxt : preco != null ? num(preco) : "";
@@ -1642,8 +1645,9 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
           </div>
           <button type="button" disabled={!podeIncluir} onClick={incluir} className={cn(PRIMARIO, "col-span-2 h-11 px-5 md:col-span-1")}>{alterando ? "Salvar item" : "Incluir"}</button>
         </div>
-        <p id="preco-unit-nota" className={cn("mt-2 text-xs", semPermissao ? "text-danger" : "text-muted-foreground", preco == null && "sr-only")}>
-          {semPermissao ? `Preço abaixo da tabela (${formatBRL(tabelaUn)}) é desconto, e o desconto não está liberado para você.`
+        <p id="preco-unit-nota" className={cn("mt-2 text-xs", semPermissao || unidadeTrocada ? "text-danger" : "text-muted-foreground", preco == null && "sr-only")}>
+          {unidadeTrocada ? `Unitário ${formatBRL(preco!)} por ${item?.unidades[un]?.sigla ?? "unidade"} é mais de 10 vezes a tabela (${formatBRL(tabelaUn)}). Confira a unidade: para o preço do milheiro, escolha a unidade do milheiro.`
+            : semPermissao ? `Preço abaixo da tabela (${formatBRL(tabelaUn)}) é desconto, e o desconto não está liberado para você.`
             : preco != null ? `Unitário editado: ${formatBRL(preco)} (tabela ${formatBRL(tabelaUn)}). Trocar a tabela não muda este valor.${abaixo ? " A diferença entra como desconto." : ""}`
             : "Dá para digitar outro preço. Abaixo da tabela entra como desconto."}
         </p>

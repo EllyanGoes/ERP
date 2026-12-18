@@ -303,6 +303,11 @@ export function printPedidoA4(p: PedidoPrintData): void {
   /* força a impressão das cores de fundo (senão o navegador as remove) */
   html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { font-family: Arial, Helvetica, sans-serif; font-size: 9.5pt; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Na tela, a folha A4 (e não a janela inteira); na impressão, as margens do @page. */
+  @media screen {
+    html { background: #cbd5e1; }
+    body { width: 210mm; min-height: 297mm; margin: 6mm auto; padding: 12mm; background: #fff; box-shadow: 0 2px 12px rgba(15, 23, 42, .25); }
+  }
   .moldura { border: 1.5px solid ${COR}; border-radius: 2px; overflow: hidden; }
   .titulo { text-align: center; font-weight: bold; font-size: 12pt; padding: 2.5mm; background: ${COR}; color: #fff; letter-spacing: .5px; }
   .marca { display: flex; align-items: center; justify-content: space-between; background: ${COR}; color: #fff; padding: 2mm 4mm; }
