@@ -103,9 +103,9 @@ const OPERACOES: { value: Operacao; label: string }[] = [
   { value: "BALCAO", label: "Venda balcão" }, { value: "ENTREGA", label: "Venda a entregar" }, { value: "DEVOLUCAO", label: "Devolução de cliente" },
 ];
 const TIPOS_FRETE: { value: PdvTipoFrete; label: string; dica: string }[] = [
-  { value: "SEM", label: "Retirada na empresa", dica: "O cliente retira aqui: sem endereço nem frete." },
-  { value: "CIF", label: "CIF", dica: "Frete por nossa conta: entregamos e cobramos no pedido." },
-  { value: "FOB", label: "FOB", dica: "Frete por conta do cliente (ele busca ou contrata a transportadora)." },
+  { value: "SEM", label: "Sem frete", dica: "Sem frete." },
+  { value: "CIF", label: "CIF · entrega", dica: "Nós entregamos: endereço de entrega obrigatório e frete cobrado no pedido." },
+  { value: "FOB", label: "FOB · retirada", dica: "O cliente retira na empresa: sem endereço nem frete." },
 ];
 const COR_SAIDA: Record<PdvSaida, string> = { AGORA: "bg-slate-400", DEPOSITO: "bg-blue-600", ENTREGA: "bg-green-600" };
 // À vista recebe na hora; a prazo só prevê a forma (o título nasce no faturamento).
@@ -850,9 +850,9 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   const resto = round2(total - credito);
   const formaResto = resto > 0 ? forma : "";
   // Tipo de frete é obrigatório (escolha do vendedor); no CIF, o endereço de entrega também.
-  const enderecoFalta = (tipoFreteEsc === "CIF" || tipoFreteEsc === "FOB") && ENDERECO_OBRIGATORIO.some((k) => !(endereco[k] ?? "").trim());
+  const enderecoFalta = tipoFreteEsc === "CIF" && ENDERECO_OBRIGATORIO.some((k) => !(endereco[k] ?? "").trim());
   const faltaTransporte = !tipoFreteEsc ? "Escolha o tipo de frete na aba Transporte."
-    : enderecoFalta ? `Frete ${tipoFreteEsc}: escolha ou cadastre o endereço de entrega na aba Transporte.` : "";
+    : enderecoFalta ? "Frete CIF: escolha ou cadastre o endereço de entrega na aba Transporte." : "";
   const falta =
     !dados.configurado ? "O gerente precisa definir os padrões em PDV › Configuração do PDV." :
     linhas.length === 0 ? "" :
@@ -1003,7 +1003,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
         body: JSON.stringify({
           terminalId: dados.terminal.id, clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
           desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, faturar, observacoes: obs.trim().slice(0, 500) || null,
-          endereco: tipoFreteEsc !== "SEM" && Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
+          endereco: tipoFreteEsc === "CIF" && Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
           tipoFrete, transportadora: transportadora.trim() || null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
           itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida, ...(l.obs?.trim() ? { observacao: l.obs.trim() } : {}) })),
@@ -1074,7 +1074,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           chave, terminalId: dados.terminal.id, numero, vendidoEm: agora.toISOString(),
           clienteId, entrega: temEntrega ? "ENTREGA" : "RETIRADA", frete, cpfNota: cpfNota || null, condicaoId: condicao?.id ?? null,
           desconto, credito, forma: prazo ? forma || null : formaResto || null, prazo, ...(prazo && !faturar ? { faturar: false } : {}), observacoes: obsFinal,
-          endereco: tipoFreteEsc !== "SEM" && Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
+          endereco: tipoFreteEsc === "CIF" && Object.values(endereco).some((v) => v?.trim()) ? endereco : null,
           tipoFrete, transportadora: transportadora.trim() || null,
           waConversaId: wa?.conversaId || null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
@@ -1410,11 +1410,11 @@ function AbaTransporte({ tipoFrete, mudarTipo, transportadora, mudarTransportado
   tipoFrete: PdvTipoFrete | ""; mudarTipo: (t: PdvTipoFrete | "") => void; transportadora: string; mudarTransportadora: (v: string) => void;
   freteTxt: string; mudarFrete: (v: string) => void; cobraFrete: boolean; temEntrega: boolean; endereco: PdvEndereco; mudarEndereco: (e: PdvEndereco) => void;
 }) {
-  const comEndereco = tipoFrete === "CIF" || tipoFrete === "FOB";
+  // Só o CIF (entrega) leva endereço, transportadora e frete; FOB é retirada na empresa.
+  const comEndereco = tipoFrete === "CIF";
   const escolher = (t: PdvTipoFrete) => {
     mudarTipo(t);
-    // Retirada na empresa não leva endereço nem frete.
-    if (t === "SEM") { mudarEndereco({}); mudarFrete(""); mudarTransportadora(""); }
+    if (t !== "CIF") { mudarEndereco({}); mudarFrete(""); mudarTransportadora(""); }
   };
   return (
     <div className="space-y-4">
@@ -1422,24 +1422,25 @@ function AbaTransporte({ tipoFrete, mudarTipo, transportadora, mudarTransportado
         <div className="space-y-1.5">
           <p className={cn("text-sm font-semibold", !tipoFrete && "text-danger")}>Tipo de frete <span aria-hidden>*</span><span className="sr-only">(obrigatório)</span></p>
           <div role="radiogroup" aria-label="Tipo de frete" className="flex flex-wrap gap-1">
-            {TIPOS_FRETE.map((t) => (
+            {/* "Sem frete" fica só para pedidos antigos: na prática é CIF ou FOB. */}
+            {TIPOS_FRETE.filter((t) => t.value !== "SEM" || tipoFrete === "SEM").map((t) => (
               <button key={t.value} type="button" role="radio" aria-checked={tipoFrete === t.value} title={t.dica} onClick={() => escolher(t.value)} className={cn(opcao(tipoFrete === t.value), "px-4")}>{t.label}</button>
             ))}
           </div>
           <p className={cn("text-xs", tipoFrete ? "text-muted-foreground" : "text-danger")}>
-            {tipoFrete ? TIPOS_FRETE.find((t) => t.value === tipoFrete)!.dica : "Obrigatório: escolha Retirada na empresa, CIF ou FOB."}
+            {tipoFrete ? TIPOS_FRETE.find((t) => t.value === tipoFrete)!.dica : "Obrigatório: escolha CIF (entrega) ou FOB (retirada)."}
           </p>
         </div>
         {comEndereco && (
           <label className="block space-y-1.5 text-sm font-semibold">Transportadora <span className="font-normal text-muted-foreground">(opcional)</span>
-            <input value={transportadora} maxLength={120} onChange={(e) => mudarTransportadora(e.target.value)} placeholder={tipoFrete === "FOB" ? "Quem vai buscar para o cliente" : "Caminhão próprio, ou o nome da transportadora"} className={cn(CAMPO, "h-11 font-normal")} />
+            <input value={transportadora} maxLength={120} onChange={(e) => mudarTransportadora(e.target.value)} placeholder="Caminhão próprio, ou o nome da transportadora" className={cn(CAMPO, "h-11 font-normal")} />
           </label>
         )}
         {comEndereco && (
           <label className="block space-y-1.5 text-sm font-semibold">Valor do frete
             <input inputMode="decimal" disabled={!cobraFrete} value={cobraFrete ? freteTxt : ""} placeholder={cobraFrete ? "0,00" : "—"} onChange={(e) => mudarFrete(e.target.value.replace(/[^0-9.,]/g, ""))}
               className={cn(CAMPO, "h-11 text-right font-semibold disabled:opacity-60")} />
-            {!cobraFrete && <span className="block text-xs font-normal text-muted-foreground">{tipoFrete === "FOB" ? "No FOB o frete é do cliente." : temEntrega ? "Só no CIF." : "Só com item para entrega."}</span>}
+            {!cobraFrete && <span className="block text-xs font-normal text-muted-foreground">{temEntrega ? "Só no CIF." : "Só com item para entrega."}</span>}
           </label>
         )}
       </div>
@@ -1503,7 +1504,7 @@ function EnderecoEntrega({ clienteId, conectado, endereco, mudar }: { clienteId:
     return (
       <div className="space-y-2 rounded-xl border border-border bg-card p-4">
         {titulo}
-        <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">Para CIF ou FOB, escolha um cliente cadastrado: o endereço fica no cadastro dele.</p>
+        <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">Para entrega (CIF), escolha um cliente cadastrado: o endereço fica no cadastro dele.</p>
       </div>
     );
   }
