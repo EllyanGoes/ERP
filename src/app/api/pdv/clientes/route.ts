@@ -96,7 +96,8 @@ async function ficha(empresaId: string, id: string) {
 const texto = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => v || null);
 const schema = z.object({
   nome: z.string().trim().min(2, "Informe o nome").max(150),
-  cpfCnpj: z.string().refine(documentoValido, "CPF ou CNPJ inválido. Confira os números."),
+  // Pessoa física pode vir sem CPF (só nome + contato); preenchido, tem de ser válido.
+  cpfCnpj: z.string().optional().nullable().transform((v) => v?.trim() || "").refine((v) => !v || documentoValido(v), "CPF ou CNPJ inválido. Confira os números."),
   telefone: texto(30), logradouro: texto(150), numero: texto(20), bairro: texto(100), cidade: texto(100),
   estado: texto(2).transform((v) => v?.toUpperCase() ?? null),
   // Cadastro completo. Sem "celular" (aparelho antigo), o telefone vai para o celular.
@@ -121,7 +122,11 @@ export async function POST(req: NextRequest) {
     empresaId = t.terminal.empresaId;
   }
   const doc = soDigitos(cpfCnpj);
-  if (tipoPessoa && doc.length !== (tipoPessoa === "FISICA" ? 11 : 14)) return erro(tipoPessoa === "FISICA" ? "Pessoa física usa CPF (11 dígitos)." : "Pessoa jurídica usa CNPJ (14 dígitos).", 400);
+  const pessoa = tipoPessoa ?? (doc.length === 14 ? "JURIDICA" : "FISICA");
+  const fone = soDigitos(celular ?? "") || soDigitos(telefone ?? "");
+  if (!doc && pessoa === "JURIDICA") return erro("Pessoa jurídica precisa do CNPJ.", 400);
+  if (!doc && fone.length < 10) return erro("Sem CPF, informe o celular ou o telefone com DDD.", 400);
+  if (doc && tipoPessoa && doc.length !== (tipoPessoa === "FISICA" ? 11 : 14)) return erro(tipoPessoa === "FISICA" ? "Pessoa física usa CPF (11 dígitos)." : "Pessoa jurídica usa CNPJ (14 dígitos).", 400);
   const contato = celular === undefined ? { celular: telefone } : { celular: celular?.trim() || null, telefone };
   const resposta = (c: { id: string; razaoSocial: string; nomeFantasia: string | null }, aviso: string | null, status: number) =>
     NextResponse.json({ data: { id: c.id, nome: nomeDe(c), doc: doc.slice(-4), aviso } }, { status });
@@ -135,12 +140,26 @@ export async function POST(req: NextRequest) {
     await vincularClienteEmpresa(c.id, empresaId);
     return resposta(c, `Este documento já era de ${nomeDe(c)}. Usamos o cadastro que existe.`, 200);
   };
-  const antes = await existente();
+  // Sem CPF: o mesmo celular/telefone com o mesmo primeiro nome é a mesma pessoa (evita duplicar a cada compra).
+  const mesmoContato = async () => {
+    const fim = fone.slice(-8);
+    const linhas = await db.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Cliente" WHERE "tipoPessoa" = 'FISICA'
+        AND (right(regexp_replace(coalesce(celular, ''), '\\D', '', 'g'), 8) = ${fim} OR right(regexp_replace(coalesce(telefone, ''), '\\D', '', 'g'), 8) = ${fim})
+      LIMIT 10`;
+    const primeiro = (s: string) => s.trim().split(/\s+/)[0]?.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() ?? "";
+    const cands = linhas.length ? await db.cliente.findMany({ where: { id: { in: linhas.map((l) => l.id) } }, select: { id: true, razaoSocial: true, nomeFantasia: true, status: true } }) : [];
+    const c = cands.find((x) => primeiro(x.razaoSocial) === primeiro(nome) && x.status !== "INATIVO");
+    if (!c) return null;
+    await vincularClienteEmpresa(c.id, empresaId);
+    return resposta(c, `${nomeDe(c)} já estava cadastrado com este telefone. Usamos o cadastro que existe.`, 200);
+  };
+  const antes = doc ? await existente() : await mesmoContato();
   if (antes) return antes;
   try {
     const c = await db.cliente.create({
       data: {
-        tipoPessoa: tipoPessoa ?? (doc.length === 11 ? "FISICA" : "JURIDICA"), razaoSocial: nome, cpfCnpj: formatarDocumento(doc), ...contato, ...resto,
+        tipoPessoa: pessoa, razaoSocial: nome, cpfCnpj: doc ? formatarDocumento(doc) : null, ...contato, ...resto,
         status: "ATIVO", empresas: [empresaId], criadoPor: auth.session.nome,
       },
       select: { id: true, razaoSocial: true, nomeFantasia: true },
@@ -148,7 +167,7 @@ export async function POST(req: NextRequest) {
     await garantirContaContabilCliente(c.id).catch(() => null);
     return resposta(c, null, 201);
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") { const r = await existente(); if (r) return r; }
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && doc) { const r = await existente(); if (r) return r; }
     throw e;
   }
 }

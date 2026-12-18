@@ -189,11 +189,13 @@ export async function listarClientesNovos(): Promise<PdvClienteNovo[]> {
 }
 
 export async function salvarClienteNovo(dados: PdvClienteNovo["dados"]): Promise<PdvClienteNovo> {
-  const digitos = (v: string) => v.replace(/\D/g, "");
+  const digitos = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "");
+  // Sem CPF (pessoa física só com contato): mesmo telefone + mesmo nome.
+  const chave = (d: PdvClienteNovo["dados"]) => digitos(d.cpfCnpj) || `${digitos(d.celular || d.telefone).slice(-8)}|${d.nome.trim().toLowerCase()}`;
   const tx = (await abrir()).transaction("clientes", "readwrite", { durability: "strict" });
   const fim = concluir(tx);
   const loja = tx.objectStore("clientes");
-  const igual = ((await pedir(loja.getAll())) as PdvClienteNovo[]).find((c) => digitos(c.dados.cpfCnpj) === digitos(dados.cpfCnpj));
+  const igual = ((await pedir(loja.getAll())) as PdvClienteNovo[]).find((c) => chave(c.dados) === chave(dados));
   const cliente = igual ?? { id: `novo:${crypto.randomUUID()}`, criadoEm: new Date().toISOString(), dados };
   if (!igual) loja.add(cliente);
   await fim;
@@ -209,7 +211,7 @@ export async function resolverClienteNovo(c: PdvClienteNovo, r: { id: string; no
   const tx = (await abrir()).transaction(["meta", "pedidos", "clientes"], "readwrite", { durability: "strict" });
   const fim = concluir(tx);
   const destino = "id" in r ? r.id : CONSUMIDOR_FINAL_ID;
-  const nota = "id" in r ? "" : `Cliente: ${c.dados.nome}, ${c.dados.cpfCnpj}. Cadastro não aceito: ${r.recusa}`;
+  const nota = "id" in r ? "" : `Cliente: ${[c.dados.nome, c.dados.cpfCnpj || c.dados.celular || c.dados.telefone].filter(Boolean).join(", ")}. Cadastro não aceito: ${r.recusa}`;
   const pedidos = tx.objectStore("pedidos"), meta = tx.objectStore("meta");
   for (const p of (await pedir(pedidos.getAll())) as PdvPedidoLocal[]) {
     if (p.envio.clienteId !== c.id) continue;
