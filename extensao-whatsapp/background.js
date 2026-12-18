@@ -28,7 +28,8 @@ async function abrirPdv(dados) {
 }
 
 // PDF do pedido: guarda o arquivo (storage da sessão: o service worker pode
-// dormir enquanto o WhatsApp Web recarrega) e abre a conversa do cliente.
+// dormir enquanto o WhatsApp Web recarrega). Com telefone, abre a conversa do
+// cliente; sem (encaminhar), abre o WhatsApp Web e o vendedor escolhe o contato.
 async function anexar(dados) {
   await chrome.storage.session.set({ anexo: { ...dados, em: Date.now() } });
   const url = dados.telefone ? `https://web.whatsapp.com/send?phone=${dados.telefone}` : "https://web.whatsapp.com/";
@@ -51,7 +52,7 @@ chrome.runtime.onMessage.addListener((msg, de, responder) => {
   if (msg.tipo === "anexo-pendente") {
     chrome.storage.session.get("anexo").then(({ anexo }) => {
       chrome.storage.session.remove("anexo");
-      responder(anexo && Date.now() - anexo.em < 3 * 60 * 1000 ? anexo : null);
+      responder(anexo && Date.now() - anexo.em < 10 * 60 * 1000 ? anexo : null);
     });
     return true;
   }

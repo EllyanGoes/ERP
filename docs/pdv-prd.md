@@ -145,3 +145,7 @@ Programa de Windows (`central/`, Go sem dependências) que um computador da loja
 - Detalhe do pedido no PDV: coluna Saída; o admin troca mesmo com o pedido faturado.
 - Só troca o que não está em minuta ativa (o que já saiu se desfaz excluindo a minuta). Virar "Leva agora" num pedido faturado/recebido dá a saída na hora (minuta RETIRADA ENTREGUE), com confirmação na Expedição. `necessidadeEntrega` acompanha; o frete não muda.
 
+### Encaminhar PDF pelo WhatsApp (extensão 1.2, 18/12)
+- PDV → "Encaminhar PDF pelo WhatsApp" → WhatsApp Web abre na lista de contatos (Nova conversa) com faixa azul → a conversa escolhida recebe o PDF anexado com a mensagem na legenda → o vendedor envia.
+- O PDV lê a versão no ping: 1.2+ encaminha (sem telefone); 1.1 segue abrindo a conversa do cliente do cadastro (senão colaria na conversa aberta).
+

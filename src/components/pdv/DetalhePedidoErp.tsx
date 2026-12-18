@@ -140,7 +140,7 @@ export default function DetalhePedidoErp({ id, fechar }: { id: string; fechar: (
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className={SECUNDARIO} onClick={() => void imprimirTermica(pr)}>Imprimir</button>
             <button type="button" className={SECUNDARIO} onClick={() => printPedidoA4(pr)}>PDF A4</button>
-            <button type="button" className={SECUNDARIO} onClick={() => { void enviarPedidoWhatsAppPDF(pr).catch(() => setErro("Não consegui gerar o PDF.")); }}>PDF pelo WhatsApp</button>
+            <button type="button" className={SECUNDARIO} onClick={() => { void enviarPedidoWhatsAppPDF(pr).catch(() => setErro("Não consegui gerar o PDF.")); }}>Encaminhar PDF pelo WhatsApp</button>
             <button type="button" className={PRIMARIO} onClick={() => {
               if (p.status !== "ABERTO") { setBloqueio(true); return; }
               window.dispatchEvent(new CustomEvent(EVENTO_ALTERAR, { detail: p }));

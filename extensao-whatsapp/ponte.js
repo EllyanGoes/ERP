@@ -22,8 +22,8 @@
     if (e.source !== window || !e.data) return;
     if (e.data.tipo === "pdv-ext-ping") window.postMessage({ tipo: "pdv-ext-pong", versao: chrome.runtime.getManifest().version }, window.location.origin);
     if (e.data.tipo === "pdv-ext-anexo") {
-      const { telefone, texto, arquivo, pdf } = e.data;
-      chrome.runtime.sendMessage({ tipo: "anexar", dados: { telefone: String(telefone || ""), texto: String(texto || ""), arquivo: String(arquivo || "pedido.pdf"), pdf: String(pdf || "") } })
+      const { telefone, sugestao, pedido, texto, arquivo, pdf } = e.data;
+      chrome.runtime.sendMessage({ tipo: "anexar", dados: { telefone: String(telefone || ""), sugestao: String(sugestao || ""), pedido: String(pedido || ""), texto: String(texto || ""), arquivo: String(arquivo || "pedido.pdf"), pdf: String(pdf || "") } })
         .then((r) => window.postMessage({ tipo: "pdv-ext-anexo-ok", ok: !!(r && r.ok) }, window.location.origin))
         .catch(() => window.postMessage({ tipo: "pdv-ext-anexo-ok", ok: false }, window.location.origin));
     }

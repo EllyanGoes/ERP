@@ -1875,7 +1875,7 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Novo pedido</button>
           <button type="button" onClick={() => imprimir(pedido.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
           <button type="button" disabled={enviandoPdf} onClick={async () => { setEnviandoPdf(true); setErroPdf(await pdfPeloWhatsApp(pedido.print)); setEnviandoPdf(false); }} className={cn(SECUNDARIO, "min-h-12 gap-2")}>
-            <MessageCircle aria-hidden className="h-4 w-4" />{enviandoPdf ? "Gerando PDF…" : "PDF pelo WhatsApp"}
+            <MessageCircle aria-hidden className="h-4 w-4" />{enviandoPdf ? "Gerando PDF…" : "Encaminhar PDF pelo WhatsApp"}
           </button>
           {rec && emiteNoFiscal(rec.documentoFiscal) && enviado && pedido.idErp && pedido.numeroErp && (
             <a href={linkEmitirNota(pedido.idErp, pedido.numeroErp)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12 inline-flex items-center")}>
@@ -2061,7 +2061,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
 function MenuEnviar({ print, erro }: { print: PedidoPrintData; erro: (m: string) => void }) {
   return (
     <>
-      <DropdownMenuItem onClick={async () => { erro(""); erro(await pdfPeloWhatsApp(print)); }}><MessageCircle className="mr-2 h-4 w-4" />Enviar PDF pelo WhatsApp</DropdownMenuItem>
+      <DropdownMenuItem onClick={async () => { erro(""); erro(await pdfPeloWhatsApp(print)); }}><MessageCircle className="mr-2 h-4 w-4" />Encaminhar PDF pelo WhatsApp</DropdownMenuItem>
       <DropdownMenuItem onClick={() => enviarPedidoWhatsApp(print)}><MessageCircle className="mr-2 h-4 w-4" />Enviar texto pelo WhatsApp</DropdownMenuItem>
       <DropdownMenuItem onClick={() => printPedidoA4(print)}><FileText className="mr-2 h-4 w-4" />PDF (salvar ou imprimir A4)</DropdownMenuItem>
     </>
