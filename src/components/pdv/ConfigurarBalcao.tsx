@@ -6,6 +6,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
 import { decimalToNumber, parseDecimal } from "@/lib/utils";
+import { temChave } from "@/lib/nav-menu";
+import { useSession } from "@/lib/session-context";
+import Aparelhos from "./Aparelhos";
 
 type Opcao = { id: string; nome?: string; codigo?: string | null; descricao?: string };
 type Terminal = { id: string; numero: number; nome: string; ativo: boolean; ultimoAcessoEm: string | null };
@@ -21,6 +24,8 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
   const [f, setF] = useState({ naturezaFinanceiraId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, descontoMaxPct: "5" });
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const { user } = useSession();
+  const podeEditar = temChave(user, "pdv.configuracao.editar");
 
   const carregar = useCallback(async () => {
     const res = await fetch("/api/pdv/config").catch(() => null);
@@ -48,15 +53,6 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
       setMsg(res.ok ? { ok: true, texto: "Padrões salvos. Os aparelhos conectados atualizam em até 5 minutos." } : { ok: false, texto: j.error ?? "Não foi possível salvar." });
     } catch { setMsg({ ok: false, texto: "Sem conexão. Tente de novo." }); }
     finally { setSalvando(false); }
-  }
-
-  async function alternar(t: Terminal) {
-    if (t.ativo && !confirm(`Desativar ${t.nome} (B${t.numero})? Pedidos que ainda estão nele não serão aceitos até reativar.`)) return;
-    const res = await fetch(`/api/pdv/terminais/${t.id}`, {
-      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ativo: !t.ativo }),
-    });
-    if (!res.ok) setMsg({ ok: false, texto: (await res.json().catch(() => ({}))).error ?? "Não foi possível alterar o aparelho." });
-    await carregar();
   }
 
   const campo = (label: string, chave: "naturezaFinanceiraId" | "tabelaPrecoId" | "condicaoVistaId" | "condicaoPrazoId", opcoes: Opcao[], vazio: string, dica: string) => (
@@ -91,20 +87,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
           <Button onClick={salvar} disabled={salvando || !d}>{salvando ? "Salvando…" : "Salvar padrões"}</Button>
         </section>
 
-        <section className="space-y-3 rounded-xl border border-border bg-card p-5">
-          <h2 className="font-bold text-foreground">Aparelhos</h2>
-          {d?.terminais.length === 0 && <p className="text-sm text-muted-foreground">Nenhum aparelho ainda. Ele aparece aqui quando alguém abre o balcão pela primeira vez.</p>}
-          <ul className="divide-y divide-border">
-            {d?.terminais.map((t) => (
-              <li key={t.id} className="flex items-center gap-4 py-3 text-sm">
-                <span className="w-10 font-mono font-bold">B{t.numero}</span>
-                <span className="flex-1">{t.nome}{!t.ativo && <span className="ml-2 text-danger">Desativado</span>}</span>
-                <span className="text-muted-foreground">{t.ultimoAcessoEm ? `Último acesso ${new Date(t.ultimoAcessoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "Nunca conectou"}</span>
-                <Button variant="outline" size="sm" onClick={() => alternar(t)}>{t.ativo ? "Desativar" : "Reativar"}</Button>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <Aparelhos podeEditar={podeEditar} />
 
         <section className="space-y-3 rounded-xl border border-border bg-card p-5">
           <h2 className="font-bold text-foreground">Instalar em um computador ou celular</h2>

@@ -16,7 +16,7 @@ export async function GET() {
     db.naturezaFinanceira.findMany({ where: { empresaId, tipo: "ENTRADA", ativo: true }, orderBy: [{ codigo: "asc" }, { nome: "asc" }], select: { id: true, codigo: true, nome: true } }),
     db.tabelaPreco.findMany({ where: { empresaId, ativa: true }, orderBy: { codigo: "asc" }, select: { id: true, codigo: true, descricao: true } }),
     db.condicaoPagamento.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
-    db.pdvTerminal.findMany({ where: { empresaId }, orderBy: { numero: "asc" }, select: { id: true, numero: true, nome: true, ativo: true, ultimoAcessoEm: true } }),
+    db.pdvTerminal.findMany({ where: { empresaId }, orderBy: { numero: "asc" }, select: { id: true, numero: true, nome: true, ativo: true, ultimoAcessoEm: true, criadoPor: true, createdAt: true } }),
   ]);
   return NextResponse.json({ data: { config, naturezas, tabelas, condicoes, terminais } });
 }
