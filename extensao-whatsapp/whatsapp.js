@@ -56,7 +56,12 @@
     const legenda = await esperar(() => window.PDV_SELETORES.legendaDoAnexo(), 10000);
     if (!legenda) return;
     legenda.focus();
-    document.execCommand("insertText", false, a.texto);
+    // Colar como texto mantém as quebras de linha (insertText as perdia na legenda).
+    const dtTexto = new DataTransfer();
+    dtTexto.setData("text/plain", a.texto);
+    legenda.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dtTexto, bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    if (!legenda.textContent.trim()) document.execCommand("insertText", false, a.texto);
   }
 
   let faixa = null;

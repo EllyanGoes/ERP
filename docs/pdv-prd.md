@@ -152,4 +152,5 @@ Programa de Windows (`central/`, Go sem dependências) que um computador da loja
 - Botões de WhatsApp no verde da marca (`shared/WhatsAppIcone` + `BOTAO_WHATSAPP`).
 - Expedição: coluna Pedido no padrão da lista (PV em negrito, código do aparelho embaixo).
 - 18/12: tipo de frete OBRIGATÓRIO (sem "Automático"; a tabela automática usa entrega→CIF só como prévia até escolher). Frete CIF exige endereço de entrega (rua, número, bairro, cidade, UF) — bloqueia Finalizar e Salvar orçamento. Consulta do cliente em abas (Títulos em aberto / Últimos pedidos).
+- 18/12: endereços de entrega do cliente (`ClienteEndereco`, migração aditiva 20261218190000): cadastro do ERP › Endereços de entrega; no PDV, aba Transporte lista principal + extras para escolher, "Outro endereço" digita e pode "Guardar no cadastro" (dedupe por rua+número+cidade). Extensão 1.2.2: Buscar cliente no painel; legenda do PDF mantém as quebras de linha (cola como texto).
 

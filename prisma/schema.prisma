@@ -379,6 +379,8 @@ model Cliente {
 
   contratos Contrato[]
   asaas     ClienteAsaas[]
+  /// Endereços de entrega além do principal (obras, filiais): o PDV escolhe um no CIF.
+  enderecos ClienteEndereco[]
 
   @@index([cpfCnpj])
   @@index([status])
@@ -8456,3 +8458,27 @@ model PdvTurnoMovimento {
 
   @@index([turnoId])
 }
+
+/// Endereço de entrega do cliente (além do principal do cadastro). Compartilhado
+/// no grupo, como o cliente. Excluir só inativa (pedidos antigos guardam o texto).
+model ClienteEndereco {
+  id          String   @id @default(cuid())
+  clienteId   String
+  cliente     Cliente  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  apelido     String?
+  cep         String?
+  logradouro  String
+  numero      String?
+  complemento String?
+  bairro      String?
+  cidade      String?
+  estado      String?
+  referencia  String?
+  ativo       Boolean  @default(true)
+  criadoPor   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([clienteId])
+}
+

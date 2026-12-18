@@ -1228,7 +1228,8 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
         </div>
         {abaPedido === "endereco" && operacao !== "DEVOLUCAO" && (
           <AbaTransporte tipoFrete={tipoFreteEsc} mudarTipo={setTipoFreteEsc} transportadora={transportadora} mudarTransportadora={setTransportadora}
-            freteTxt={freteTxt} mudarFrete={setFreteTxt} cobraFrete={cobraFrete} temEntrega={temEntrega} endereco={endereco} mudarEndereco={setEndereco} />
+            freteTxt={freteTxt} mudarFrete={setFreteTxt} cobraFrete={cobraFrete} temEntrega={temEntrega} endereco={endereco} mudarEndereco={setEndereco}
+            clienteId={consumidor ? null : clienteId} conectado={conectado} />
         )}
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex flex-wrap items-center gap-4">
@@ -1393,7 +1394,9 @@ const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","P
 
 /** Aba Endereço do pedido: onde entregar. Em branco = o endereço do cadastro do cliente. */
 /** Aba Transporte: tipo de frete, transportadora, valor do frete e endereço de entrega. */
-function AbaTransporte({ tipoFrete, mudarTipo, transportadora, mudarTransportadora, freteTxt, mudarFrete, cobraFrete, temEntrega, endereco, mudarEndereco }: {
+function AbaTransporte({ tipoFrete, mudarTipo, transportadora, mudarTransportadora, freteTxt, mudarFrete, cobraFrete, temEntrega, endereco, mudarEndereco, clienteId, conectado }: {
+  /** null = consumidor final (sem endereços cadastrados). */
+  clienteId: string | null; conectado: boolean;
   /** "" = ainda não escolhido (obrigatório). */
   tipoFrete: PdvTipoFrete | ""; mudarTipo: (t: PdvTipoFrete | "") => void; transportadora: string; mudarTransportadora: (v: string) => void;
   freteTxt: string; mudarFrete: (v: string) => void; cobraFrete: boolean; temEntrega: boolean; endereco: PdvEndereco; mudarEndereco: (e: PdvEndereco) => void;
@@ -1421,14 +1424,83 @@ function AbaTransporte({ tipoFrete, mudarTipo, transportadora, mudarTransportado
           {!cobraFrete && <span className="block text-xs font-normal text-muted-foreground">{temEntrega ? "Só no CIF." : "Só com item para entrega."}</span>}
         </label>
       </div>
-      <AbaEndereco endereco={endereco} mudar={mudarEndereco} temEntrega={temEntrega} obrigatorio={tipoFrete === "CIF"} />
+      <AbaEndereco endereco={endereco} mudar={mudarEndereco} temEntrega={temEntrega} obrigatorio={tipoFrete === "CIF"} clienteId={clienteId} conectado={conectado} />
     </div>
   );
 }
 
 const ENDERECO_OBRIGATORIO = ["logradouro", "numero", "bairro", "cidade", "estado"] as const;
 
-function AbaEndereco({ endereco, mudar, temEntrega, obrigatorio }: { endereco: PdvEndereco; mudar: (e: PdvEndereco) => void; temEntrega: boolean; obrigatorio: boolean }) {
+type EnderecoDoCliente = { id: string; principal: boolean; apelido: string | null } & { [K in keyof PdvEndereco]-?: string | null };
+const chaveEnd = (e: { logradouro?: string | null; numero?: string | null; cidade?: string | null }) =>
+  [e.logradouro, e.numero, e.cidade].map((x) => semAcento((x ?? "").trim().replace(/\s+/g, " "))).join("|");
+const linhaEnd = (e: EnderecoDoCliente) =>
+  [[e.logradouro, e.numero].filter(Boolean).join(", "), e.complemento, e.bairro, [e.cidade, e.estado].filter(Boolean).join("/")].filter(Boolean).join(" · ");
+
+/** Endereços cadastrados do cliente (principal + obras/filiais) para escolher; "Outro endereço" digita e pode guardar no cadastro. */
+function EscolhaEndereco({ clienteId, conectado, endereco, mudar }: { clienteId: string; conectado: boolean; endereco: PdvEndereco; mudar: (e: PdvEndereco) => void }) {
+  const [lista, setLista] = useState<EnderecoDoCliente[] | null>(null);
+  const [outro, setOutro] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    setLista(null); setMsg("");
+    if (!conectado) return;
+    void chamar(`/api/pdv/clientes/${encodeURIComponent(clienteId)}/enderecos`).then(async (r) => {
+      const j = r?.ok ? await r.json().catch(() => null) : null;
+      if (vivo) setLista(j?.data ?? []);
+    });
+    return () => { vivo = false; };
+  }, [clienteId, conectado]);
+
+  const atual = chaveEnd(endereco);
+  const escolhido = lista?.find((e) => atual !== "||" && chaveEnd(e) === atual) ?? null;
+  const usar = (e: EnderecoDoCliente) => {
+    setOutro(false); setMsg("");
+    mudar({ cep: e.cep ?? "", logradouro: e.logradouro ?? "", numero: e.numero ?? "", complemento: e.complemento ?? "", bairro: e.bairro ?? "", cidade: e.cidade ?? "", estado: e.estado ?? "", referencia: e.referencia ?? "" });
+  };
+  async function guardar() {
+    setGuardando(true); setMsg("");
+    const r = await chamar(`/api/pdv/clientes/${encodeURIComponent(clienteId)}/enderecos`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(endereco) });
+    const j = r ? await r.json().catch(() => null) : null;
+    setGuardando(false);
+    if (!r?.ok) { setMsg(j?.error ?? "Sem internet: o endereço não foi guardado."); return; }
+    setLista((l) => (l && !l.some((x) => x.id === j.data.id) ? [...l, j.data] : l)); setOutro(false);
+    setMsg("Endereço guardado no cadastro do cliente.");
+  }
+
+  if (!conectado) return <p className="text-sm text-muted-foreground">Sem internet: os endereços cadastrados do cliente aparecem quando o aparelho conectar. Dá para digitar abaixo.</p>;
+  if (!lista) return <p className="text-sm text-muted-foreground">Buscando os endereços do cliente…</p>;
+  const digitando = outro || (!escolhido && atual !== "||");
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-semibold">Endereço de entrega</p>
+      <div role="radiogroup" aria-label="Endereço de entrega" className="grid gap-2 sm:grid-cols-2">
+        {lista.map((e) => (
+          <button key={e.id} type="button" role="radio" aria-checked={escolhido?.id === e.id && !outro} onClick={() => usar(e)}
+            className={cn("rounded-lg border px-3 py-2 text-left text-sm", escolhido?.id === e.id && !outro ? "border-primary bg-blue-50 ring-1 ring-primary dark:bg-blue-500/10" : "border-border hover:bg-muted")}>
+            <span className="block font-semibold">{e.apelido || (e.principal ? "Endereço do cadastro" : "Endereço de entrega")}</span>
+            <span className="block text-muted-foreground">{linhaEnd(e)}</span>
+          </button>
+        ))}
+        <button type="button" role="radio" aria-checked={digitando} onClick={() => { setOutro(true); setMsg(""); if (escolhido) mudar({}); }}
+          className={cn("rounded-lg border border-dashed px-3 py-2 text-left text-sm", digitando ? "border-primary bg-blue-50 ring-1 ring-primary dark:bg-blue-500/10" : "border-border hover:bg-muted")}>
+          <span className="block font-semibold">Outro endereço</span>
+          <span className="block text-muted-foreground">Digitar abaixo{lista.length === 0 ? " (o cliente não tem endereço cadastrado)" : ""}.</span>
+        </button>
+      </div>
+      {digitando && endereco.logradouro?.trim() && (
+        <button type="button" disabled={guardando} onClick={() => void guardar()} className="text-sm font-semibold text-primary hover:underline disabled:opacity-60">
+          {guardando ? "Guardando…" : "Guardar este endereço no cadastro do cliente"}
+        </button>
+      )}
+      {msg && <p role="status" className="text-sm text-muted-foreground">{msg}</p>}
+    </div>
+  );
+}
+
+function AbaEndereco({ endereco, mudar, temEntrega, obrigatorio, clienteId, conectado }: { endereco: PdvEndereco; mudar: (e: PdvEndereco) => void; temEntrega: boolean; obrigatorio: boolean; clienteId: string | null; conectado: boolean }) {
   const exigido = (chave: keyof PdvEndereco) => obrigatorio && (ENDERECO_OBRIGATORIO as readonly string[]).includes(chave);
   const campo = (rotulo: string, chave: keyof PdvEndereco, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, classe = "") => {
     const vazio = exigido(chave) && !(endereco[chave] ?? "").trim();
@@ -1440,6 +1512,7 @@ function AbaEndereco({ endereco, mudar, temEntrega, obrigatorio }: { endereco: P
   };
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-4">
+      {clienteId && <EscolhaEndereco clienteId={clienteId} conectado={conectado} endereco={endereco} mudar={mudar} />}
       <p className="text-sm text-muted-foreground">
         {obrigatorio ? <span className="font-semibold text-foreground">Frete CIF: o endereço de entrega é obrigatório.</span>
           : <>{temEntrega ? "Onde entregar os itens marcados como Entrega." : "Só precisa se algum item for para entrega."} Em branco, a entrega vai para o endereço do cadastro do cliente.</>}

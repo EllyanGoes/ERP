@@ -45,7 +45,8 @@ function limparCliente() {
 }
 
 function atualizarBotao() {
-  const ok = !!contato && contato.aberta && !contato.grupo;
+  // Cliente escolhido (pela conversa ou pela busca) basta para abrir o pedido.
+  const ok = !!cliente || (!!contato && contato.aberta && !contato.grupo);
   $("fazer-pedido").disabled = !ok;
   $("fazer-pedido").textContent = cliente ? `Fazer pedido para ${cliente.nome}` : "Fazer pedido ou orçamento no PDV";
   $("aviso-pedido").textContent = !ok
@@ -55,21 +56,23 @@ function atualizarBotao() {
       : "Abre o PDV com o nome e o telefone. Lá dá para escolher o cadastro ou cadastrar o cliente.";
 }
 
-async function buscar({ clienteId = null } = {}) {
+async function buscar({ clienteId = null, busca = "" } = {}) {
   const seq = ++pedidoSeq;
   limparCliente();
   atualizarBotao();
-  if (!contato || !contato.aberta) { estado(""); return; }
-  if (contato.grupo) { estado("Conversa de grupo: abra a conversa de uma pessoa."); return; }
+  // Busca digitada ou cadastro escolhido na lista: vale mesmo sem conversa aberta.
+  const livre = !!busca || !!clienteId;
+  if (!livre && (!contato || !contato.aberta)) { estado(""); return; }
+  if (!livre && contato.grupo) { estado("Conversa de grupo: abra a conversa de uma pessoa."); return; }
   const telefone = $("telefone").value.replace(/\D/g, "");
-  if (!telefone && !contato.nome) { estado(""); return; }
+  if (!livre && !telefone && !contato.nome) { estado(""); return; }
   estado("Procurando no ERP…");
   const erp = await erpAtual();
   let res;
   try {
     res = await fetch(`${erp}/api/pdv/extensao/contato`, {
       method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ telefone, nome: contato.nome, clienteId }),
+      body: JSON.stringify({ telefone, nome: contato?.nome || "", clienteId, busca: busca || null }),
     });
   } catch {
     if (seq === pedidoSeq) estado("Sem conexão com o ERP. Confira a internet.", { perigo: true });
@@ -118,11 +121,11 @@ function mostrar(d) {
       if (p.id) c4.append(botaoPdf(p));
     }
   } else if (d.outros.length === 0) {
-    estado("Não é cliente nesta empresa. Dá para cadastrar no PDV, ao fazer o pedido.");
+    estado(d.busca ? "Nenhum cliente encontrado. Cliente novo: faça o pedido e cadastre no PDV." : "Não é cliente nesta empresa. Dá para cadastrar no PDV, ao fazer o pedido.");
   }
 
   $("bloco-outros").hidden = d.outros.length === 0;
-  $("t-outros").textContent = cliente ? "Ou é algum destes?" : "É algum destes?";
+  $("t-outros").textContent = d.busca ? "Encontrados: escolha o cliente" : cliente ? "Ou é algum destes?" : "É algum destes?";
   const ul = $("outros");
   ul.replaceChildren();
   for (const o of d.outros) {
@@ -169,6 +172,12 @@ function receberContato(c) {
 }
 
 $("form-tel").addEventListener("submit", (e) => { e.preventDefault(); buscar(); });
+$("form-busca").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("busca").value.trim();
+  if (q.length < 2) { estado("Digite ao menos 2 letras ou números para buscar."); return; }
+  buscar({ busca: q });
+});
 
 $("fazer-pedido").addEventListener("click", async () => {
   const b = $("fazer-pedido");
