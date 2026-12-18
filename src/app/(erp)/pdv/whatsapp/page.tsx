@@ -225,13 +225,13 @@ function BaixarExtensao({ aberto, fechar }: { aberto: boolean; fechar: () => voi
           <Download className="h-4 w-4" />Baixar extensão{versao ? ` (versão ${versao})` : ""}
         </a>
         <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-          <li>Descompacte o arquivo numa pasta fixa (ex.: Documentos). Não apague nem mova a pasta depois.</li>
+          <li>Descompacte o arquivo numa pasta fixa (ex.: Documentos). Ela se chama <b>pdv-whatsapp</b>. Não apague nem mova a pasta depois.</li>
           <li>No Chrome, abra <code className="rounded bg-muted px-1">chrome://extensions</code> e ligue <b>Modo do desenvolvedor</b>.</li>
-          <li>Clique em <b>Carregar sem compactação</b> e escolha a pasta <b>pdv-whatsapp</b>.</li>
+          <li>Clique em <b>Carregar sem compactação</b> e escolha a pasta que tem o arquivo <b>manifest.json</b> dentro (se aparecer uma pasta pdv-whatsapp dentro da outra, escolha a de dentro).</li>
           <li>Fixe a extensão na barra, entre no ERP neste Chrome e abra o WhatsApp Web.</li>
         </ol>
         <p className="rounded-lg bg-warning/15 p-3 text-sm">
-          <b>Toda vez que o WhatsApp Web mudar</b>, a extensão precisa ser atualizada: baixe de novo aqui, substitua os arquivos da pasta e clique em recarregar na extensão em <code>chrome://extensions</code>.
+          <b>Toda vez que o WhatsApp Web mudar</b>, a extensão precisa ser atualizada: baixe de novo aqui, copie os arquivos novos por cima dos da pasta que o Chrome usa (a que tem o manifest.json) e clique em recarregar na extensão em <code>chrome://extensions</code>. Se aparecer &quot;O arquivo de manifesto está faltando&quot;, a pasta escolhida não tem o manifest.json: remova a extensão e carregue de novo a pasta certa.
         </p>
       </DialogContent>
     </Dialog>

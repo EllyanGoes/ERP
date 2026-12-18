@@ -15,7 +15,10 @@ try {
   const arquivos = {};
   for (const nome of readdirSync(origem)) {
     if (nome.startsWith(".")) continue;
-    arquivos[`pdv-whatsapp/${nome}`] = new Uint8Array(readFileSync(path.join(origem, nome)));
+    // Arquivos na raiz do zip: o "Extrair tudo" do Windows e o Utilitário de
+    // Compactação do Mac já criam a pasta pdv-whatsapp; com pasta dentro do zip
+    // ficava pdv-whatsapp/pdv-whatsapp e o Chrome não achava o manifest.json.
+    arquivos[nome] = new Uint8Array(readFileSync(path.join(origem, nome)));
   }
   mkdirSync(path.dirname(destino), { recursive: true });
   writeFileSync(destino, zipSync(arquivos, { level: 9 }));
