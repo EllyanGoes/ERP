@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
     central: await centralDaLoja(empresaId),
     terminal: { id: t.terminal.id, numero: t.terminal.numero, nome: t.terminal.nome },
     empresa: {
-      razaoSocial: empresa.razaoSocial, nomeFantasia: empresa.nomeFantasia, cnpj: empresa.cnpj,
+      id: empresa.id, razaoSocial: empresa.razaoSocial, nomeFantasia: empresa.nomeFantasia, cnpj: empresa.cnpj,
       logradouro: empresa.logradouro, numero: empresa.numero, bairro: empresa.bairro,
       cidade: empresa.cidade, estado: empresa.estado, telefone: empresa.telefone,
     },

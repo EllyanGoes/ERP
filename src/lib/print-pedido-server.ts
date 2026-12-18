@@ -23,7 +23,7 @@ type PedidoParaPrint = {
   valorFrete: unknown;
   valorTotal: unknown;
   cliente: { razaoSocial: string; nomeFantasia: string | null; cpfCnpj: string | null } & Endereco;
-  empresa: ({ razaoSocial: string; nomeFantasia: string | null; cnpj: string | null } & Endereco) | null;
+  empresa: ({ id?: string; razaoSocial: string; nomeFantasia: string | null; cnpj: string | null } & Endereco) | null;
   itens: Array<{
     quantidade: unknown; precoUnitario: unknown; valorDesconto: unknown; valorTotal: unknown;
     item: { codigo: string; descricao: string; unidadeMedida: string | null; unidade: { sigla: string } | null };
@@ -56,6 +56,7 @@ export function pedidoPrintData(pedido: PedidoParaPrint): PedidoPrintData {
     },
     empresa: pedido.empresa
       ? {
+          id: pedido.empresa.id,
           razaoSocial: pedido.empresa.razaoSocial,
           nomeFantasia: pedido.empresa.nomeFantasia,
           cnpj: pedido.empresa.cnpj,
