@@ -107,7 +107,7 @@ function NovoCredito({ clienteId, turnoId, noCaixa, feito }: { clienteId: string
 
   useEffect(() => {
     fetch("/api/suprimentos/formas-pagamento").then((r) => r.json()).then((j) => setFormas((Array.isArray(j) ? j : j.data ?? []).filter((x: { tipo?: string; ativo?: boolean }) => x.ativo !== false && !x.tipo?.startsWith("CARTAO")))).catch(() => {});
-    fetch("/api/financeiro/contas").then((r) => r.json()).then((j) => setContas((j.data ?? []).filter((c: { ativo?: boolean; compensacao?: boolean; tipo?: string }) => c.ativo !== false && !c.compensacao && c.tipo !== "CARTAO"))).catch(() => {});
+    fetch("/api/financeiro/contas").then((r) => r.json()).then((j) => setContas((j.data ?? []).filter((c: { ativo?: boolean; compensacao?: boolean; tipo?: string }) => c.ativo !== false && !c.compensacao))).catch(() => {});
   }, []);
 
   function escolherForma(nome: string) {

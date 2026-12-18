@@ -32,7 +32,8 @@
       "feat/pdv-whatsapp-orcamento": false,
       "fix/pdv-seguranca": false,
       "fix/pdv-uso": false,
-      "fix/pdv-foco-novo-pedido": false
+      "fix/pdv-foco-novo-pedido": false,
+      "fix/pdv-pix-conta-cartao": false
     }
   },
   "crons": [

@@ -234,13 +234,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         maquinetaId: null as string | null,
       }] : []);
 
-  // A conta de destino é da EMPRESA DA VENDA, ativa e não é conta de cartão
-  // (essa só entra pela maquineta). O id vem do aparelho: confere aqui.
+  // A conta de destino é da EMPRESA DA VENDA e está ativa. O id vem do
+  // aparelho: confere aqui. Conta de maquininha (tipo CARTAO) vale: o Pix da
+  // loja cai nela.
   {
     const ids = Array.from(new Set(linhas.filter((l) => l.valor > 0 && !l.maquinetaId).map((l) => l.contaBancariaId)));
     if (ids.length > 0) {
       const validas = await prisma.contaBancaria.findMany({
-        where: { id: { in: ids }, empresaId: pedido.empresaId, ativo: true, tipo: { not: "CARTAO" } }, select: { id: true },
+        where: { id: { in: ids }, empresaId: pedido.empresaId, ativo: true }, select: { id: true },
       });
       if (validas.length !== ids.length) {
         return NextResponse.json({ error: "A conta de destino do recebimento não é desta empresa ou está inativa. Escolha outra conta." }, { status: 422 });
