@@ -120,6 +120,28 @@ export async function prepararPedidoPdv(p: BasePedido, quem: SessionPayload, emp
   const cpfNota = p.clienteId === CONSUMIDOR_FINAL_ID && p.cpfNota ? soDigitos(p.cpfNota) : "";
   if (cpfNota && !documentoValido(cpfNota)) return erro("CPF ou CNPJ da nota inválido.", 422);
   if (p.recebimento?.documentoFiscal === "NFE" && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("NF-e exige cliente cadastrado. Use NFC-e.", 422);
+  // Unitário fora da escala (preço do milheiro digitado na unidade UN, compensado
+  // por um desconto gigante — PV-0741/PV-0744): o total está certo, o unitário não.
+  // Aparelho desatualizado passa da trava da tela; aqui reescreve a linha com o
+  // preço da tabela e o desconto real, mantendo o total exato. Sem desconto que
+  // compense (total também fora da escala), recusa — a não ser já recebido.
+  for (const l of p.itens) {
+    const it = itens.find((x) => x.id === l.itemId)!;
+    const tab = precos.get(l.itemId) ?? { preco: decimalToNumber(it.precoVenda), descontoPct: 0 };
+    const tabUn = round2(tab.preco * (1 - tab.descontoPct / 100));
+    if (!(tabUn > 0) || l.precoUnitario <= tabUn * 10) continue;
+    const totalLinha = round2(calcularLinha(l).valorTotal - round2(l.desconto));
+    const liquidoUn = totalLinha / l.quantidade;
+    if (liquidoUn > tabUn * 10) {
+      if (!p.recebimento) return erro(`Unitário de "${it.descricao}" (${l.precoUnitario.toFixed(2).replace(".", ",")}) é mais de 10 vezes a tabela. Confira a unidade.`, 422);
+      continue;
+    }
+    if (liquidoUn <= tabUn) {
+      l.precoUnitario = tabUn; l.descontoPct = 0; l.desconto = round2(round2(tabUn * l.quantidade) - totalLinha);
+    } else {
+      l.precoUnitario = liquidoUn; l.descontoPct = 0; l.desconto = 0;
+    }
+  }
   const subtotal = totalDasLinhas(p.itens);
   const desconto = round2(p.desconto);
   const cheias = p.itens.map(calcularLinha);

@@ -104,8 +104,8 @@ const OPERACOES: { value: Operacao; label: string }[] = [
 ];
 const TIPOS_FRETE: { value: PdvTipoFrete; label: string; dica: string }[] = [
   { value: "SEM", label: "Sem frete", dica: "Sem frete." },
-  { value: "CIF", label: "CIF · entrega", dica: "Nós entregamos: endereço de entrega obrigatório e frete cobrado no pedido." },
-  { value: "FOB", label: "FOB · retirada", dica: "O cliente retira na empresa: sem endereço nem frete." },
+  { value: "CIF", label: "CIF · entrega", dica: "Nós entregamos: os itens vão para Entrega, endereço obrigatório e frete cobrado no pedido." },
+  { value: "FOB", label: "FOB · retirada", dica: "O cliente retira: os itens vão para Retira no depósito (Leva agora continua), sem endereço nem frete." },
 ];
 const COR_SAIDA: Record<PdvSaida, string> = { AGORA: "bg-slate-400", DEPOSITO: "bg-blue-600", ENTREGA: "bg-green-600" };
 // À vista recebe na hora; a prazo só prevê a forma (o título nasce no faturamento).
@@ -872,8 +872,17 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   function mudarOperacao(o: Operacao) {
     setOperacao(o);
     const padrao = dados.saidaPadrao ?? "DEPOSITO";
-    if (o === "ENTREGA") setLinhas((ls) => ls.map((l) => (l.saida === padrao ? { ...l, saida: "ENTREGA" } : l)));
-    if (o === "BALCAO") setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? { ...l, saida: padrao } : l)));
+    if (o === "ENTREGA") { setLinhas((ls) => ls.map((l) => (l.saida === padrao ? { ...l, saida: "ENTREGA" } : l))); setTipoFreteEsc("CIF"); }
+    if (o === "BALCAO") {
+      setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? { ...l, saida: padrao } : l)));
+      if (tipoFreteEsc === "CIF") { setTipoFreteEsc("FOB"); setEndereco({}); setFreteTxt(""); setTransportadora(""); }
+    }
+  }
+  /** Frete e saída andam juntos: CIF = entregamos (itens em Entrega); FOB = o cliente retira (itens no depósito). */
+  function mudarTipoFrete(t: PdvTipoFrete | "") {
+    setTipoFreteEsc(t);
+    if (t === "CIF") { setOperacao("ENTREGA"); setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? l : { ...l, saida: "ENTREGA" }))); }
+    if (t === "FOB") { setOperacao("BALCAO"); setLinhas((ls) => ls.map((l) => (l.saida === "ENTREGA" ? { ...l, saida: "DEPOSITO" } : l))); }
   }
   // Atalhos do pedido (só com a tela do pedido à vista): F4 quantidade, F8
   // produto, F9 cliente, Ctrl+Delete tira o último item. F10 finaliza (global).
@@ -1228,7 +1237,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
         {consultando && <ConsultaProduto dados={dados} produto={consultando} tabelaId={tabelaId} clienteId={clienteId} clienteNome={cliente?.nome ?? "o cliente"} conectado={conectado} fechar={() => setConsultando(null)} />}
         </div>
         {abaPedido === "endereco" && operacao !== "DEVOLUCAO" && (
-          <AbaTransporte tipoFrete={tipoFreteEsc} mudarTipo={setTipoFreteEsc} transportadora={transportadora} mudarTransportadora={setTransportadora}
+          <AbaTransporte tipoFrete={tipoFreteEsc} mudarTipo={mudarTipoFrete} transportadora={transportadora} mudarTransportadora={setTransportadora}
             freteTxt={freteTxt} mudarFrete={setFreteTxt} cobraFrete={cobraFrete} temEntrega={temEntrega} endereco={endereco} mudarEndereco={setEndereco}
             clienteId={consumidor ? null : clienteId} conectado={conectado} />
         )}
