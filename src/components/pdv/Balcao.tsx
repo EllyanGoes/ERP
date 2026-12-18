@@ -849,11 +849,16 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   const credito = usaCredito && !prazo ? round2(Math.min(maximo, creditoTxt ? parseDecimal(creditoTxt) || 0 : maximo)) : 0;
   const resto = round2(total - credito);
   const formaResto = resto > 0 ? forma : "";
+  // Tipo de frete é obrigatório (escolha do vendedor); no CIF, o endereço de entrega também.
+  const enderecoCif = tipoFreteEsc === "CIF" && ENDERECO_OBRIGATORIO.some((k) => !(endereco[k] ?? "").trim());
+  const faltaTransporte = !tipoFreteEsc ? "Escolha o tipo de frete na aba Transporte."
+    : enderecoCif ? "Frete CIF: preencha o endereço de entrega (rua, número, bairro, cidade e UF) na aba Transporte." : "";
   const falta =
     !dados.configurado ? "O gerente precisa definir os padrões em PDV › Configuração do PDV." :
     linhas.length === 0 ? "" :
     vendedores.length > 0 && !vendedorId ? "Escolha o vendedor do pedido." :
     linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos." :
+    faltaTransporte ? faltaTransporte :
     avisoDesconto ? avisoDesconto :
     prazo && consumidor ? "Para vender a prazo, escolha um cliente cadastrado." :
     prazo && ehClienteNovo(clienteId) ? "Este cliente ainda não chegou ao ERP. A prazo, só depois que a internet voltar." :
@@ -1017,6 +1022,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   /** Salva como orçamento (validade de 7 dias), imprime e limpa a tela. */
   async function salvarOrcamento() {
     if (linhas.length === 0 || salvando) return;
+    if (faltaTransporte) { setErro(faltaTransporte); setAbaPedido("endereco"); return; }
     setSalvando(true); setErro("");
     try {
       const agora = new Date();
@@ -1221,7 +1227,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
         {consultando && <ConsultaProduto dados={dados} produto={consultando} tabelaId={tabelaId} clienteId={clienteId} clienteNome={cliente?.nome ?? "o cliente"} conectado={conectado} fechar={() => setConsultando(null)} />}
         </div>
         {abaPedido === "endereco" && operacao !== "DEVOLUCAO" && (
-          <AbaTransporte tipoFrete={tipoFrete} automatico={!tipoFreteEsc} mudarTipo={setTipoFreteEsc} transportadora={transportadora} mudarTransportadora={setTransportadora}
+          <AbaTransporte tipoFrete={tipoFreteEsc} mudarTipo={setTipoFreteEsc} transportadora={transportadora} mudarTransportadora={setTransportadora}
             freteTxt={freteTxt} mudarFrete={setFreteTxt} cobraFrete={cobraFrete} temEntrega={temEntrega} endereco={endereco} mudarEndereco={setEndereco} />
         )}
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
@@ -1253,9 +1259,10 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
             // O que se corrige na tela do pedido é avisado aqui, antes do popup.
             const antes = vendedores.length > 0 && !vendedorId ? "Escolha o vendedor do pedido."
               : linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos."
+              : faltaTransporte ? faltaTransporte
               : temEntrega && consumidor ? "Para entregar, escolha um cliente cadastrado (com endereço)." : "";
             setErro(antes); setPerguntar(false);
-            if (antes) { if (temEntrega && consumidor) document.getElementById("trocar-cliente")?.focus(); return; }
+            if (antes) { if (faltaTransporte) setAbaPedido("endereco"); else if (temEntrega && consumidor) document.getElementById("trocar-cliente")?.focus(); return; }
             setFinalizando(true);
           }} className={cn(PRIMARIO, "min-h-14 min-w-64 text-lg")}>
           {alterando ? "Salvar alteração" : "Finalizar pedido"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
@@ -1386,23 +1393,23 @@ const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","P
 
 /** Aba Endereço do pedido: onde entregar. Em branco = o endereço do cadastro do cliente. */
 /** Aba Transporte: tipo de frete, transportadora, valor do frete e endereço de entrega. */
-function AbaTransporte({ tipoFrete, automatico, mudarTipo, transportadora, mudarTransportadora, freteTxt, mudarFrete, cobraFrete, temEntrega, endereco, mudarEndereco }: {
-  tipoFrete: PdvTipoFrete; automatico: boolean; mudarTipo: (t: PdvTipoFrete | "") => void; transportadora: string; mudarTransportadora: (v: string) => void;
+function AbaTransporte({ tipoFrete, mudarTipo, transportadora, mudarTransportadora, freteTxt, mudarFrete, cobraFrete, temEntrega, endereco, mudarEndereco }: {
+  /** "" = ainda não escolhido (obrigatório). */
+  tipoFrete: PdvTipoFrete | ""; mudarTipo: (t: PdvTipoFrete | "") => void; transportadora: string; mudarTransportadora: (v: string) => void;
   freteTxt: string; mudarFrete: (v: string) => void; cobraFrete: boolean; temEntrega: boolean; endereco: PdvEndereco; mudarEndereco: (e: PdvEndereco) => void;
 }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 rounded-xl border border-border bg-card p-4 md:grid-cols-[auto_minmax(0,1fr)_10rem]">
         <div className="space-y-1.5">
-          <p className="text-sm font-semibold">Tipo de frete {automatico && <span className="font-normal text-muted-foreground">(automático)</span>}</p>
+          <p className={cn("text-sm font-semibold", !tipoFrete && "text-danger")}>Tipo de frete <span aria-hidden>*</span><span className="sr-only">(obrigatório)</span></p>
           <div role="radiogroup" aria-label="Tipo de frete" className="flex gap-1">
             {TIPOS_FRETE.map((t) => (
               <button key={t.value} type="button" role="radio" aria-checked={tipoFrete === t.value} title={t.dica} onClick={() => mudarTipo(t.value)} className={cn(opcao(tipoFrete === t.value), "px-4")}>{t.label}</button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {TIPOS_FRETE.find((t) => t.value === tipoFrete)!.dica}
-            {!automatico && <> <button type="button" className="font-semibold text-primary hover:underline" onClick={() => mudarTipo("")}>Automático</button></>}
+          <p className={cn("text-xs", tipoFrete ? "text-muted-foreground" : "text-danger")}>
+            {tipoFrete ? TIPOS_FRETE.find((t) => t.value === tipoFrete)!.dica : "Obrigatório: escolha Sem frete, CIF ou FOB."}
           </p>
         </div>
         <label className="block space-y-1.5 text-sm font-semibold">Transportadora <span className="font-normal text-muted-foreground">(opcional)</span>
@@ -1414,21 +1421,28 @@ function AbaTransporte({ tipoFrete, automatico, mudarTipo, transportadora, mudar
           {!cobraFrete && <span className="block text-xs font-normal text-muted-foreground">{temEntrega ? "Só no CIF." : "Só com item para entrega."}</span>}
         </label>
       </div>
-      <AbaEndereco endereco={endereco} mudar={mudarEndereco} temEntrega={temEntrega} />
+      <AbaEndereco endereco={endereco} mudar={mudarEndereco} temEntrega={temEntrega} obrigatorio={tipoFrete === "CIF"} />
     </div>
   );
 }
 
-function AbaEndereco({ endereco, mudar, temEntrega }: { endereco: PdvEndereco; mudar: (e: PdvEndereco) => void; temEntrega: boolean }) {
-  const campo = (rotulo: string, chave: keyof PdvEndereco, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, classe = "") => (
-    <label className={cn("block space-y-1 text-sm font-semibold", classe)}>{rotulo}
-      <input value={endereco[chave] ?? ""} onChange={(e) => mudar({ ...endereco, [chave]: e.target.value })} className={cn(CAMPO, "h-11 font-normal")} {...extra} />
-    </label>
-  );
+const ENDERECO_OBRIGATORIO = ["logradouro", "numero", "bairro", "cidade", "estado"] as const;
+
+function AbaEndereco({ endereco, mudar, temEntrega, obrigatorio }: { endereco: PdvEndereco; mudar: (e: PdvEndereco) => void; temEntrega: boolean; obrigatorio: boolean }) {
+  const exigido = (chave: keyof PdvEndereco) => obrigatorio && (ENDERECO_OBRIGATORIO as readonly string[]).includes(chave);
+  const campo = (rotulo: string, chave: keyof PdvEndereco, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, classe = "") => {
+    const vazio = exigido(chave) && !(endereco[chave] ?? "").trim();
+    return (
+      <label className={cn("block space-y-1 text-sm font-semibold", classe)}>{rotulo}{exigido(chave) && <span aria-hidden className={vazio ? "text-danger" : undefined}> *</span>}
+        <input value={endereco[chave] ?? ""} required={exigido(chave)} aria-invalid={vazio || undefined} onChange={(e) => mudar({ ...endereco, [chave]: e.target.value })} className={cn(CAMPO, "h-11 font-normal", vazio && "border-danger")} {...extra} />
+      </label>
+    );
+  };
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-4">
       <p className="text-sm text-muted-foreground">
-        {temEntrega ? "Onde entregar os itens marcados como Entrega." : "Só precisa se algum item for para entrega."} Em branco, a entrega vai para o endereço do cadastro do cliente.
+        {obrigatorio ? <span className="font-semibold text-foreground">Frete CIF: o endereço de entrega é obrigatório.</span>
+          : <>{temEntrega ? "Onde entregar os itens marcados como Entrega." : "Só precisa se algum item for para entrega."} Em branco, a entrega vai para o endereço do cadastro do cliente.</>}
       </p>
       <div className="grid grid-cols-6 gap-3">
         {campo("CEP", "cep", { inputMode: "numeric", maxLength: 9 }, "col-span-3 sm:col-span-1")}
@@ -1437,8 +1451,8 @@ function AbaEndereco({ endereco, mudar, temEntrega }: { endereco: PdvEndereco; m
         {campo("Complemento", "complemento", { maxLength: 100 }, "col-span-3 sm:col-span-2")}
         {campo("Bairro", "bairro", { maxLength: 100 }, "col-span-6 sm:col-span-2")}
         {campo("Cidade", "cidade", { maxLength: 100 }, "col-span-4 sm:col-span-1")}
-        <div className="col-span-2 space-y-1 text-sm font-semibold sm:col-span-1">UF
-          <SelectMenu value={endereco.estado ?? ""} onChange={(v) => mudar({ ...endereco, estado: v })} placeholder="UF" title="UF" triggerClassName="h-11 w-full"
+        <div className="col-span-2 space-y-1 text-sm font-semibold sm:col-span-1">UF{obrigatorio && <span aria-hidden className={!endereco.estado ? "text-danger" : undefined}> *</span>}
+          <SelectMenu value={endereco.estado ?? ""} onChange={(v) => mudar({ ...endereco, estado: v })} placeholder="UF" title="UF" triggerClassName={cn("h-11 w-full", obrigatorio && !endereco.estado && "border-danger")}
             options={UFS.map((u) => ({ value: u, label: u }))} />
         </div>
         {campo("Referência e quem recebe", "referencia", { maxLength: 300, placeholder: "Ex.: obra ao lado do mercado, falar com Sr. João" }, "col-span-6")}
