@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
 import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
 import { buildPedidoEscPos, enviarPedidoWhatsApp, printPedidoA4, printPedidoTermicaDialog, type PedidoPrintData } from "@/lib/print-pedido";
+import { enviarPedidoWhatsAppPDF } from "@/lib/pdf-pedido";
 import { printEscPosUSB } from "@/lib/webusb-print";
 import { calcularLinha, descontarItem, descontoMaximo, diaSP, foraDoLimite, FORMA_CREDITO, ratearDesconto, round2, totalDasLinhas } from "@/lib/pdv/calculo";
 import {
@@ -869,7 +870,7 @@ function Venda({ dados, aviso, conectado, aoCriarCliente, wa, largarWa, turnoId,
           numero: "", status: "ORCAMENTO", dataEmissao: `${diaSP(agora)}T00:00:00.000Z`, condicaoPagamento: condicao?.nome ?? null, formaPagamento: forma || null,
           vendedor: vendedorNome, observacoes: [obs.trim(), `Válido até ${new Date(`${validoAte}T12:00:00`).toLocaleDateString("pt-BR")}. Preços sujeitos à confirmação no pedido.`].filter(Boolean).join("\n"),
           valorProdutos: totalItens, valorDesconto: 0, valorFrete: frete, valorTotal: total,
-          cliente: { razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: wa?.telefone ?? null },
+          cliente: { razaoSocial: cliente?.nome ?? "Consumidor final", nomeFantasia: null, cpfCnpj: cpfNota || null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: wa?.telefone || cliente?.fone || null },
           empresa: dados.empresa,
           itens: linhas.map((l, i) => {
             const c = calculo(l);
@@ -1564,6 +1565,15 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
   );
 }
 
+/**
+ * PDF A4 do pedido/orçamento pelo WhatsApp: no celular anexa direto (compartilhar);
+ * no computador baixa o PDF e abre o WhatsApp na conversa do cliente para anexar.
+ */
+async function pdfPeloWhatsApp(p: PedidoPrintData): Promise<string> {
+  try { await enviarPedidoWhatsAppPDF(p); return ""; }
+  catch (e) { return e instanceof Error ? `Não consegui gerar o PDF: ${e.message}` : "Não consegui gerar o PDF."; }
+}
+
 async function imprimir(p: PedidoPrintData) {
   try { await printEscPosUSB(buildPedidoEscPos(p, 48)); }
   catch { try { printPedidoTermicaDialog(p); } catch { /* "Imprimir de novo" continua na tela */ } }
@@ -1585,6 +1595,8 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
   const rec = pedido.envio.recebimento;
   const troco = rec ? trocoDe(rec, round2(pedido.total - pedido.envio.credito)) : 0;
   const faturado = pedido.envio.prazo && pedido.envio.faturar !== false; // "Não" = foi para o caixa faturar
+  const [enviandoPdf, setEnviandoPdf] = useState(false);
+  const [erroPdf, setErroPdf] = useState("");
   return (
     <Centro>
       <div className="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 sm:p-8">
@@ -1604,12 +1616,16 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={nova} className={cn(PRIMARIO, "min-h-12 flex-1")}>Novo pedido</button>
           <button type="button" onClick={() => imprimir(pedido.print)} className={cn(SECUNDARIO, "min-h-12")}>Imprimir de novo</button>
+          <button type="button" disabled={enviandoPdf} onClick={async () => { setEnviandoPdf(true); setErroPdf(await pdfPeloWhatsApp(pedido.print)); setEnviandoPdf(false); }} className={cn(SECUNDARIO, "min-h-12 gap-2")}>
+            <MessageCircle aria-hidden className="h-4 w-4" />{enviandoPdf ? "Gerando PDF…" : "PDF pelo WhatsApp"}
+          </button>
           {rec && emiteNoFiscal(rec.documentoFiscal) && enviado && pedido.idErp && pedido.numeroErp && (
             <a href={linkEmitirNota(pedido.idErp, pedido.numeroErp)} target="_blank" rel="noreferrer" className={cn(SECUNDARIO, "min-h-12 inline-flex items-center")}>
               Emitir NF-e no Fiscal
             </a>
           )}
         </div>
+        {erroPdf && <p role="alert" className="text-sm text-danger">{erroPdf}</p>}
       </div>
     </Centro>
   );
@@ -1645,6 +1661,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
 }) {
   const [indo, setIndo] = useState(false);
   const [excluindoOrc, setExcluindoOrc] = useState<PdvOrcamentoLocal | null>(null);
+  const [erroEnvio, setErroEnvio] = useState("");
   const hoje = diaSP(new Date());
   // Pedidos e orçamentos (os que ainda não viraram pedido) numa lista só, do mais novo.
   const linhas = [
@@ -1688,6 +1705,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
           </ul>
         </section>
       )}
+      {erroEnvio && <p role="alert" className="text-sm text-danger">{erroEnvio}</p>}
       {linhas.length === 0 && <p className="text-muted-foreground">Nenhum pedido neste aparelho ainda.</p>}
       {linhas.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
@@ -1705,7 +1723,7 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
             </thead>
             <tbody className="divide-y divide-border">
               {linhas.map((l) => l.tipo === "orcamento" ? (
-                <LinhaOrcamento key={l.o.chave} o={l.o} vencido={l.o.validoAte < hoje} abrir={abrirOrcamento} excluir={() => setExcluindoOrc(l.o)} />
+                <LinhaOrcamento key={l.o.chave} o={l.o} vencido={l.o.validoAte < hoje} abrir={abrirOrcamento} excluir={() => setExcluindoOrc(l.o)} erro={setErroEnvio} />
               ) : ((p) => (
                 <tr key={p.chave} className="cursor-pointer align-top hover:bg-muted/40" onClick={() => setDetalhe(p)}>
                   <th scope="row" className="whitespace-nowrap px-3 py-2 font-bold">{p.envio.numero}{p.numeroErp && <span className="block text-xs font-normal text-muted-foreground">{p.numeroErp}</span>}</th>
@@ -1726,6 +1744,10 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
                     <button type="button" className={cn(SECUNDARIO, "min-h-9 px-3 text-sm")} onClick={() => imprimir(p.print)}>Imprimir</button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger render={<button type="button" aria-label={`Mais ações do pedido ${p.envio.numero}`} className={cn(SECUNDARIO, "ml-2 min-h-9 w-9 px-0 align-middle")}><MoreHorizontal className="h-4 w-4" /></button>} />
+                      <DropdownMenuContent align="end"><MenuEnviar print={p.print} erro={setErroEnvio} /></DropdownMenuContent>
+                    </DropdownMenu>
                     {/* Venda com dinheiro já recebido não pode ser apagada do aparelho. */}
                     {p.situacao === "ERRO" && !p.envio.recebimento && (
                       <button type="button" className={cn(SECUNDARIO, "ml-2 min-h-9 px-3 text-sm text-danger")}
@@ -1754,8 +1776,19 @@ function PedidosDoAparelho({ pedidos, recebimentos, clientesNovos, tentar, exclu
   );
 }
 
+/** Itens de envio do menu ⋯ (pedido e orçamento). */
+function MenuEnviar({ print, erro }: { print: PedidoPrintData; erro: (m: string) => void }) {
+  return (
+    <>
+      <DropdownMenuItem onClick={async () => { erro(""); erro(await pdfPeloWhatsApp(print)); }}><MessageCircle className="mr-2 h-4 w-4" />Enviar PDF pelo WhatsApp</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => enviarPedidoWhatsApp(print)}><MessageCircle className="mr-2 h-4 w-4" />Enviar texto pelo WhatsApp</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => printPedidoA4(print)}><FileText className="mr-2 h-4 w-4" />PDF (salvar ou imprimir A4)</DropdownMenuItem>
+    </>
+  );
+}
+
 /** Orçamento na lista do aparelho: mesma linha dos pedidos, situação "Orçamento". */
-function LinhaOrcamento({ o, vencido, abrir, excluir }: { o: PdvOrcamentoLocal; vencido: boolean; abrir: (o: PdvOrcamentoLocal) => void; excluir: () => void }) {
+function LinhaOrcamento({ o, vencido, abrir, excluir, erro }: { o: PdvOrcamentoLocal; vencido: boolean; abrir: (o: PdvOrcamentoLocal) => void; excluir: () => void; erro: (m: string) => void }) {
   const validade = new Date(`${o.validoAte}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
   return (
     <tr className="cursor-pointer align-top hover:bg-muted/40" onClick={() => abrir(o)} title="Abrir o orçamento">
@@ -1777,8 +1810,7 @@ function LinhaOrcamento({ o, vencido, abrir, excluir }: { o: PdvOrcamentoLocal; 
           <DropdownMenu>
             <DropdownMenuTrigger render={<button type="button" aria-label={`Mais ações do orçamento ${o.numero}`} className={cn(SECUNDARIO, "min-h-9 w-9 px-0")}><MoreHorizontal className="h-4 w-4" /></button>} />
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => enviarPedidoWhatsApp(o.print)}><MessageCircle className="mr-2 h-4 w-4" />Enviar pelo WhatsApp</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => printPedidoA4(o.print)}><FileText className="mr-2 h-4 w-4" />PDF (folha A4)</DropdownMenuItem>
+              <MenuEnviar print={o.print} erro={erro} />
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={excluir}><Trash2 className="mr-2 h-4 w-4" />Excluir</DropdownMenuItem>
             </DropdownMenuContent>

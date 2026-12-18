@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
     db.cliente.findMany({
       where: { AND: [{ status: "ATIVO" }, whereClientesDasEmpresas([empresaId])] },
       orderBy: { razaoSocial: "asc" },
-      select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true },
+      select: { id: true, razaoSocial: true, nomeFantasia: true, cpfCnpj: true, celular: true, telefone: true },
     }),
     precosDoBalcao(config?.tabelaPrecoId ?? null),
     db.creditoCliente.groupBy({ by: ["clienteId"], where: { empresaId, status: "ATIVO" }, _sum: { valor: true, valorUsado: true } }),
@@ -132,6 +132,7 @@ export async function GET(req: NextRequest) {
       doc: c.cpfCnpj ? c.cpfCnpj.replace(/\D/g, "").slice(-4) || null : null,
       busca: [c.razaoSocial, c.nomeFantasia, c.cpfCnpj?.replace(/\D/g, "")].filter(Boolean).join(" "),
       credito: saldoDe.get(c.id) ?? 0,
+      fone: c.celular || c.telefone || null,
       ...(tabelaDe.has(c.id) ? { tabelaPrecoId: tabelaDe.get(c.id)!.tabelaPrecoId, tabelaEm: tabelaDe.get(c.id)!.em.toISOString() } : {}),
     })),
     atualizadoEm: new Date().toISOString(),
