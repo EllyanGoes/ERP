@@ -101,6 +101,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
       if (!res.ok) { setErro(j?.error ?? "Não foi possível faturar."); return; }
       soltarPedido(chaveDoPedido(p));
       setFaturado(j.data); setSel(null);
+      if (j.data?.aviso) setErro(j.data.aviso);
       void carregar();
     } catch { setErro("Sem internet. Faturar a prazo precisa de conexão."); }
     finally { setFaturando(false); }

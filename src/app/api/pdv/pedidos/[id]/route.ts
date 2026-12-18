@@ -10,7 +10,7 @@ import { temPermissao } from "@/lib/permissions";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/utils";
 import { round2 } from "@/lib/pdv/calculo";
-import { faturarPedidoPdv } from "@/lib/pdv/faturar";
+import { faturarPedidoPdv, type Faturado } from "@/lib/pdv/faturar";
 import { pedidoPrintData } from "@/lib/print-pedido-server";
 import { SO_EM_ABERTO, statusPedidoPdv } from "@/lib/pdv/status";
 import { baseSchema, enderecoEntrega, prepararPedidoPdv } from "@/lib/pdv/preparar-pedido";
@@ -146,8 +146,9 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   // A prazo com "Deseja faturar? Sim": fatura agora (gera o título).
   let falta: string | null = null;
   if (p.prazo && faturar) {
-    const f = await faturarPedidoPdv(atual.id, session.perfil).catch(() => ({ erro: "não foi possível faturar agora" }));
+    const f = await faturarPedidoPdv(atual.id, session.perfil).catch((): Faturado => ({ erro: "não foi possível faturar agora" }));
     if (f.erro) falta = `O pedido foi alterado, mas falta faturar no ERP: ${f.erro}.`;
+    else if (f.aviso) falta = f.aviso;
   }
   const novo = await db.pedidoVenda.findUnique({ where: { id: atual.id }, include: COM_TUDO });
   return NextResponse.json({ data: { id: atual.id, numero: atual.numero, aviso: [avisoFinal, falta].filter(Boolean).join(" ") || null, status: novo ? statusPedidoPdv(novo) : "ABERTO", print: novo ? pedidoPrintData(novo) : null } });
