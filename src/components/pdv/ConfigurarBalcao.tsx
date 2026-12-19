@@ -5,13 +5,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import ComboboxWithCreate from "@/components/shared/ComboboxWithCreate";
-import SelectMenu from "@/components/shared/SelectMenu";
 import { decimalToNumber, parseDecimal } from "@/lib/utils";
 import { temChave } from "@/lib/nav-menu";
 import { useSession } from "@/lib/session-context";
 import Aparelhos from "./Aparelhos";
+import AcessosApp from "./AcessosApp";
 
-type Opcao = { id: string; nome?: string; codigo?: string | null; descricao?: string };
+type Opcao = { semVencimento?: boolean; id: string; nome?: string; codigo?: string | null; descricao?: string };
 type Terminal = { id: string; numero: number; nome: string; ativo: boolean; ultimoAcessoEm: string | null };
 type Dados = {
   config: { naturezaFinanceiraId: string | null; naturezaRevendaId?: string | null; tabelaPrecoId: string | null; condicaoVistaId: string | null; condicaoPrazoId: string | null; permitePrazo: boolean; permiteCredito: boolean; modoPadrao?: string; saidaPadrao?: string; descontoMaxPct: unknown } | null;
@@ -22,7 +22,7 @@ const rotulo = (o: Opcao) => [o.codigo, o.nome ?? o.descricao].filter(Boolean).j
 
 export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void }) {
   const [d, setD] = useState<Dados | null>(null);
-  const [f, setF] = useState({ naturezaFinanceiraId: "", naturezaRevendaId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, saidaPadrao: "DEPOSITO", descontoMaxPct: "5" });
+  const [f, setF] = useState({ naturezaFinanceiraId: "", naturezaRevendaId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, condicaoCombinarId: "", condicaoEntregaId: "", appEstoquista: true, appMotorista: true, fotoObrigatoria: true, descontoMaxPct: "5" });
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const { user } = useSession();
@@ -37,7 +37,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     if (c) setF({
       naturezaFinanceiraId: c.naturezaFinanceiraId ?? "", naturezaRevendaId: c.naturezaRevendaId ?? "", tabelaPrecoId: c.tabelaPrecoId ?? "",
       condicaoVistaId: c.condicaoVistaId ?? "", condicaoPrazoId: c.condicaoPrazoId ?? "",
-      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, saidaPadrao: c.saidaPadrao === "AGORA" ? "AGORA" : "DEPOSITO", descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
+      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, condicaoCombinarId: c.condicaoCombinarId ?? "", condicaoEntregaId: c.condicaoEntregaId ?? "", appEstoquista: c.appEstoquista ?? true, appMotorista: c.appMotorista ?? true, fotoObrigatoria: c.fotoObrigatoria ?? true, descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
     });
   }, []);
   useEffect(() => { void carregar(); }, [carregar]);
@@ -47,7 +47,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     try {
       const res = await fetch("/api/pdv/config", {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, descontoMaxPct: parseDecimal(f.descontoMaxPct) || 0, tabelaPrecoId: f.tabelaPrecoId || null, naturezaRevendaId: f.naturezaRevendaId || null, condicaoPrazoId: f.condicaoPrazoId || null }),
+        body: JSON.stringify({ ...f, descontoMaxPct: parseDecimal(f.descontoMaxPct) || 0, tabelaPrecoId: f.tabelaPrecoId || null, naturezaRevendaId: f.naturezaRevendaId || null, condicaoCombinarId: f.condicaoCombinarId || null, condicaoEntregaId: f.condicaoEntregaId || null, condicaoPrazoId: f.condicaoPrazoId || null }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) aoSalvar();
@@ -56,7 +56,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     finally { setSalvando(false); }
   }
 
-  const campo = (label: string, chave: "naturezaFinanceiraId" | "naturezaRevendaId" | "tabelaPrecoId" | "condicaoVistaId" | "condicaoPrazoId", opcoes: Opcao[], vazio: string, dica: string) => (
+  const campo = (label: string, chave: "naturezaFinanceiraId" | "naturezaRevendaId" | "tabelaPrecoId" | "condicaoVistaId" | "condicaoPrazoId" | "condicaoCombinarId" | "condicaoEntregaId", opcoes: Opcao[], vazio: string, dica: string) => (
     <label className="space-y-1.5">
       <span className="text-sm font-semibold text-foreground">{label}</span>
       <ComboboxWithCreate value={f[chave]} onChange={(v) => setF((x) => ({ ...x, [chave]: v }))} noneLabel={vazio}
@@ -75,12 +75,8 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
             {campo("Tabela de preço", "tabelaPrecoId", d?.tabelas ?? [], "Preço do cadastro do produto", "O pedido abre nesta tabela; o vendedor pode trocar por outra vigente.")}
             {campo("Condição à vista", "condicaoVistaId", d?.condicoes ?? [], "— Selecionar —", "Recebida na hora: dinheiro, Pix e cartão.")}
             {f.permitePrazo && campo("Condição a prazo padrão", "condicaoPrazoId", d?.condicoes ?? [], "— Selecionar —", "Aparece primeiro na finalização; dá para escolher outra condição ativa. Só para cliente cadastrado.")}
-          </div>
-          <div className="block max-w-sm space-y-1.5">
-            <span className="text-sm font-semibold text-foreground">Saída padrão do item</span>
-            <SelectMenu value={f.saidaPadrao} title="Saída padrão do item" triggerClassName="h-10 w-full rounded-lg" onChange={(v) => setF({ ...f, saidaPadrao: v })}
-              options={[{ value: "DEPOSITO", label: "Retira no depósito" }, { value: "AGORA", label: "Leva agora" }]} />
-            <span className="block text-xs text-muted-foreground">Como o item entra na Venda balcão. O vendedor troca item a item; “Venda a entregar” manda para Entrega.</span>
+            {f.permitePrazo && campo("Condição que o pedido abre", "condicaoCombinarId", (d?.condicoes ?? []).filter((c) => c.semVencimento), "— Abre à vista —", "Sem data de vencimento: fatura direto e a data sai no acerto com o cliente.")}
+            {f.permitePrazo && campo("Receber na entrega", "condicaoEntregaId", d?.condicoes ?? [], "— Não usar —", "Com esta condição, o motorista recebe do cliente e presta contas no caixa.")}
           </div>
           <label className="block max-w-sm space-y-1.5">
             <span className="text-sm font-semibold text-foreground">Desconto máximo (%)</span>
@@ -94,6 +90,18 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
           {msg && <p role="status" className={`rounded-lg px-4 py-3 text-sm ${msg.ok ? "bg-success/10 text-success" : "bg-danger/10 text-danger"}`}>{msg.texto}</p>}
           <Button onClick={salvar} disabled={salvando || !d}>{salvando ? "Salvando…" : "Salvar padrões"}</Button>
         </section>
+
+        <section className="space-y-4 rounded-xl border border-border bg-card p-5">
+          <div><h2 className="font-bold text-foreground">Como a empresa trabalha</h2><p className="text-sm text-muted-foreground">Cada chave liga e desliga sozinha e vale para todos os aparelhos. O computador sempre pode confirmar.</p></div>
+          {([["appEstoquista", "App do estoquista", "Ligado: ele confirma carga, retirada, entrada e inventário no celular.", "Desligado: a Expedição confirma no computador, pelo papel."],
+            ["appMotorista", "App do motorista", "Ligado: ele confirma cada entrega na hora.", "Desligado: a loja lança tudo quando o caminhão volta."],
+            ["fotoObrigatoria", "Foto obrigatória", "Ligado: os apps não confirmam sem foto.", "Desligado: a loja pode anexar o canhoto ou a guia assinada."]] as const).map(([k, t, on, off]) => (
+            <label key={k} className="flex cursor-pointer items-center gap-4 rounded-xl border border-border px-4 py-3"><span className="min-w-0 flex-1"><span className="block font-semibold">{t}</span><span className="text-sm text-muted-foreground">{f[k] ? on : off}</span></span>
+              <input type="checkbox" className="h-6 w-6" disabled={!podeEditar} checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} /></label>))}
+          <Button onClick={salvar} disabled={salvando || !d || !podeEditar}>{salvando ? "Salvando…" : "Salvar"}</Button>
+          {msg && <p role="status" className={`rounded-lg px-4 py-3 text-sm ${msg.ok ? "bg-success/10 text-success" : "bg-danger/10 text-danger"}`}>{msg.texto}</p>}
+        </section>
+        <AcessosApp />
 
         <Aparelhos podeEditar={podeEditar} />
 

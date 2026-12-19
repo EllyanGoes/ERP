@@ -520,9 +520,9 @@ export default function Balcao() {
           </div>
         )}
         {abertas.has("expedicao") && <div className={atual.t === "expedicao" ? "contents" : "hidden"}><Expedicao noPrograma /></div>}
-        {abertas.has("clientes") && <div className={atual.t === "clientes" ? "contents" : "hidden"}><Clientes /></div>}
-        {abertas.has("estoque") && <div className={atual.t === "estoque" ? "contents" : "hidden"}><EstoqueTela /></div>}
-        {abertas.has("fiscal") && <div className={atual.t === "fiscal" ? "contents" : "hidden"}><Fiscal admin={usuario?.perfil === "ADMIN"} /></div>}
+        {abertas.has("clientes") && <div className={atual.t === "clientes" ? "contents" : "hidden"}><Clientes noPrograma /></div>}
+        {abertas.has("estoque") && <div className={atual.t === "estoque" ? "contents" : "hidden"}><EstoqueTela noPrograma /></div>}
+        {abertas.has("fiscal") && <div className={atual.t === "fiscal" ? "contents" : "hidden"}><Fiscal admin={usuario?.perfil === "ADMIN"} gerente={temChave(usuario, "pdv.gerente.editar")} /></div>}
         {abertas.has("precos") && <div className={atual.t === "precos" ? "contents" : "hidden"}><TabelaPrecos dados={dados} /></div>}
         {verErp && <AbrirPedido id={verErp} feito={() => setVerErp(null)} />}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}

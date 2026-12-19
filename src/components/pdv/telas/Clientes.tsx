@@ -6,6 +6,7 @@ import PageHeader from "@/components/shared/PageHeader";
 import CreditoDoCliente from "@/components/pdv/CreditoDoCliente";
 import NovoCliente from "@/components/pdv/NovoCliente";
 import Guardado from "@/components/pdv/Guardado";
+import EmAberto from "@/components/pdv/EmAberto";
 import { lerPdv } from "@/lib/pdv/leitura";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,10 +24,11 @@ type Ficha = {
 };
 const dia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "UTC" });
 
-export default function Clientes() {
+export default function Clientes({ noPrograma = false }: { noPrograma?: boolean }) {
   useTabTitle("Clientes");
   const { user } = useSession();
   const [q, setQ] = useState("");
+  const [ver, setVer] = useState<"todos" | "aberto">("todos");
   const [clientes, setClientes] = useState<Cliente[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [ficha, setFicha] = useState<Ficha | null>(null);
@@ -54,13 +56,18 @@ export default function Clientes() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Clientes" subtitle="Cadastro rápido, compras e crédito. O cadastro completo fica em Cadastros."
+      {noPrograma ? null : <PageHeader title="Clientes" subtitle="Cadastro rápido, compras e crédito. O cadastro completo fica em Cadastros."
         breadcrumbs={[{ label: "PDV" }, { label: "Clientes" }]}
-        action={temChave(user, "pdv.clientes.inserir") && <Button onClick={() => setNovo(true)}><UserPlus className="mr-1 h-4 w-4" />Novo cliente</Button>} />
+        action={temChave(user, "pdv.clientes.inserir") && <Button onClick={() => setNovo(true)}><UserPlus className="mr-1 h-4 w-4" />Novo cliente</Button>} />}
+      <div className={cn("flex flex-wrap items-center gap-2 pb-4", noPrograma ? "px-4 pt-4 sm:px-6" : "px-8")}>
+        {([["todos", "Todos os clientes"], ["aberto", "Em aberto"]] as const).map(([v, r]) => <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)} className={cn("min-h-11 rounded-lg px-4 text-sm font-semibold", ver === v ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "hover:bg-muted")}>{r}</button>)}
+        <div className="flex-1" />{noPrograma && temChave(user, "pdv.clientes.inserir") && <Button onClick={() => setNovo(true)}><UserPlus className="mr-1 h-4 w-4" />Novo cliente</Button>}
+      </div>
+      {ver === "aberto" && <div className={noPrograma ? "px-4 pb-8 sm:px-6" : "px-8 pb-8"}><EmAberto podeAcertar={temChave(user, "pdv.caixa.inserir") || temChave(user, "pdv.gerente.editar")} /></div>}
       {erro && <p role="alert" className="mx-8 mb-4 rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
       {guardado && <div className="mx-8 mb-4"><Guardado quando={guardado} /></div>}
       {aviso && <p role="status" className="mx-8 mb-4 rounded-lg bg-info/10 px-4 py-3 text-sm text-foreground">{aviso}</p>}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 px-8 pb-8 lg:grid-cols-[340px_1fr]">
+      <div className={cn("grid min-h-0 flex-1 grid-cols-1 gap-4 pb-8 lg:grid-cols-[340px_1fr]", noPrograma ? "px-4 sm:px-6" : "px-8", ver === "aberto" && "hidden")}>
         <section className="flex min-h-0 flex-col rounded-xl border border-border bg-card">
           <div className="space-y-2 border-b border-border p-3">
             <input type="search" aria-label="Buscar cliente" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome ou CPF/CNPJ"
