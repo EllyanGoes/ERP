@@ -43,8 +43,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Apps do estoquista e do motorista entram com o CPF.
+  const digitos = String(email).replace(/\D/g, "");
+  const porCpf = !String(email).includes("@") && digitos.length === 11;
   const user = await prisma.usuario.findUnique({
-    where: { email: email.toLowerCase().trim() },
+    where: porCpf ? { cpf: digitos } : { email: email.toLowerCase().trim() },
     include: { permissoes: true },
   });
 

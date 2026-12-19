@@ -15,7 +15,7 @@ export async function GET() {
     db.pdvConfig.findUnique({ where: { empresaId } }),
     db.naturezaFinanceira.findMany({ where: { empresaId, tipo: "ENTRADA", ativo: true }, orderBy: [{ codigo: "asc" }, { nome: "asc" }], select: { id: true, codigo: true, nome: true } }),
     db.tabelaPreco.findMany({ where: { empresaId, ativa: true }, orderBy: { codigo: "asc" }, select: { id: true, codigo: true, descricao: true } }),
-    db.condicaoPagamento.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
+    db.condicaoPagamento.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, semVencimento: true } }),
     db.pdvTerminal.findMany({ where: { empresaId }, orderBy: { numero: "asc" }, select: { id: true, numero: true, nome: true, ativo: true, ultimoAcessoEm: true, criadoPor: true, createdAt: true } }),
   ]);
   return NextResponse.json({ data: { config, naturezas, tabelas, condicoes, terminais } });
@@ -24,7 +24,11 @@ export async function GET() {
 const schema = z.object({
   naturezaFinanceiraId: z.string().min(1, "Escolha a natureza financeira"),
   naturezaRevendaId: z.string().min(1).nullable().default(null),
-  saidaPadrao: z.enum(["DEPOSITO", "AGORA"]).default("DEPOSITO"),
+  condicaoCombinarId: z.string().min(1).nullable().default(null),
+  condicaoEntregaId: z.string().min(1).nullable().default(null),
+  appEstoquista: z.boolean().default(true),
+  appMotorista: z.boolean().default(true),
+  fotoObrigatoria: z.boolean().default(true),
   tabelaPrecoId: z.string().min(1).nullable(),
   condicaoVistaId: z.string().min(1, "Escolha a condição à vista"),
   condicaoPrazoId: z.string().min(1).nullable(),
@@ -43,13 +47,16 @@ export async function PUT(req: NextRequest) {
   const d = parsed.data;
   if (d.permitePrazo && !d.condicaoPrazoId) return erro("Escolha a condição da venda a prazo", 400);
   const empresaId = empresaDaSessao(auth.session);
+  if (d.condicaoCombinarId && !(await db.condicaoPagamento.count({ where: { id: d.condicaoCombinarId, semVencimento: true, ativo: true } }))) {
+    return erro("A condição padrão do pedido precisa ser uma condição sem vencimento.", 422);
+  }
 
   const [nat, tab, cond] = await Promise.all([
     db.naturezaFinanceira.count({ where: { id: { in: [d.naturezaFinanceiraId, d.naturezaRevendaId].filter((v): v is string => !!v) }, empresaId, tipo: "ENTRADA" } }),
     d.tabelaPrecoId ? db.tabelaPreco.count({ where: { id: d.tabelaPrecoId, empresaId } }) : 1,
-    db.condicaoPagamento.count({ where: { id: { in: [d.condicaoVistaId, d.condicaoPrazoId].filter((v): v is string => !!v) } } }),
+    db.condicaoPagamento.count({ where: { id: { in: [d.condicaoVistaId, d.condicaoPrazoId, d.condicaoCombinarId, d.condicaoEntregaId].filter((v): v is string => !!v) } } }),
   ]);
-  const condEsperadas = new Set([d.condicaoVistaId, d.condicaoPrazoId].filter(Boolean)).size;
+  const condEsperadas = new Set([d.condicaoVistaId, d.condicaoPrazoId, d.condicaoCombinarId, d.condicaoEntregaId].filter(Boolean)).size;
   if (nat !== new Set([d.naturezaFinanceiraId, d.naturezaRevendaId].filter(Boolean)).size || !tab || cond !== condEsperadas) return erro("Um dos cadastros escolhidos não pertence a esta empresa", 422);
 
   const dados = { ...d, atualizadoPor: auth.session.nome };
