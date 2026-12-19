@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { PdvDados, PdvHistorico } from "@/lib/pdv/tipos";
 import CentralDaLoja from "./CentralDaLoja";
 import Aparelhos from "./Aparelhos";
+import TrocarEmpresaAparelho from "./TrocarEmpresaAparelho";
 import { temChave } from "@/lib/nav-menu";
 import { useSession } from "@/lib/session-context";
 import { PRIMARIO, SECUNDARIO } from "./estilos";
@@ -107,6 +108,7 @@ export default function EsteAparelho({ dados, historico, pendentes, conectado, i
         )}
       </section>
       {vePdv && conectado && <Aparelhos esteId={dados.terminal.id} podeEditar={gerente} />}
+      <TrocarEmpresaAparelho dados={dados} pendentes={pendentes} conectado={conectado} />
       <CentralDaLoja dados={dados} conectado={conectado} atualizar={atualizar} />
     </main>
   );
