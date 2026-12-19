@@ -79,8 +79,8 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
             {f.permitePrazo && campo("Receber na entrega", "condicaoEntregaId", d?.condicoes ?? [], "— Não usar —", "Com esta condição, o motorista recebe do cliente e presta contas no caixa.")}
           </div>
           <label className="block max-w-sm space-y-1.5">
-            <span className="text-sm font-semibold text-foreground">Desconto máximo (%)</span>
-            <input inputMode="decimal" value={f.descontoMaxPct} onChange={(e) => setF({ ...f, descontoMaxPct: e.target.value.replace(/[^0-9.,]/g, "") })} className="h-10 w-28 rounded-lg border border-border bg-card px-3 text-right text-sm" />
+            <span className="block text-sm font-semibold text-foreground">Desconto máximo (%)</span>
+            <input inputMode="decimal" value={f.descontoMaxPct} onChange={(e) => setF({ ...f, descontoMaxPct: e.target.value.replace(/[^0-9.,]/g, "") })} className="block h-10 w-28 rounded-lg border border-border bg-card px-3 text-right text-sm" />
             <span className="block text-xs text-muted-foreground">Vale para vendedor e caixa. Quem tem a permissão &quot;Desconto acima do limite&quot; pode passar. Use 0 para não permitir.</span>
           </label>
           <div className="space-y-2">

@@ -55,7 +55,7 @@ export function AcoesPedidoProvider({ children, conectado }: { children: React.R
   return (
     <Contexto.Provider value={acoes}>
       {children}
-      {ver && <DetalhePedidoErp id={ver.id} abaInicial={ver.aba} fechar={() => setVer(null)} alterar={alterarPedido} />}
+      {ver && <DetalhePedidoErp id={ver.id} abaInicial={ver.aba} fechar={() => setVer(null)} alterar={alterarPedido} devolver={(p) => { setVer(null); setDevolvendo({ id: p.id }); }} />}
       {bloqueado && <Bloqueado {...bloqueado} fechar={() => setBloqueado(null)} devolver={() => { setBloqueado(null); setDevolvendo({ id: bloqueado.p.id }); }} />}
       {cancelando && <CancelarPedido p={cancelando} fechar={() => setCancelando(null)} feito={(m) => { setCancelando(null); setAviso(m); window.dispatchEvent(new Event(EVENTO_MUDOU)); }} />}
       {devolvendo && <Devolucao pedidoId={devolvendo.id} fechar={() => setDevolvendo(null)} feito={(m, clienteId) => {

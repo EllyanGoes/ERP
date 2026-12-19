@@ -1904,7 +1904,7 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
       {/* Mesma altura do estado fechado (p + botão h-12): abrir não mexe na tela. */}
       <label className="block space-y-1.5">
         <span className="block text-sm font-semibold">Cliente</span>
-        <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, fantasia ou CPF/CNPJ" className={cn(CAMPO, "block h-12")} />
+        <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && q.trim() && lista[0]) { e.preventDefault(); escolher(lista[0].id); } }} placeholder="Nome, fantasia ou CPF/CNPJ" className={cn(CAMPO, "block h-12")} />
       </label>
       {/* Por cima da tela: a lista não estica o cabeçalho do pedido. */}
       <div onMouseDown={(e) => e.preventDefault()}

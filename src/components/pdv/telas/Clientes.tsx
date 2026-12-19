@@ -65,7 +65,7 @@ export default function Clientes({ noPrograma = false }: { noPrograma?: boolean 
       </div>
       {ver === "aberto" && <div className={noPrograma ? "px-4 pb-8 sm:px-6" : "px-8 pb-8"}><EmAberto podeAcertar={temChave(user, "pdv.caixa.inserir") || temChave(user, "pdv.gerente.editar")} /></div>}
       {erro && <p role="alert" className="mx-8 mb-4 rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
-      {guardado && <div className="mx-8 mb-4"><Guardado quando={guardado} /></div>}
+      {guardado && ver === "todos" && <div className="mx-8 mb-4"><Guardado quando={guardado} /></div>}
       {aviso && <p role="status" className="mx-8 mb-4 rounded-lg bg-info/10 px-4 py-3 text-sm text-foreground">{aviso}</p>}
       <div className={cn("grid min-h-0 flex-1 grid-cols-1 gap-4 pb-8 lg:grid-cols-[340px_1fr]", noPrograma ? "px-4 sm:px-6" : "px-8", ver === "aberto" && "hidden")}>
         <section className="flex min-h-0 flex-col rounded-xl border border-border bg-card">

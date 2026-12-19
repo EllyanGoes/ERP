@@ -57,10 +57,11 @@ const num = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 
 const ENTREGAS = ["ENTREGUE", "RETIRADO", "NAO_ENTREGUE"];
 const FORMAS: Record<string, string> = { DINHEIRO: "Dinheiro", PIX: "Pix", CARTAO: "Cartão" };
 
-export default function DetalhePedidoErp({ id, fechar, abaInicial = "pedido", alterar }: {
+export default function DetalhePedidoErp({ id, fechar, abaInicial = "pedido", alterar, devolver }: {
   id: string; fechar: () => void; abaInicial?: "pedido" | "entrega";
   /** Pede a alteração (a tela de fora decide se abre, explica ou chama o gerente). */
   alterar?: (p: PdvPedidoErp) => void;
+  devolver?: (p: PdvPedidoErp) => void;
 }) {
   const [p, setP] = useState<PdvPedidoErp | null>(null);
   const [aba, setAba] = useState(abaInicial);
@@ -159,7 +160,8 @@ export default function DetalhePedidoErp({ id, fechar, abaInicial = "pedido", al
               <button type="button" disabled={indo} className={SECUNDARIO} onClick={() => void comprovante(baixarComprovante)}>{indo ? "Gerando…" : "Baixar comprovante (PDF)"}</button>
               <button type="button" disabled={indo} className={SECUNDARIO} onClick={() => void comprovante(enviarComprovante)}>Enviar comprovante pelo WhatsApp</button>
             </>}
-            {aba === "pedido" && alterar && p.status !== "CANCELADO" && <button type="button" className={SECUNDARIO} onClick={() => alterar(p)}>Alterar</button>}
+            {aba === "pedido" && alterar && p.status !== "CANCELADO" && foi < qtd - 0.0005 && <button type="button" className={SECUNDARIO} onClick={() => alterar(p)}>Alterar</button>}
+            {devolver && p.status !== "CANCELADO" && foi > 0.0005 && <button type="button" className={SECUNDARIO} onClick={() => devolver(p)}>Devolução</button>}
             <div className="flex-1" />
             <button type="button" className={PRIMARIO} onClick={fechar}>Fechar</button>
           </div>

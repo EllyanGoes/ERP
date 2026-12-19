@@ -223,7 +223,7 @@ export function TelaDoFiscal({ titulo, url: inicial, fechar, abas }: { titulo: s
     return () => window.removeEventListener("message", ouvir);
   }, [fechar]);
   return (
-    <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-50 flex bg-black/40 p-2 sm:p-4">
+    <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-50 !m-0 flex bg-black/40 p-2 sm:p-4">
       <EscClose onClose={fechar} />
       <div className="mx-auto flex w-full max-w-[1400px] flex-col overflow-hidden rounded-xl bg-card shadow-2xl">
         <div className="flex items-center gap-3 border-b border-border px-4 py-2.5">
