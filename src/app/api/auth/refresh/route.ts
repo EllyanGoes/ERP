@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, signToken, COOKIE_NAME, SessionPayload, SESSAO_MAX_AGE_S, sessaoAtiva } from "@/lib/auth";
+import { ehSoCampo, getSession, signToken, COOKIE_NAME, SessionPayload, SESSAO_MAX_AGE_S, sessaoAtiva } from "@/lib/auth";
 import { empresasParaSessao } from "@/lib/empresa";
 
 // POST /api/auth/refresh
@@ -52,6 +52,7 @@ export async function POST() {
     activeEmpresaId,
     empresaIds,
     jti:    session.jti, // mantém a mesma sessão/dispositivo
+    ...(ehSoCampo(modulos) ? { soCampo: true } : {}),
   };
 
   // Mantém a sessão "viva": último acesso + estende a expiração para +24h.

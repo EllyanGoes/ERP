@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyPassword, signToken, COOKIE_NAME, SessionPayload, SESSAO_MAX_AGE_S, parseUserAgent } from "@/lib/auth";
+import { verifyPassword, ehSoCampo, signToken, COOKIE_NAME, SessionPayload, SESSAO_MAX_AGE_S, parseUserAgent } from "@/lib/auth";
 import { empresasParaSessao } from "@/lib/empresa";
 import { randomUUID } from "crypto";
 
@@ -94,6 +94,7 @@ export async function POST(req: NextRequest) {
     activeEmpresaId,
     empresaIds,
     jti,
+    ...(ehSoCampo(modulos) ? { soCampo: true } : {}),
   };
 
   const token = signToken(payload);

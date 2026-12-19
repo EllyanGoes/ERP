@@ -80,7 +80,11 @@ export async function middleware(request: NextRequest) {
   const token = request.cookies.get(COOKIE_NAME)?.value;
   if (token) {
     try {
-      await jwtVerify(token, SECRET);
+      const { payload } = await jwtVerify(token, SECRET);
+      // Estoquista e motorista só usam o app de campo.
+      if (payload.soCampo && !/^\/api\/pdv\/(app|cargas|entregas|retiradas|retornos|fotos)(\/|$)/.test(pathname)) {
+        return pathname.startsWith("/api/") ? NextResponse.json({ error: "Sem permissão" }, { status: 403 }) : NextResponse.redirect(new URL("/campo", request.url));
+      }
       // App mobile (docs/mobile-web-prd.md): no celular, as entradas com
       // equivalente no app (/, /inicio, /aprovacoes) vão para /m — a menos que
       // o usuário tenha pedido a versão completa (cookie erp_ui=desktop).
