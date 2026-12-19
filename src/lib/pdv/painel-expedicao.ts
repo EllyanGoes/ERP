@@ -131,7 +131,7 @@ export async function ocorrenciasDaLoja(empresaId: string, dias = 30): Promise<O
     });
     const d = (e.detalhe ?? {}) as { semSaldo?: string[]; diferenca?: number; alerta?: string };
     if (d.semSaldo?.length) por("Saldo", `Saiu sem saldo no sistema: ${d.semSaldo.join(", ")}. Confira a contagem.`);
-    if (e.tipo === "CARREGADO") { const f = (e.itens as { faltou?: { item: string; quantidade: number }[] } | null)?.faltou; if (f?.length) por("Faltou material", f.map((x) => `${num(x.quantidade)} de ${x.item}`).join("; ")); }
+    if (e.tipo === "CARREGADO") { const f = (e.itens as { faltou?: { item: string; quantidade: number; motivo?: string | null }[] } | null)?.faltou; if (f?.length) por("Faltou material", f.map((x) => `${num(x.quantidade)} de ${x.item}${x.motivo ? ` (${x.motivo.toLowerCase()})` : ""}`).join("; ")); }
     if (e.tipo === "PRESTACAO" && d.diferenca) por("Dinheiro", `${d.diferenca < 0 ? "Faltaram" : "Sobraram"} ${Math.abs(d.diferenca).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} no dinheiro do motorista.`);
     if (e.tipo === "ENTRADA" && d.alerta) por("Entrada", d.alerta);
     if (e.tipo === "CORRECAO_ENTRADA") por("Entrada", `Entrada corrigida: ${e.motivo ?? ""}`);

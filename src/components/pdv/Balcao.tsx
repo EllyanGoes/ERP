@@ -1938,7 +1938,8 @@ async function pdfPeloWhatsApp(p: PedidoPrintData): Promise<string> {
   catch (e) { return e instanceof Error ? `Não consegui gerar o PDF: ${e.message}` : "Não consegui gerar o PDF."; }
 }
 
-async function imprimir(p: PedidoPrintData) {
+async function imprimir(dados: PedidoPrintData) {
+  const p = { ...dados, qr: dados.qr ?? (dados.status === "ORCAMENTO" ? undefined : dados.numero) };
   try { await printEscPosUSB(buildPedidoEscPos(p, 48)); }
   catch { try { printPedidoTermicaDialog(p); } catch { /* "Imprimir de novo" continua na tela */ } }
 }

@@ -181,7 +181,11 @@ export async function inventariosDoApp(empresaId: string) {
     where: { empresaId, itens: { some: { contadoEm: { not: null } } }, OR: [{ status: "EM_ANDAMENTO" }, { updatedAt: { gte: new Date(Date.now() - 60 * 86_400_000) } }] }, orderBy: { createdAt: "desc" }, take: 50,
     include: { localEstoque: { select: { nome: true } }, itens: { include: { item: { select: { descricao: true, unidadeMedida: true, unidade: { select: { sigla: true } } } } } } },
   });
+  const evs = await db.pdvEvento.findMany({ where: { empresaId, tipo: "INVENTARIO", feitoEm: { gte: invs.at(-1)?.createdAt ?? new Date() } }, select: { chave: true, detalhe: true } });
+  const fotos = await db.pdvFoto.findMany({ where: { eventoChave: { in: evs.map((e) => e.chave) } }, orderBy: { tiradaEm: "asc" }, select: { id: true, eventoChave: true, tipo: true, tiradaEm: true, autor: true } });
+  const chaveDe = new Map(evs.map((e) => [(e.detalhe as { numero?: string } | null)?.numero, e.chave]));
   return invs.map((i) => ({
+    fotos: fotos.filter((f) => f.eventoChave === chaveDe.get(i.numero)).map((f) => ({ id: f.id, tipo: f.tipo, tiradaEm: f.tiradaEm.toISOString(), autor: f.autor })), obs: i.observacoes,
     id: i.id, numero: i.numero, status: i.status as string, local: i.localEstoque.nome, em: i.createdAt.toISOString(), quem: i.criadoPor, decididoPor: i.status === "EM_ANDAMENTO" ? null : i.atualizadoPor,
     itens: i.itens.map((x) => ({ id: x.id, descricao: x.item.descricao, un: x.item.unidade?.sigla ?? x.item.unidadeMedida, sistema: n(x.saldoSistema), contado: n(x.saldoFisico), diferenca: n(x.diferenca) })),
   }));

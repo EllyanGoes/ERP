@@ -6,6 +6,8 @@ import DatePicker from "@/components/shared/DatePicker";
 import { diaSP } from "@/lib/pdv/calculo";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
 import { cn, parseDecimal } from "@/lib/utils";
+import type { FotoPdv } from "@/lib/pdv/tipos-expedicao";
+import { Fotos } from "./DetalhePedidoErp";
 import Popup from "./Popup";
 import { pedir, Pilula } from "./Pecas";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
@@ -13,7 +15,7 @@ import { CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 const num = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const hora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const TH = "px-4 py-2 font-semibold";
-export type Inventario = { id: string; numero: string; status: string; local: string; em: string; quem: string | null; decididoPor: string | null; itens: { id: string; descricao: string; un: string; sistema: number; contado: number; diferenca: number }[] };
+export type Inventario = { id: string; numero: string; status: string; local: string; em: string; quem: string | null; decididoPor: string | null; obs?: string | null; fotos?: FotoPdv[]; itens: { id: string; descricao: string; un: string; sistema: number; contado: number; diferenca: number }[] };
 
 export function useInventarios() {
   const [lista, setLista] = useState<Inventario[] | null>(null);
@@ -38,6 +40,8 @@ export function Inventarios({ lista, carregar, gerente }: { lista: Inventario[] 
       {ver && <Popup titulo={`Inventário ${ver.numero}`} descricao={`${ver.local} · contado por ${ver.quem} em ${hora(ver.em)}`} fechar={() => setVer(null)} largura="max-w-2xl">
         <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-border"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-muted text-xs text-muted-foreground"><tr><th className={TH}>Produto</th><th className={cn(TH, "text-right")}>No sistema</th><th className={cn(TH, "text-right")}>Contado</th><th className={cn(TH, "text-right")}>Diferença</th></tr></thead>
           <tbody className="divide-y divide-border">{ver.itens.slice().sort((a, b) => Math.abs(b.diferenca) - Math.abs(a.diferenca)).map((x) => <tr key={x.id}><td className="px-4 py-2 font-semibold">{x.descricao}</td><td className="px-4 py-2 text-right tabular-nums">{num(x.sistema)} {x.un}</td><td className="px-4 py-2 text-right tabular-nums">{num(x.contado)} {x.un}</td><td className="px-4 py-2 text-right">{x.diferenca === 0 ? <Pilula cor="verde">Bateu</Pilula> : <Pilula cor="amarelo">{x.diferenca > 0 ? "+" : ""}{num(x.diferenca)}</Pilula>}</td></tr>)}</tbody></table></div>
+        {!!ver.fotos?.length && <div className="mt-3"><Fotos fotos={ver.fotos} /></div>}
+        {ver.obs && <p className="mt-3 text-sm">{ver.obs}</p>}
         <p className="mt-3 text-sm text-muted-foreground">Aprovar muda o saldo só pela diferença. O que entrou ou saiu depois da contagem continua valendo.</p>
         <div className="mt-4 flex justify-end gap-2"><button type="button" className={SECUNDARIO} onClick={() => setVer(null)}>Fechar</button>{gerente && ver.status === "EM_ANDAMENTO" && <><button type="button" disabled={indo} className={SECUNDARIO} onClick={() => void decidir(false)}>Recusar</button><button type="button" disabled={indo} className={PRIMARIO} onClick={() => void decidir(true)}>Aprovar e ajustar</button></>}</div>
       </Popup>}

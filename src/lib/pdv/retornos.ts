@@ -14,6 +14,6 @@ export async function retornosPendentes(empresaId: string): Promise<RetornoPdv[]
   ]);
   return rs.map((r) => {
     const i = itens.find((x) => x.id === r.itemId), p = pedidos.find((x) => x.id === r.pedidoVendaId);
-    return { id: r.id, item: { id: r.itemId, descricao: i?.descricao ?? "Produto", un: i?.unidade?.sigla ?? i?.unidadeMedida ?? "" }, quantidade: n(r.quantidade), motivo: r.motivo, carga: cargas.find((c) => c.id === r.cargaId)?.numero ?? null, pedido: p?.numero ?? null, cliente: p ? p.cliente.nomeFantasia || p.cliente.razaoSocial : null, em: r.createdAt.toISOString() };
+    return { id: r.id, eventoChave: r.eventoChave, item: { id: r.itemId, descricao: i?.descricao ?? "Produto", un: i?.unidade?.sigla ?? i?.unidadeMedida ?? "" }, quantidade: n(r.quantidade), motivo: r.motivo, carga: cargas.find((c) => c.id === r.cargaId)?.numero ?? null, pedido: p?.numero ?? null, cliente: p ? p.cliente.nomeFantasia || p.cliente.razaoSocial : null, em: r.createdAt.toISOString() };
   });
 }

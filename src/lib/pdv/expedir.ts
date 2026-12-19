@@ -2,6 +2,7 @@
 // volta. Regra única do computador (Expedição) e dos apps do estoquista e do
 // motorista. A baixa do estoque, a conclusão do pedido e o contábil são os das
 // minutas (src/lib/minuta-mover.ts).
+import { notificarUsuario } from "@/lib/notificacoes";
 import { Prisma } from "@prisma/client";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { proximaSequenciaDaEmpresa } from "@/lib/empresa";
@@ -67,7 +68,7 @@ async function exigirNota(pedidoIds: string[]) {
 
 // ── Separar o material de um pedido numa minuta ─────────────────────────────
 
-export type ItemQtd = { id: string; quantidade: number };
+export type ItemQtd = { id: string; quantidade: number; motivo?: string | null };
 
 /**
  * Minuta PENDENTE de um pedido com as quantidades pedidas. Aproveita a que já
@@ -208,8 +209,8 @@ export async function carregarCarga(a: Acesso, cargaId: string, itens: ItemQtd[]
   await exigirFoto(a, o);
   const c = await cargaDe(a, cargaId);
   if (c.status !== "MONTADA") throw new ErroPdv(`${c.numero} já foi carregado.`, 409);
-  const qtd = new Map(itens.map((i) => [i.id, i.quantidade]));
-  const faltou: { item: string; quantidade: number }[] = [];
+  const qtd = new Map(itens.map((i) => [i.id, i.quantidade])), porque = new Map(itens.map((i) => [i.id, i.motivo?.trim() || null]));
+  const faltou: { item: string; quantidade: number; motivo: string | null; pedidoVendaId: string }[] = [];
   await db.$transaction(async (tx) => {
     const ok = await tx.pdvCarga.updateMany({ where: { id: c.id, status: "MONTADA" }, data: { status: "CARREGADA", carregadaEm: new Date(), carregadaPor: a.nome } });
     if (ok.count === 0) throw new ErroPdv(`${c.numero} já foi carregado.`, 409);
@@ -219,7 +220,7 @@ export async function carregarCarga(a: Acesso, cargaId: string, itens: ItemQtd[]
       for (const i of m.itens) {
         const pedido = n(i.quantidade);
         const foi = r3(Math.min(pedido, Math.max(0, qtd.get(i.id) ?? pedido)));
-        if (foi < pedido - EPS) faltou.push({ item: i.item.descricao, quantidade: r3(pedido - foi) });
+        if (foi < pedido - EPS) faltou.push({ item: i.item.descricao, quantidade: r3(pedido - foi), motivo: porque.get(i.id) ?? null, pedidoVendaId: m.pedidoVendaId });
         if (foi <= EPS) await tx.minutaItem.delete({ where: { id: i.id } });
         else { restou++; await tx.minutaItem.update({ where: { id: i.id }, data: { quantidade: foi, carregado: true } }); }
       }
@@ -228,6 +229,18 @@ export async function carregarCarga(a: Acesso, cargaId: string, itens: ItemQtd[]
     if ((await tx.minuta.count({ where: { cargaId: c.id, status: "PENDENTE" } })) === 0) throw new ErroPdv("Nada foi carregado. Se a viagem não vai acontecer, desfaça o romaneio.");
   });
   await registrarEvento(a, o, { tipo: "CARREGADO", cargaId: c.id, itens: faltou.length ? { faltou } : Prisma.JsonNull });
+  if (faltou.length) await avisarVendedores(c.numero, faltou);
+}
+
+/** Quem lançou o pedido fica sabendo do que não coube ou não tinha, para combinar com o cliente. */
+async function avisarVendedores(romaneio: string, faltou: { item: string; quantidade: number; pedidoVendaId: string }[]) {
+  const pedidos = await db.pedidoVenda.findMany({ where: { id: { in: faltou.map((f) => f.pedidoVendaId) } }, select: { id: true, numero: true, criadoPor: true, cliente: { select: { razaoSocial: true, nomeFantasia: true } } } });
+  for (const p of pedidos) {
+    const u = p.criadoPor && (await db.usuario.findFirst({ where: { OR: [{ id: p.criadoPor }, { nome: p.criadoPor }, { email: p.criadoPor }], ativo: true }, select: { id: true } }));
+    if (!u) continue;
+    const texto = faltou.filter((f) => f.pedidoVendaId === p.id).map((f) => `${f.quantidade.toLocaleString("pt-BR")} de ${f.item}`).join("; ");
+    await notificarUsuario({ usuarioId: u.id, tipo: "pdv", titulo: `Faltou material do ${p.numero}`, mensagem: `${p.cliente.nomeFantasia || p.cliente.razaoSocial}: ${texto} não foi no ${romaneio}. Continua na fila de entrega.`, link: "/pdv/expedicao" }).catch(() => {});
+  }
 }
 
 /** Caminhão saiu: baixa o estoque de cada entrega. */

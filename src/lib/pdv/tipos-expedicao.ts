@@ -26,4 +26,4 @@ export type CargaPdv = {
   esquecida: boolean; fotosCarregamento: FotoPdv[]; fotosSaida: FotoPdv[]; entregas: EntregaPdv[];
 };
 export type OcorrenciaPdv = { id: string; em: string; tipo: string; texto: string; pendente: boolean; pedido: { id: string; numero: string } | null; cliente: string | null; carga: string | null; quem: string };
-export type RetornoPdv = { id: string; item: { id: string; descricao: string; un: string }; quantidade: number; motivo: string | null; carga: string | null; pedido: string | null; cliente: string | null; em: string };
+export type RetornoPdv = { id: string; /** registro da entrega: a foto da conferência entra junto */ eventoChave: string; item: { id: string; descricao: string; un: string }; quantidade: number; motivo: string | null; carga: string | null; pedido: string | null; cliente: string | null; em: string };

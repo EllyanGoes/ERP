@@ -45,7 +45,8 @@ export async function buscarPedidoErp(id: string): Promise<{ ok: true; pedido: P
   } catch { return { ok: false, erro: "Sem internet: o pedido do ERP precisa de conexão para abrir." }; }
 }
 
-export async function imprimirTermica(p: PedidoPrintData) {
+export async function imprimirTermica(dados: PedidoPrintData) {
+  const p = { ...dados, qr: dados.qr ?? (dados.status === "ORCAMENTO" ? undefined : dados.numero) };
   try { await printEscPosUSB(buildPedidoEscPos(p, 48)); }
   catch { try { printPedidoTermicaDialog(p); } catch { /* o botão continua na tela */ } }
 }
