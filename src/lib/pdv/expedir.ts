@@ -48,7 +48,7 @@ export async function documentosDosPedidos(ids: string[]): Promise<Map<string, D
       orderBy: { dataEmissao: "desc" }, select: { pedidoVendaId: true, numero: true, modelo: true },
     }),
   ]);
-  return new Map(pedidos.map((p) => {
+  return new Map(pedidos.map((p): [string, Documento] => {
     const nota = notas.find((x) => x.pedidoVendaId === p.id);
     if (nota) return [p.id, { tipo: nota.modelo === "NFCE" ? "NFCE" : "NFE", nota: nota.numero, liberado: true, rotulo: `${nota.modelo === "NFCE" ? "NFC-e" : "NF-e"} ${nota.numero}` }];
     if (p.documentoFiscal === "NFE") return [p.id, { tipo: "NFE", nota: null, liberado: false, rotulo: "NF-e a emitir" }];
@@ -223,7 +223,7 @@ export async function carregarCarga(a: Acesso, cargaId: string, itens: ItemQtd[]
         if (foi <= EPS) await tx.minutaItem.delete({ where: { id: i.id } });
         else { restou++; await tx.minutaItem.update({ where: { id: i.id }, data: { quantidade: foi, carregado: true } }); }
       }
-      if (restou === 0) await tx.minuta.update({ where: { id: m.id }, data: { status: "CANCELADA", observacoes: `Faltou material no ${c.numero}.` } });
+      if (restou === 0) await tx.minuta.update({ where: { id: m.id }, data: { status: "CANCELADA", cargaId: null, observacoes: `Faltou material no ${c.numero}.` } });
     }
     if ((await tx.minuta.count({ where: { cargaId: c.id, status: "PENDENTE" } })) === 0) throw new ErroPdv("Nada foi carregado. Se a viagem não vai acontecer, desfaça o romaneio.");
   });

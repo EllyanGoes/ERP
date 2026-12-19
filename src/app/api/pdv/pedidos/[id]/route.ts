@@ -1,29 +1,27 @@
 export const dynamic = "force-dynamic";
 // PDV › pedido enviado ao ERP: detalhe (GET) e alteração (PUT).
-// Como no Horus, o pedido só pode ser alterado enquanto estiver EM ABERTO: na
-// fila do caixa, sem título, sem estoque baixado e sem dinheiro recebido. Aí
-// nada foi lançado ainda, e trocar itens e valores não deixa rastro a desfazer.
+// Em aberto (na fila do caixa), nada foi lançado: troca tudo. Faturado ou pago,
+// vale a regra de src/lib/pdv/corrigir.ts: motivo obrigatório, o que já foi
+// entregue não diminui, e títulos, crédito e contábil acompanham o novo total.
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { requireSession, type SessionPayload } from "@/lib/auth";
-import { temPermissao } from "@/lib/permissions";
+import { z } from "zod";
 import { prismaSemEscopo as db } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/utils";
 import { round2 } from "@/lib/pdv/calculo";
+import { corpo, ErroPdv, rotaPdv, type Acesso } from "@/lib/pdv/acesso";
+import { apagarItens, lerRetrato, realinhar, retrato, situacaoDoPedido, soltarMinutas } from "@/lib/pdv/corrigir";
+import { documentosDosPedidos, r3, registrarEvento } from "@/lib/pdv/expedir";
+import { historicoDoPedido } from "@/lib/pdv/historico-pedido";
+import { recontabilizarClientePedido } from "@/lib/contabilidade";
 import { faturarPedidoPdv, type Faturado } from "@/lib/pdv/faturar";
 import { pedidoPrintData } from "@/lib/print-pedido-server";
-import { SO_EM_ABERTO, statusPedidoPdv } from "@/lib/pdv/status";
+import { statusPedidoPdv } from "@/lib/pdv/status";
 import { baseSchema, enderecoEntrega, prepararPedidoPdv } from "@/lib/pdv/preparar-pedido";
-import { empresaDaSessao, erro, terminalDaSessao } from "@/lib/pdv/servidor";
+import { terminalDaSessao } from "@/lib/pdv/servidor";
 
-/** Quem vê todos os pedidos da loja (caixa/gerente) ou só os que emitiu (vendedor). */
-async function acesso(session: SessionPayload) {
-  const pode = async (chave: string) => session.perfil === "ADMIN" || temPermissao(session.sub, chave);
-  const todos = (await pode("pdv.caixa.ver")) || (await pode("pdv.configuracao.ver")) || (await pode("pdv.caixa.inserir"));
-  const vende = todos || (await pode("pdv.vendas.inserir"));
-  return { todos, vende };
-}
-
+const n = decimalToNumber;
 const COM_TUDO = {
   cliente: true,
   empresa: true,
@@ -32,6 +30,7 @@ const COM_TUDO = {
     orderBy: { id: "asc" },
     include: {
       item: { include: { unidade: { select: { sigla: true } } } },
+      minutaItens: { where: { minuta: { status: "ENTREGUE" } }, select: { quantidade: true } },
       _count: { select: { minutaItens: { where: { minuta: { status: { not: "CANCELADA" } } } } } },
     },
   },
@@ -41,26 +40,25 @@ const COM_TUDO = {
 const AUTOMATICAS = /^(Preço abaixo da tabela|Preço acima da tabela|Desconto de |Enviado ao ERP por |Alterado no PDV por |Não foi faturado)/;
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireSession();
-  if (!auth.ok) return auth.response;
-  const { todos, vende } = await acesso(auth.session);
-  if (!vende) return erro("Sem permissão para esta ação", 403);
-  const p = await db.pedidoVenda.findFirst({
-    where: { id: params.id, empresaId: empresaDaSessao(auth.session), pdvChave: { not: null }, ...(todos ? {} : { criadoPor: auth.session.nome }) },
-    include: COM_TUDO,
-  });
-  if (!p) return erro("Pedido não encontrado nesta empresa.", 404);
-  const n = decimalToNumber;
+  return rotaPdv(["vende", "caixa", "gerente", "expedicao"], (a) => detalhe(a, params.id));
+}
+
+async function detalhe(a: Acesso, id: string) {
+  const { s: permitido } = await situacaoDoPedido(a, id);
+  const [p, eventos, docs] = await Promise.all([
+    db.pedidoVenda.findUniqueOrThrow({ where: { id }, include: COM_TUDO }),
+    historicoDoPedido(id), documentosDosPedidos([id]),
+  ]);
   const status = statusPedidoPdv(p);
   const formas = (p.formaPagamento ?? "").split(" + ").filter((f) => f && !f.startsWith("Crédito do cliente"));
-  return NextResponse.json({
-    data: {
+  return {
       id: p.id, numero: p.numero, pdvNumero: p.pdvNumero, status, criadoPor: p.criadoPor, criadoEm: p.createdAt,
       prazo: p.necessidadePagamento === "A_PRAZO", situacaoFinanceira: p.statusFinanceiro,
       print: pedidoPrintData(p),
       // Saída de cada item (mesma ordem do print). Admin troca no detalhe; o que já está em minuta, não.
-      saidas: p.itens.map((i) => ({ id: i.id, saida: (i.pdvSaida ?? "AGORA") as "AGORA" | "DEPOSITO" | "ENTREGA", emMinuta: i._count.minutaItens > 0 })),
-      podeTrocarSaida: auth.session.perfil === "ADMIN" && p.status !== "CANCELADO",
+      saidas: p.itens.map((i) => ({ id: i.id, saida: (i.pdvSaida === "ENTREGA" ? "ENTREGA" : "DEPOSITO") as "DEPOSITO" | "ENTREGA", emMinuta: i._count.minutaItens > 0, entregue: r3(i.minutaItens.reduce((x, m) => x + n(m.quantidade), 0)) })),
+      podeTrocarSaida: (a.expedicao || a.gerente) && p.status !== "CANCELADO",
+      permitido, eventos, documento: docs.get(p.id)?.rotulo ?? null, documentoFiscal: p.documentoFiscal, cobrarNaEntrega: p.cobrarNaEntrega,
       // Para reabrir no PDV (só serve com o pedido em aberto).
       rascunho: {
         clienteId: p.clienteId, vendedorId: p.vendedorId, tabelaPrecoId: p.tabelaPrecoId, condicaoId: p.condicaoPagamentoId,
@@ -74,49 +72,79 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         },
         itens: p.itens.map((i) => ({
           itemId: i.itemId, quantidade: n(i.quantidade), precoUnitario: n(i.precoUnitario), descontoPct: n(i.descontoPct),
-          desconto: n(i.descontoPdvItem), saida: i.pdvSaida ?? "AGORA", observacao: i.observacao ?? "",
+          desconto: n(i.descontoPdvItem), saida: i.pdvSaida === "ENTREGA" ? "ENTREGA" : "DEPOSITO", observacao: i.observacao ?? "",
         })),
       },
-    },
-  });
+  };
 }
 
-const alterarSchema = baseSchema;
+const alterarSchema = baseSchema.extend({
+  motivo: z.string().trim().max(300).nullable().optional(),
+  /** Pedido pago que ficou menor: a sobra vira crédito ou dinheiro de volta. */
+  devolver: z.enum(["CREDITO", "DINHEIRO"]).nullable().optional(),
+});
 
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireSession();
-  if (!auth.ok) return auth.response;
-  const { session } = auth;
-  const { todos, vende } = await acesso(session);
-  if (!vende) return erro("Sem permissão para esta ação", 403);
-  const parsed = alterarSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return erro("Pedido com dados inválidos.", 400);
-  const p = parsed.data;
-  const t = await terminalDaSessao(session, p.terminalId);
-  if (!t.ok) return t.response;
-  const { empresaId } = t.terminal;
+  return rotaPdv(["vende", "caixa", "gerente"], async (a) => {
+    const p = await corpo(req, alterarSchema);
+    const t = await terminalDaSessao(a.session, p.terminalId);
+    if (!t.ok) return t.response;
+    const { empresaId } = t.terminal;
+    if (empresaId !== a.empresaId) throw new ErroPdv("Entre no ERP na empresa deste aparelho.", 409);
 
-  const atual = await db.pedidoVenda.findFirst({
-    where: { id: params.id, empresaId, pdvChave: { not: null } },
-    select: {
-      id: true, numero: true, status: true, statusFinanceiro: true, pdvRecebimento: true, criadoPor: true, waConversaId: true,
-      _count: { select: { contasReceber: true, minutas: true, creditosUsados: true } },
-    },
-  });
-  if (!atual) return erro("Pedido não encontrado nesta empresa.", 404);
-  if (!todos && atual.criadoPor !== session.nome) return erro("Você só pode alterar os pedidos que emitiu.", 403);
-  if (statusPedidoPdv(atual) !== "ABERTO" || atual._count.contasReceber || atual._count.minutas || atual._count.creditosUsados) return erro(SO_EM_ABERTO, 409);
+    const { p: atual, s } = await situacaoDoPedido(a, params.id);
+    const aberto = statusPedidoPdv(atual) === "ABERTO" && !atual.contasReceber.length && !atual.minutas.length;
+    if (!s.alterar && !(aberto && a.caixa)) throw new ErroPdv(s.porque ?? "Este pedido não pode ser alterado.", 409);
+    if (!aberto && !p.motivo) throw new ErroPdv("Diga o motivo da alteração.", 400);
 
-  const prep = await prepararPedidoPdv({ ...p, waConversaId: atual.waConversaId }, session, empresaId);
-  if (prep instanceof NextResponse) return prep;
-  const { condicao, tabelaPrecoId, vendedor, temEntrega, saidas, frete, cpfNota, valorItens, valor, pagamentos, linhas, porItem, faturar, avisoFinal } = prep;
-  const quando = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+    const { waConversaId, cobrarNaEntrega: cobrava, condicaoPagamentoId: condAntes } = await db.pedidoVenda.findUniqueOrThrow({ where: { id: atual.id }, select: { waConversaId: true, cobrarNaEntrega: true, condicaoPagamentoId: true } });
+    const prep = await prepararPedidoPdv({ ...p, waConversaId }, a.session, empresaId);
+    if (prep instanceof NextResponse) return prep;
+    const { condicao, tabelaPrecoId, vendedor, temEntrega, saidas, frete, cpfNota, valorItens, valor, pagamentos, linhas, porItem, cobrarNaEntrega, avisoFinal } = prep;
+    const quando = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+    const antes = retrato(atual);
 
-  try {
+    // O que já foi entregue continua no pedido, com pelo menos essa quantidade.
+    const usadas = new Set<number>();
+    const ficam: { id: string; i: number }[] = [];
+    for (const it of atual.itens) {
+      const foi = r3(it.minutaItens.reduce((x, m) => x + n(m.quantidade), 0));
+      if (foi <= 0) continue;
+      const i = p.itens.findIndex((l, k) => l.itemId === it.itemId && !usadas.has(k));
+      if (i < 0 || p.itens[i].quantidade < foi - 0.0005) throw new ErroPdv(`${it.item.descricao}: ${foi.toLocaleString("pt-BR")} já foram entregues. A quantidade não pode ficar menor. Para receber de volta, use Devolução.`, 422);
+      usadas.add(i); ficam.push({ id: it.id, i });
+      saidas[i] = it.pdvSaida === "ENTREGA" ? "ENTREGA" : "DEPOSITO";
+    }
+    const mudouCondicao = condAntes !== condicao.id;
+    // Passa a ser à vista: volta para a fila do caixa, se nada foi pago nem entregue.
+    const voltaAoCaixa = !aberto && !p.prazo && mudouCondicao;
+    if (mudouCondicao && s.pago > 0.005) throw new ErroPdv("Este pedido já tem pagamento. Mantenha a condição ou cancele e refaça.");
+    if (voltaAoCaixa && s.entregue !== "NADA") throw new ErroPdv("Parte já foi entregue: não dá para mandar ao caixa. Receba pelo título do cliente.");
+
+    const campos = (i: number) => ({
+      quantidade: p.itens[i].quantidade, precoUnitario: p.itens[i].precoUnitario, ...linhas[i], descontoPdvItem: porItem[i].desconto,
+      desconto: linhas[i].valorDesconto, pdvSaida: saidas[i], observacao: p.itens[i].observacao || null,
+    });
     await db.$transaction(async (tx) => {
-      // Trava: alguém pode ter recebido ou faturado no caixa enquanto este aparelho alterava.
-      const r = await tx.pedidoVenda.updateMany({
-        where: { id: atual.id, status: "ORCAMENTO", statusFinanceiro: "NAO_FATURADO", pdvRecebimento: { equals: Prisma.AnyNull } },
+      // Trava: alguém pode ter recebido, carregado ou entregue enquanto este aparelho alterava.
+      await tx.$executeRaw`SELECT id FROM "PedidoVenda" WHERE id = ${atual.id} FOR UPDATE`;
+      const agora = await tx.pedidoVenda.findUniqueOrThrow({ where: { id: atual.id }, select: { status: true, statusFinanceiro: true, minutas: { where: { status: { in: ["SAIU_PARA_ENTREGA", "ENTREGUE"] } }, select: { id: true } } } });
+      if (agora.status !== atual.status || agora.statusFinanceiro !== atual.statusFinanceiro || agora.minutas.length !== atual.minutas.filter((m) => m.status !== "PENDENTE").length) {
+        throw new ErroPdv("O pedido mudou enquanto você alterava. Abra de novo.", 409);
+      }
+      await soltarMinutas(tx, atual.id, "Pedido alterado.");
+      if (mudouCondicao) await tx.contaReceber.updateMany({ where: { pedidoVendaId: atual.id, status: { not: "CANCELADA" }, valorPago: 0 }, data: { status: "CANCELADA", observacoes: `Condição trocada para ${condicao.nome}.` } });
+      const mantidos = ficam.map((x) => x.id);
+      await apagarItens(tx, atual.itens.filter((x) => !mantidos.includes(x.id)).map((x) => x.id));
+      for (const x of ficam) await tx.pedidoVendaItem.update({ where: { id: x.id }, data: campos(x.i) });
+      await tx.pedidoVendaItem.createMany({ data: p.itens.map((l, i) => ({ i, empresaId, pedidoVendaId: atual.id, itemId: l.itemId })).filter((x) => !usadas.has(x.i)).map(({ i, ...x }) => ({ ...x, ...campos(i) })) });
+      if (aberto || voltaAoCaixa) {
+        await tx.pedidoVendaPagamento.deleteMany({ where: { pedidoVendaId: atual.id } });
+        if (pagamentos.length) await tx.pedidoVendaPagamento.createMany({ data: pagamentos.map((x) => ({ ...x, pedidoVendaId: atual.id })) });
+      }
+      const obsAntes = [avisoFinal, `Alterado no PDV por ${a.nome} em ${quando}.${p.motivo ? ` Motivo: ${p.motivo}` : ""}`];
+      await tx.pedidoVenda.update({
+        where: { id: atual.id },
         data: {
           clienteId: p.clienteId, tabelaPrecoId, vendedorId: vendedor?.id ?? null,
           necessidadePagamento: p.prazo ? "A_PRAZO" : "A_VISTA",
@@ -125,40 +153,30 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
           cpfNota: cpfNota || null,
           ...enderecoEntrega(p.endereco ?? {}),
           comprador: p.comprador?.trim() || null,
-          tipoFrete: p.tipoFrete ?? null,
-          transportadora: p.transportadora?.trim() || null,
-          condicaoPagamento: condicao.nome, condicaoPagamentoId: condicao.id, naturezaFinanceiraId: prep.naturezaId,
-          formaPagamento: (p.prazo ? p.forma : pagamentos.map((x) => x.forma).join(" + ")) || null,
-          observacoes: [p.observacoes?.trim(), avisoFinal, `Alterado no PDV por ${session.nome} em ${quando}.`].filter(Boolean).join("\n") || null,
+          condicaoPagamento: condicao.nome, condicaoPagamentoId: condicao.id, naturezaFinanceiraId: prep.naturezaId, cobrarNaEntrega,
+          ...(p.prazo && p.documentoFiscal ? { documentoFiscal: p.documentoFiscal } : {}),
+          ...(s.pago > 0.005 ? {} : { formaPagamento: (p.prazo ? p.forma : pagamentos.map((x) => x.forma).join(" + ")) || null }),
+          observacoes: [p.observacoes?.trim(), ...obsAntes].filter(Boolean).join("\n") || null,
           valorProdutos: valorItens, valorFrete: frete, valorTotal: valor,
+          ...(voltaAoCaixa ? { status: "ORCAMENTO" as const, statusFinanceiro: "NAO_FATURADO" as const, statusEntrega: "PENDENTE" as const } : {}),
         },
       });
-      if (r.count === 0) throw new Error(SO_EM_ABERTO);
-      const ja = await tx.pedidoVendaItem.count({ where: { pedidoVendaId: atual.id, OR: [{ movimentacoes: { some: {} } }, { minutaItens: { some: {} } }] } });
-      if (ja) throw new Error(SO_EM_ABERTO);
-      await tx.pedidoVendaItem.deleteMany({ where: { pedidoVendaId: atual.id } });
-      await tx.pedidoVendaPagamento.deleteMany({ where: { pedidoVendaId: atual.id } });
-      await tx.pedidoVendaItem.createMany({
-        data: p.itens.map((l, i) => ({
-          empresaId, pedidoVendaId: atual.id, itemId: l.itemId, quantidade: l.quantidade, precoUnitario: l.precoUnitario,
-          ...linhas[i], descontoPdvItem: porItem[i].desconto, desconto: linhas[i].valorDesconto, pdvSaida: saidas[i], observacao: l.observacao || null,
-        })),
-      });
-      if (pagamentos.length) await tx.pedidoVendaPagamento.createMany({ data: pagamentos.map((x) => ({ ...x, pedidoVendaId: atual.id })) });
     });
-  } catch (e) {
-    if (e instanceof Error && e.message === SO_EM_ABERTO) return erro(SO_EM_ABERTO, 409);
-    console.error("[PUT /api/pdv/pedidos/[id]]", e);
-    return erro("O ERP não conseguiu gravar a alteração.", 500);
-  }
 
-  // A prazo com "Deseja faturar? Sim": fatura agora (gera o título).
-  let falta: string | null = null;
-  if (p.prazo && faturar) {
-    const f = await faturarPedidoPdv(atual.id, session.perfil).catch((): Faturado => ({ erro: "não foi possível faturar agora" }));
-    if (f.erro) falta = `O pedido foi alterado, mas falta faturar no ERP: ${f.erro}.`;
-    else if (f.aviso) falta = f.aviso;
-  }
-  const novo = await db.pedidoVenda.findUnique({ where: { id: atual.id }, include: COM_TUDO });
-  return NextResponse.json({ data: { id: atual.id, numero: atual.numero, aviso: [avisoFinal, falta].filter(Boolean).join(" ") || null, status: novo ? statusPedidoPdv(novo) : "ABERTO", print: novo ? pedidoPrintData(novo) : null } });
+    let falta: string | null = null, sobra = 0;
+    if (p.prazo && aberto) {
+      const f = await faturarPedidoPdv(atual.id, a.session.perfil).catch((): Faturado => ({ erro: "não foi possível faturar agora" }));
+      if (f.erro) falta = `O pedido foi alterado, mas falta faturar no ERP: ${f.erro}.`;
+    } else if (voltaAoCaixa) {
+      await recontabilizarClientePedido(atual.id).catch(() => {});
+      falta = "O pedido foi para a fila do caixa.";
+    } else if (!aberto) sobra = await realinhar(a, atual, valor, p.devolver ? { forma: p.devolver } : null);
+
+    await registrarEvento(a, { chave: randomUUID() }, {
+      tipo: "ALTERACAO", pedidoVendaId: atual.id, motivo: p.motivo || null,
+      detalhe: { antes, depois: await lerRetrato(atual.id), sobra, forma: sobra > 0 ? p.devolver ?? null : null, ...(cobrava !== cobrarNaEntrega ? { cobrarNaEntrega } : {}) },
+    });
+    const novo = await db.pedidoVenda.findUnique({ where: { id: atual.id }, include: COM_TUDO });
+    return { id: atual.id, numero: atual.numero, aviso: [avisoFinal, falta].filter(Boolean).join(" ") || null, status: novo ? statusPedidoPdv(novo) : "ABERTO", print: novo ? pedidoPrintData(novo) : null };
+  });
 }

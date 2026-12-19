@@ -40,6 +40,8 @@ export const baseSchema = z.object({
   /** "Deseja faturar?" Não = a prazo, mas vai para a fila do caixa faturar (padrão: fatura). */
   faturar: z.boolean().optional(),
   condicaoId: z.string().min(1).nullable().optional(),
+  /** Documento escolhido ao faturar a prazo (à vista, quem escolhe é o caixa). */
+  documentoFiscal: z.enum(["INTERNO", "NFCE", "NFE"]).nullable().optional(),
   observacoes: z.string().max(500).nullable(),
   endereco: z.object({
     cep: z.string().max(9).optional(), logradouro: z.string().max(150).optional(), numero: z.string().max(20).optional(),
@@ -113,13 +115,17 @@ export async function prepararPedidoPdv(p: BasePedido, quem: SessionPayload, emp
   if (p.prazo && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Venda a prazo exige cliente cadastrado.", 422);
   if (p.prazo && !config.permitePrazo) return erro("A venda a prazo está desligada no balcão.", 422);
   // Saída por item: aparelho antigo (sem `saida`) usa a entrega do pedido inteiro.
-  const saidas = p.itens.map((i) => i.saida ?? (p.entrega === "ENTREGA" ? "ENTREGA" : "AGORA"));
+  // Só há Retira e Entrega: "Leva agora" de aparelho antigo é retirada, confirmada
+  // no pátio. Nenhuma venda baixa estoque sozinha.
+  const saidas = p.itens.map((i) => ((i.saida ?? p.entrega) === "ENTREGA" ? "ENTREGA" : "DEPOSITO"));
   const temEntrega = saidas.includes("ENTREGA");
   if (temEntrega && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Entrega exige cliente cadastrado, com endereço.", 422);
+  const cobrarNaEntrega = !!condicaoId && condicaoId === config.condicaoEntregaId;
+  if (cobrarNaEntrega && !temEntrega) return erro("Receber na entrega só vale com item para entrega. Escolha outra condição.", 422);
   const frete = temEntrega ? round2(p.frete) : 0;
   const cpfNota = p.clienteId === CONSUMIDOR_FINAL_ID && p.cpfNota ? soDigitos(p.cpfNota) : "";
   if (cpfNota && !documentoValido(cpfNota)) return erro("CPF ou CNPJ da nota inválido.", 422);
-  if (p.recebimento?.documentoFiscal === "NFE" && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("NF-e exige cliente cadastrado. Use NFC-e.", 422);
+  if ((p.recebimento?.documentoFiscal ?? p.documentoFiscal) === "NFE" && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("NF-e exige cliente cadastrado. Use NFC-e.", 422);
   // Unitário fora da escala (preço do milheiro digitado na unidade UN, compensado
   // por um desconto gigante — PV-0741/PV-0744): o total está certo, o unitário não.
   // Aparelho desatualizado passa da trava da tela; aqui reescreve a linha com o
@@ -189,11 +195,9 @@ export async function prepararPedidoPdv(p: BasePedido, quem: SessionPayload, emp
     mudou.length > 0 ? `Preço abaixo da tabela atual: ${mudou.map((i) => i.descricao).join(", ")}.` : "",
     fora === null ? "" : `Desconto de ${pct(fora)}%${fora === "pedido" ? "" : ` em ${itens.find((i) => i.id === p.itens[fora].itemId)?.descricao}`}, acima do limite de ${String(limite).replace(".", ",")}%.`,
   ].filter(Boolean).join(" ") || null;
-  // Preço ou desconto fora da regra: o pedido entra, mas NÃO fatura sozinho.
-  // Fica na fila do caixa, que confere antes de gerar o título.
-  const faturar = p.faturar !== false && !(aviso && p.prazo && !p.recebimento);
+  // A prazo fatura sempre, sem passar pelo caixa; o aviso fica no pedido.
   const nota = acima.length > 0 ? `Preço acima da tabela: ${acima.map((i) => i.descricao).join(", ")}.` : "";
-  const avisoFinal = [aviso && p.prazo && !p.recebimento && p.faturar !== false ? `${aviso} ${NAO_FATUROU}` : aviso, nota].filter(Boolean).join(" ") || null;
+  const avisoFinal = [aviso, nota].filter(Boolean).join(" ") || null;
 
   // Natureza: revenda (mercadoria comprada para vender) ou a padrão (produção).
   // Pedido misto fica com a natureza do que tem mais valor.
@@ -203,7 +207,7 @@ export async function prepararPedidoPdv(p: BasePedido, quem: SessionPayload, emp
 
   return {
     naturezaId, config, condicao, tabelaPrecoId, vendedor, conversa, temEntrega, saidas, frete, cpfNota, valorItens, valor, credito, pagamentos,
-    linhas, porItem, faturar, avisoFinal,
+    linhas, porItem, cobrarNaEntrega, avisoFinal,
   };
 }
 
