@@ -2021,6 +2021,7 @@ model Empresa {
   pdvConfig                     PdvConfig?
   pdvTerminais                  PdvTerminal[]
   pdvCentral                    PdvCentral?
+  pdvCargas PdvCarga[]
   pdvTurnos                     PdvTurno[]
 }
 
@@ -2798,6 +2799,8 @@ model PedidoVenda {
   // documento escolhido no caixa (NFCE | NFE). A emissão é do módulo Fiscal.
   cpfNota              String?
   comprador            String? // PDV: quem está comprando/retirando pelo cliente (texto livre)
+  // Motorista recebe do cliente na entrega (condição "Receber na entrega").
+  cobrarNaEntrega      Boolean       @default(false)
   documentoFiscal      String?
 
   @@unique([empresaId, numero])
@@ -3031,7 +3034,11 @@ model Motorista {
   cnh           String?
   telefone      String?
   ativo         Boolean  @default(true)
+  // Usuário que entra no app do motorista.
+  usuarioId     String?  @unique
+  usuario       Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
   minutas       Minuta[]
+  cargas        PdvCarga[]
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   criadoPor     String? // autoria: carimbado automaticamente pelo proxy de sessão
@@ -3073,12 +3080,15 @@ model Minuta {
   ordemEntrega   Int?
   placa          String?
   observacoes    String?
+  // Romaneio (PdvCarga) em que a entrega viaja; null = fora de carga.
+  cargaId        String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
   pedidoVenda  PedidoVenda   @relation(fields: [pedidoVendaId], references: [id])
   localEstoque LocalEstoque? @relation(fields: [localEstoqueId], references: [id])
   motorista    Motorista?    @relation(fields: [motoristaId], references: [id])
+  carga        PdvCarga?     @relation(fields: [cargaId], references: [id], onDelete: SetNull)
   itens        MinutaItem[]
 
   empresa       Empresa @relation(fields: [empresaId], references: [id])
@@ -3090,6 +3100,7 @@ model Minuta {
   @@index([status])
   @@index([motoristaId])
   @@index([motoristaId, dataEntrega])
+  @@index([cargaId])
   @@index([empresaId])
 }
 
@@ -3102,6 +3113,8 @@ model MinutaItem {
   quantidade           Decimal  @db.Decimal(15, 3)
   quantidadeConvertida Decimal? @db.Decimal(15, 3)
   unidadeId            String?
+  // Confirmado pelo estoquista no carregamento.
+  carregado            Boolean  @default(false)
 
   minuta          Minuta          @relation(fields: [minutaId], references: [id], onDelete: Cascade)
   pedidoVendaItem PedidoVendaItem @relation(fields: [pedidoVendaItemId], references: [id])
@@ -3224,6 +3237,8 @@ model Usuario {
   id                       String                 @id @default(cuid())
   nome                     String
   email                    String                 @unique
+  // Login dos apps do estoquista e do motorista (só dígitos).
+  cpf                      String?                @unique
   senha                    String
   perfil                   PerfilUsuario          @default(USUARIO)
   ativo                    Boolean                @default(true)
@@ -3244,6 +3259,7 @@ model Usuario {
   perfilAcesso             PerfilAcesso?          @relation(fields: [perfilAcessoId], references: [id])
   ticketsAbertos           SupportTicket[]        @relation("TicketsAbertos")
   ticketsRespondidos       SupportTicket[]        @relation("TicketsRespondidos")
+  motorista                Motorista?
   empresas                 UsuarioEmpresa[]
   vendedor                 Vendedor?
   sessoes                  UsuarioSessao[]
@@ -4172,6 +4188,8 @@ model InventarioMaterialItem {
   diferenca     Decimal?           @db.Decimal(15, 3)
   custoUnitario Decimal?           @db.Decimal(15, 2)
   fornecedorId  String?
+  // Hora da contagem (app): o que entrou ou saiu depois é descontado no ajuste.
+  contadoEm     DateTime?
   inventario    InventarioMaterial @relation(fields: [inventarioId], references: [id], onDelete: Cascade)
   item          Item               @relation(fields: [itemId], references: [id])
   fornecedor    Fornecedor?        @relation(fields: [fornecedorId], references: [id])
@@ -8362,6 +8380,15 @@ model PdvConfig {
   modoPadrao           String   @default("CAIXA") // CAIXA = pagar agora; FATURAR = a prazo, direto p/ expedição
   // Desconto que vendedor e caixa dão sozinhos (% do pedido); 0 = não dá.
   descontoMaxPct       Decimal  @default(5) @db.Decimal(5, 2)
+  // Apps do estoquista e do motorista (/estoquista, /motorista). Desligado = a loja
+  // confirma tudo no computador (Expedição). Ligado não impede a loja de confirmar.
+  appEstoquista        Boolean  @default(true)
+  appMotorista         Boolean  @default(true)
+  // Nos apps, não confirma sem foto.
+  fotoObrigatoria      Boolean  @default(true)
+  // Condição que o pedido abre ("A combinar", sem vencimento) e a "Receber na entrega".
+  condicaoCombinarId   String?
+  condicaoEntregaId    String?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
   atualizadoPor        String?
@@ -8482,3 +8509,116 @@ model ClienteEndereco {
   @@index([clienteId])
 }
 
+// Romaneio do PDV: as entregas que viajam juntas. MONTADA → CARREGADA (estoquista)
+// → NA_RUA (baixa do estoque) → ENCERRADA (todas entregues ou devolvidas).
+model PdvCarga {
+  id           String    @id @default(cuid())
+  empresaId    String
+  numero       String
+  motoristaId  String
+  placa        String?
+  veiculo      String?
+  pesoMax      Decimal?  @db.Decimal(12, 2)
+  dataSaida    DateTime
+  horaPrevista String?
+  status       String    @default("MONTADA")
+  carregadaEm  DateTime?
+  carregadaPor String?
+  saiuEm       DateTime?
+  saiuPor      String?
+  encerradaEm  DateTime?
+  encerradaPor String?
+  // Dinheiro/Pix recebido pelo motorista, conferido no caixa.
+  dinheiroEm   DateTime?
+  dinheiroPor  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  criadoPor    String?
+  empresa      Empresa   @relation(fields: [empresaId], references: [id])
+  motorista    Motorista @relation(fields: [motoristaId], references: [id])
+  minutas      Minuta[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, status])
+  @@index([motoristaId, status])
+}
+
+// O que aconteceu com o pedido na rua e no pátio (comprovação). `chave` vem do
+// aparelho: reenvio sem internet não repete. Sem FK nas referências, como PdvTurno:
+// o histórico sobrevive à minuta excluída.
+model PdvEvento {
+  id            String   @id @default(cuid())
+  chave         String   @unique
+  empresaId     String
+  tipo          String // CARREGADO | SAIDA | ENTREGUE | RETIRADO | NAO_ENTREGUE | ALTERACAO | CANCELAMENTO | ENTRADA | CORRECAO_ENTRADA
+  pedidoVendaId String?
+  minutaId      String?
+  cargaId       String?
+  feitoEm       DateTime
+  responsavel   String
+  usuarioId     String?
+  pessoa        String? // quem recebeu ou retirou
+  placa         String?
+  motivo        String?
+  itens         Json?
+  recebido      Json? // { DINHEIRO, PIX, CARTAO }
+  detalhe       Json?
+  createdAt     DateTime @default(now())
+
+  @@index([empresaId, pedidoVendaId])
+  @@index([cargaId])
+  @@index([empresaId, tipo, feitoEm])
+}
+
+model PdvFoto {
+  id          String   @id @default(cuid())
+  chave       String   @unique
+  empresaId   String
+  eventoChave String // PdvEvento.chave (a foto pode chegar antes do evento)
+  tipo        String // rótulo: "Material no local", "Canhoto assinado"…
+  url         String
+  contentType String
+  tiradaEm    DateTime
+  autor       String
+  createdAt   DateTime @default(now())
+
+  @@index([eventoChave])
+}
+
+// Material que voltou no caminhão e espera a conferência do estoquista.
+model PdvRetorno {
+  id            String    @id @default(cuid())
+  empresaId     String
+  eventoChave   String
+  cargaId       String?
+  pedidoVendaId String?
+  itemId        String
+  quantidade    Decimal   @db.Decimal(15, 3)
+  motivo        String?
+  status        String    @default("PENDENTE") // PENDENTE | CONFERIDO
+  estado        String? // BOM | QUEBRADO
+  conferido     Decimal?  @db.Decimal(15, 3)
+  conferidoEm   DateTime?
+  conferidoPor  String?
+  createdAt     DateTime  @default(now())
+
+  @@index([empresaId, status])
+  @@index([eventoChave])
+}
+
+// Acerto por cliente: títulos "a combinar" que passam a ter data e forma juntos.
+model PdvAcerto {
+  id         String   @id @default(cuid())
+  empresaId  String
+  numero     String
+  clienteId  String
+  vencimento DateTime
+  forma      String?
+  valor      Decimal  @db.Decimal(15, 2)
+  titulos    Json // [{ id, numero, pedido, valor }]
+  createdAt  DateTime @default(now())
+  criadoPor  String?
+
+  @@unique([empresaId, numero])
+  @@index([clienteId])
+}
