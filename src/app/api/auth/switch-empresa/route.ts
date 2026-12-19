@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
   }
 
   const payload: SessionPayload = {
+    ...(auth.session.soCampo ? { soCampo: true } : {}),
     sub: session.sub,
     email: session.email,
     nome: session.nome,

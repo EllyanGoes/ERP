@@ -101,7 +101,9 @@ export async function faturarPedido(pedidoVendaId: string): Promise<boolean> {
     });
     // Crédito do cliente já abatido quita parte do pedido: não vira título.
     const credito = await tx.creditoClienteUso.aggregate({ where: { pedidoVendaId }, _sum: { valor: true } });
-    const faturado = decimalToNumber(agg._sum.valorOriginal ?? 0) + decimalToNumber(credito._sum.valor ?? 0);
+    // Devolução que abateu o que o cliente devia: não volta a ser cobrada.
+    const devolvido = await tx.devolucao.aggregate({ where: { pedidoVendaId, status: "CONCLUIDA" }, _sum: { valorAbatidoCr: true } });
+    const faturado = decimalToNumber(agg._sum.valorOriginal ?? 0) + decimalToNumber(credito._sum.valor ?? 0) + decimalToNumber(devolvido._sum.valorAbatidoCr ?? 0);
     const aFaturar = Math.round((valorTotal - faturado) * 100) / 100;
     if (aFaturar > 0.005) {
       // Vencimentos contam da EMISSÃO do pedido (a negociação), não da entrega.

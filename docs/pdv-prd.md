@@ -154,3 +154,22 @@ Programa de Windows (`central/`, Go sem dependências) que um computador da loja
 - 18/12: tipo de frete OBRIGATÓRIO (sem "Automático"; a tabela automática usa entrega→CIF só como prévia até escolher). Frete CIF exige endereço de entrega (rua, número, bairro, cidade, UF) — bloqueia Finalizar e Salvar orçamento. Consulta do cliente em abas (Títulos em aberto / Últimos pedidos).
 - 18/12: endereços de entrega do cliente (`ClienteEndereco`, migração aditiva 20261218190000): cadastro do ERP › Endereços de entrega; no PDV, aba Transporte lista principal + extras para escolher, "Outro endereço" digita e pode "Guardar no cadastro" (dedupe por rua+número+cidade). Extensão 1.2.2: Buscar cliente no painel; legenda do PDF mantém as quebras de linha (cola como texto).
 
+
+## Processo completo (19/12)
+Substitui o que acima fala de "Itens pendentes", "Cargas", "Leva agora" e baixa no caixa.
+
+**Pedido.** Saída por item só Retira ou Entrega (com Entrega, o endereço é obrigatório). Condição abre em "A combinar" (sem vencimento) para cliente cadastrado; a prazo fatura direto, à vista vai à fila do caixa. Vender nunca baixa estoque: o disponível é pátio menos vendido a entregar.
+
+**Expedição** (`GET /api/pdv/expedicao`), quatro abas: Retiradas; Expedição e romaneio (`ROM-089`, sem ano); Entregas (por motorista, cargas encerradas, o que voltou); Ocorrências. Regras em `lib/pdv/expedir.ts`: o estoque baixa na retirada confirmada ou na saída do caminhão; venda com NF-e só sai com nota autorizada; o que volta só entra no saldo depois da conferência (bom ou perda).
+
+**App de campo** (`/campo`, `components/campo`, `public/sw-campo.js`): um endereço, login por CPF, papel por permissão (`pdv.estoquista.inserir`, `pdv.motorista.inserir` + `Motorista.usuarioId`). Quem só tem essas permissões recebe `soCampo` na sessão e o middleware barra o resto do ERP. Sem internet, registros e fotos ficam no IndexedDB (`campo/fila.ts`) e seguem na ordem; a `chave` do `PdvEvento` impede repetir. Registro recusado fica marcado para a pessoa resolver.
+
+**Registros.** `PdvEvento` (quem, quando, o quê), `PdvFoto` (ligada por `eventoChave`), `PdvRetorno`, `PdvCarga`, `PdvAcerto`.
+
+**Alterar, cancelar, devolver.** Vendedor só os próprios, sem nota e sem entrega; depois, gerente (`pdv.gerente.editar`). Motivo obrigatório, com antes e depois. Entregue em parte muda só o que falta; entregue tudo, Devolução.
+
+**Acerto** (Clientes › Em aberto): junta títulos sem vencimento do cliente numa cobrança, só do que foi entregue. **Receber do motorista** (Caixa): dinheiro contado, Pix conferido, diferença registrada.
+
+**Fiscal › Corrigir**: cancela nas primeiras 24 h e se o material não saiu; senão, carta de correção ou devolução.
+
+**Configuração**: chaves App do estoquista, App do motorista e Foto obrigatória; o computador sempre pode confirmar. Fora: emissão de MDF-e e preço por item.

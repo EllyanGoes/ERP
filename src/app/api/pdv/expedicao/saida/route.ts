@@ -1,20 +1,18 @@
 export const dynamic = "force-dynamic";
-// PDV › troca a saída de um item (Leva agora / Depósito / Entrega). Expedição
-// (pdv.expedicao.editar) e admin (requireModuloOuPermissao deixa o ADMIN passar).
-import { NextRequest, NextResponse } from "next/server";
+// PDV › muda a saída de um item (Retira ↔ Entrega): Expedição ou gerente.
+import { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireModuloOuPermissao } from "@/lib/permissions";
-import { empresaDaSessao } from "@/lib/pdv/servidor";
+import { corpo, ErroPdv, rotaPdv } from "@/lib/pdv/acesso";
+import { baseSchema } from "@/lib/pdv/preparar-pedido";
 import { SAIDAS_PDV, trocarSaidaItem } from "@/lib/pdv/trocar-saida";
 
-const schema = z.object({ itemId: z.string().min(1), saida: z.enum(SAIDAS_PDV) });
+const schema = z.object({ itemId: z.string().min(1), saida: z.enum(SAIDAS_PDV), endereco: baseSchema.shape.endereco });
 
 export async function POST(req: NextRequest) {
-  const auth = await requireModuloOuPermissao(null, "pdv.expedicao.editar");
-  if (!auth.ok) return auth.response;
-  const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
-  const r = await trocarSaidaItem(parsed.data.itemId, parsed.data.saida, empresaDaSessao(auth.session));
-  if (r.erro) return NextResponse.json({ error: r.erro }, { status: 409 });
-  return NextResponse.json({ data: { aviso: r.aviso ?? null } });
+  return rotaPdv(["expedicao", "gerente"], async (a) => {
+    const d = await corpo(req, schema);
+    const r = await trocarSaidaItem(d.itemId, d.saida, a.empresaId, d.endereco);
+    if (r.erro) throw new ErroPdv(r.erro, 409);
+    return { aviso: r.aviso ?? null };
+  });
 }

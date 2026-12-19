@@ -8,6 +8,7 @@ import { whereClientesDasEmpresas } from "@/lib/clientes-escopo";
 import { decimalToNumber } from "@/lib/utils";
 import { round2 } from "@/lib/pdv/calculo";
 import { centralDaLoja, empresaDaSessao, limiteDesconto, precosDoBalcao, requireUmaDe, terminalDaSessao, USA_O_APARELHO, whereTabelasVigentes } from "@/lib/pdv/servidor";
+import { vendidoAEntregar } from "@/lib/pdv/estoque-app";
 import { filaDoCaixa } from "@/lib/pdv/fila";
 import type { PdvCaixa, PdvDados } from "@/lib/pdv/tipos";
 
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     atualizadaEm: new Date(Math.max(tb.updatedAt.getTime(), tb.itens[0]?.updatedAt.getTime() ?? 0)).toISOString(),
     precos: Object.fromEntries(await precosDoBalcao(tb.id)),
   })));
-  const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques, locais] = await Promise.all([
+  const [empresa, vendedor, condicoes, formas, itens, clientes, precos, creditos, estoques, locais, vendidos, devem] = await Promise.all([
     db.empresa.findUniqueOrThrow({ where: { id: empresaId } }),
     db.vendedor.findUnique({ where: { usuarioId: auth.session.sub }, select: { id: true, nome: true } }),
     // À vista do balcão + (se permitido) as condições a prazo ativas do ERP.
@@ -61,7 +62,11 @@ export async function GET(req: NextRequest) {
     // Saldo próprio nos locais ativos (material de terceiros não é vendável).
     db.estoqueItem.groupBy({ by: ["itemId", "localEstoqueId"], where: { empresaId, clienteDonoId: null, localEstoque: { ativo: true } }, _sum: { quantidadeAtual: true } }),
     db.localEstoque.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
+    vendidoAEntregar(empresaId),
+    // Quanto cada cliente já deve e desde quando: só informa o vendedor.
+    db.contaReceber.groupBy({ by: ["clienteId"], where: { empresaId, clienteId: { not: null }, status: { in: ["ABERTA", "PARCIAL", "VENCIDA"] } }, _sum: { valorOriginal: true, valorPago: true }, _min: { createdAt: true } }),
   ]);
+  const deveDe = new Map(devem.map((d) => [d.clienteId!, { valor: round2(decimalToNumber(d._sum.valorOriginal) - decimalToNumber(d._sum.valorPago)), desde: d._min.createdAt?.toISOString() ?? null }]));
   // Última tabela usada por cliente nesta empresa (pedido não cancelado).
   const ultimas = await db.$queryRaw<{ clienteId: string; tabelaPrecoId: string | null; em: Date }[]>`
     SELECT DISTINCT ON ("clienteId") "clienteId", "tabelaPrecoId", "dataEmissao" AS em
@@ -78,6 +83,8 @@ export async function GET(req: NextRequest) {
   const recebe = auth.session.perfil === "ADMIN" || (await temPermissao(auth.session.sub, "pdv.caixa.inserir"));
   const caixa: PdvCaixa | null = recebe ? await dadosDoCaixa(empresaId, auth.session.nome, formas) : null;
 
+  // A combinar primeiro, depois a padrão a prazo e "Receber na entrega".
+  const ordemCondicao = (id: string) => (id === config?.condicaoCombinarId ? 3 : id === config?.condicaoPrazoId ? 2 : id === config?.condicaoEntregaId ? 1 : 0);
   const condicao = (id: string | null | undefined) => condicoes.find((c) => c.id === id)?.nome ?? null;
   const data: PdvDados = {
     usuario: { id: auth.session.sub, nome: auth.session.nome, perfil: auth.session.perfil, modulos: await getUserModulos(auth.session.sub) },
@@ -100,8 +107,8 @@ export async function GET(req: NextRequest) {
     configurado: !!config?.naturezaFinanceiraId && !!condicao(config.condicaoVistaId),
     permitePrazo: !!config?.permitePrazo && !!condicao(config.condicaoPrazoId),
     permiteCredito,
-    saidaPadrao: config?.saidaPadrao === "AGORA" ? "AGORA" : "DEPOSITO",
-    modoPadrao: config?.permitePrazo && config.modoPadrao === "FATURAR" ? "FATURAR" : "CAIXA",
+    condicaoCombinarId: config?.permitePrazo ? config.condicaoCombinarId : null,
+    condicaoEntregaId: config?.permitePrazo ? config.condicaoEntregaId : null,
     podeCadastrar: auth.session.perfil === "ADMIN" || (await temPermissao(auth.session.sub, "pdv.clientes.inserir")),
     descontoMaxPct: await limiteDesconto(auth.session, config),
     condicaoVista: condicao(config?.condicaoVistaId),
@@ -111,7 +118,7 @@ export async function GET(req: NextRequest) {
     condicoes: [
       ...condicoes.filter((c) => c.id === config?.condicaoVistaId).map((c) => ({ ...c, prazo: false })),
       ...(config?.permitePrazo ? condicoes.filter((c) => c.id !== config?.condicaoVistaId)
-        .sort((a, b) => Number(b.id === config?.condicaoPrazoId) - Number(a.id === config?.condicaoPrazoId))
+        .sort((a, b) => ordemCondicao(b.id) - ordemCondicao(a.id))
         .map((c) => ({ ...c, prazo: true })) : []),
     ],
     caixa,
@@ -119,7 +126,7 @@ export async function GET(req: NextRequest) {
       id: i.id, codigo: i.codigo, descricao: i.descricao,
       ...(precos.get(i.id) ?? { preco: decimalToNumber(i.precoVenda), descontoPct: 0 }),
       precoCadastro: decimalToNumber(i.precoVenda),
-      estoque: saldoDoItem(i.id), locais: locaisDe.get(i.id), minimo: i.estoqueMinimo == null ? null : decimalToNumber(i.estoqueMinimo),
+      estoque: saldoDoItem(i.id), vendido: vendidos.get(i.id) ?? 0, locais: locaisDe.get(i.id), minimo: i.estoqueMinimo == null ? null : decimalToNumber(i.estoqueMinimo),
       unidades: [
         { sigla: i.unidade?.sigla ?? i.unidadeMedida, fator: 1 },
         ...i.itemUnidades
@@ -132,7 +139,7 @@ export async function GET(req: NextRequest) {
       id: c.id, nome: c.nomeFantasia || c.razaoSocial,
       doc: c.cpfCnpj ? c.cpfCnpj.replace(/\D/g, "").slice(-4) || null : null,
       busca: [c.razaoSocial, c.nomeFantasia, c.cpfCnpj?.replace(/\D/g, "")].filter(Boolean).join(" "),
-      credito: saldoDe.get(c.id) ?? 0,
+      credito: saldoDe.get(c.id) ?? 0, deve: deveDe.get(c.id)?.valor || undefined, deveDesde: deveDe.get(c.id)?.desde ?? undefined,
       fone: c.celular || c.telefone || null,
       tipo: c.tipoCliente === "REVENDEDOR" ? "REVENDEDOR" as const : null,
       ...(tabelaDe.has(c.id) ? { tabelaPrecoId: tabelaDe.get(c.id)!.tabelaPrecoId, tabelaEm: tabelaDe.get(c.id)!.em.toISOString() } : {}),

@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 // Impressão de Pedido de Venda em dois formatos:
 //   • Bobina térmica 80mm — bytes ESC/POS (WebUSB) com fallback pelo diálogo
 //     do navegador (mesmo caminho da minuta).
@@ -7,6 +8,8 @@
 import { corHex, marcaDaEmpresa } from "@/lib/marca-empresa";
 
 export type PedidoPrintData = {
+  /** Código lido pelo app do estoquista (vale e pedido do PDV). */
+  qr?: string;
   numero: string;
   status: string;
   dataEmissao: string | null;
@@ -202,6 +205,17 @@ export function buildPedidoEscPos(p: PedidoPrintData, cols = 48): Uint8Array {
   raw([ESC, 0x45, 0x00]);
   if (p.observacoes) { sep(); line("Obs:"); line(p.observacoes); }
 
+  if (p.qr) {
+    const d = Array.from(enc.encode(p.qr)), n = d.length + 3;
+    raw([ESC, 0x61, 0x01]);
+    raw([GS, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0]); // modelo 2
+    raw([GS, 0x28, 0x6b, 3, 0, 0x31, 0x43, 7]); // tamanho
+    raw([GS, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31]); // correção M
+    raw([GS, 0x28, 0x6b, n & 0xff, n >> 8, 0x31, 0x50, 0x30, ...d]);
+    raw([GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30]);
+    line(p.qr);
+    raw([ESC, 0x61, 0x00]);
+  }
   raw([ESC, 0x64, 2]);
   line("Assinatura:");
   line("_".repeat(Math.min(38, cols)));
@@ -222,6 +236,13 @@ function abrirJanela(html: string): void {
   const imgs = Array.from(win.document.images);
   const prontas = Promise.all(imgs.map((i) => (i.complete ? null : new Promise((ok) => { i.onload = ok; i.onerror = ok; }))));
   void Promise.race([prontas, new Promise((ok) => setTimeout(ok, 2000))]).then(() => setTimeout(() => win.print(), 150));
+}
+
+function qrSvg(texto: string): string {
+  const { size, data } = QRCode.create(texto, { errorCorrectionLevel: "M" }).modules;
+  let d = "";
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (data[y * size + x]) d += `M${x} ${y}h1v1h-1z`;
+  return `<svg viewBox="-2 -2 ${size + 4} ${size + 4}" width="32mm" height="32mm" shape-rendering="crispEdges"><path d="${d}"/></svg>`;
 }
 
 // ── Bobina 80mm pelo diálogo do navegador (fallback do WebUSB) ───────────────
@@ -271,6 +292,7 @@ export function printPedidoTermicaDialog(p: PedidoPrintData): void {
   ${p.valorFrete > 0 ? lr("Frete R$:", brl(p.valorFrete)) : ""}
   ${lr("TOTAL R$:", brl(p.valorTotal), true)}
   ${p.observacoes ? `<div class="sep"></div><div>Obs: ${esc(p.observacoes)}</div>` : ""}
+  ${p.qr ? `<div class="center" style="margin-top:3mm">${qrSvg(p.qr)}<br>${esc(p.qr)}</div>` : ""}
   <div style="margin-top:10mm">Assinatura:</div>
   <div>______________________________</div>
 </body></html>`;

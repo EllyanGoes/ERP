@@ -13,9 +13,11 @@ import { usePersistedState } from "@/lib/use-persisted-state";
 import { usePollingVisivel } from "@/lib/use-polling-visivel";
 import { cn, formatBRL } from "@/lib/utils";
 import { Settings2, X } from "lucide-react";
+import { useAcoesPedido } from "../AcoesPedido";
+import CorrigirNota from "../CorrigirNota";
 
 type Nota = { id: string; modelo: string; serie: number; numero: number | null; status: string; total: number; chave: string | null };
-type Emitida = { id: string; modelo: string; serie: number; numero: number; status: string; dia: string; total: number; chave: string | null; natureza: string; origem: string; destinatario: string; doc: string | null; pedido: string | null };
+type Emitida = { id: string; modelo: string; serie: number; numero: number; status: string; dia: string; total: number; chave: string | null; natureza: string; origem: string; destinatario: string; doc: string | null; pedidoId: string | null; cancelaAte: string | null; porqueNao: string | null; pedido: string | null };
 type Pedido = { id: string; numero: string; codigo: string | null; dia: string; total: number; documento: string; cliente: string; doc: string | null; notas: Nota[] };
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -33,7 +35,7 @@ const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-�
 const ativa = (n: Nota) => n.status !== "CANCELADA";
 const TH = "px-3 py-2 font-semibold";
 
-export default function Fiscal({ admin = false }: { /** só o administrador mexe na configuração fiscal */ admin?: boolean }) {
+export default function Fiscal({ admin = false, gerente = false }: { gerente?: boolean; /** só o administrador mexe na configuração fiscal */ admin?: boolean }) {
   const [lista, setLista] = useState<Pedido[] | null>(null);
   const [erro, setErro] = useState("");
   const [ver, setVer] = usePersistedState<"notas" | "emitir" | "todos">("pdv.fiscal.ver2", "notas");
@@ -45,6 +47,9 @@ export default function Fiscal({ admin = false }: { /** só o administrador mexe
   const [q, setQ] = useState("");
   const [emitindo, setEmitindo] = useState<Pedido | null>(null);
   const [vendo, setVendo] = useState<string | null>(null);
+  const [corrigindo, setCorrigindo] = useState<Emitida | null>(null);
+  const [aviso, setAviso] = useState("");
+  const acoes = useAcoesPedido();
 
   const carregar = useCallback(async () => {
     const r = await fetch(`/api/pdv/fiscal?dias=${dias}`).catch(() => null);
@@ -78,10 +83,7 @@ export default function Fiscal({ admin = false }: { /** só o administrador mexe
 
   return (
     <div className="space-y-4 p-4 pb-10 sm:p-6">
-      <div>
-        <h2 className="text-2xl font-bold">Fiscal</h2>
-        <p className="text-muted-foreground">Notas da empresa e dos pedidos da loja. A emissão é a do módulo Fiscal do ERP. Precisa de internet.</p>
-      </div>
+      <h2 className="sr-only">Fiscal</h2>
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Quais pedidos" className="flex gap-1">
           {([["notas", "Notas emitidas"], ["emitir", `NF-e a emitir${aEmitir ? ` (${aEmitir})` : ""}`], ["todos", "Todos os pedidos"]] as const).map(([v, r]) => (
@@ -102,6 +104,7 @@ export default function Fiscal({ admin = false }: { /** só o administrador mexe
         {admin && <Button variant="outline" onClick={() => setConfig(true)}><Settings2 className="mr-1.5 h-4 w-4" />Configuração fiscal</Button>}
         <Button onClick={() => setNova(true)}>Nova NF-e</Button>
       </div>
+      {aviso && <p role="status" className="rounded-lg bg-muted px-4 py-3 text-sm">{aviso}</p>}
       {ver === "notas" && (emitidas === null ? (!erro && <p className="text-sm text-muted-foreground">Carregando…</p>) : notasFiltradas.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma nota no período.</p> : (
         <div className="max-h-[calc(100vh-15rem)] overflow-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[960px] text-left text-sm">
@@ -114,6 +117,8 @@ export default function Fiscal({ admin = false }: { /** só o administrador mexe
                 <th scope="col" className={TH}>Pedido</th>
                 <th scope="col" className={cn(TH, "text-right")}>Total</th>
                 <th scope="col" className={TH}>Situação</th>
+                <th scope="col" className={TH}>Dá para cancelar?</th>
+                <th scope="col" className={TH}><span className="sr-only">Ações</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -126,6 +131,8 @@ export default function Fiscal({ admin = false }: { /** só o administrador mexe
                   <td className="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{x.pedido ?? "–"}</td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums">{formatBRL(x.total)}</td>
                   <td className="px-3 py-1.5"><span className={cn("rounded px-1.5 py-0.5 text-xs font-semibold", STATUS[x.status]?.cls)}>{STATUS[x.status]?.label ?? x.status}</span></td>
+                  <td className="px-3 py-1.5">{x.status !== "AUTORIZADA" ? "" : x.cancelaAte ? <><span className="font-semibold">Sim</span><span className="block text-xs text-muted-foreground">Até {new Date(x.cancelaAte).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span></> : <><span className="font-semibold">Não</span><span className="block text-xs text-muted-foreground">{x.porqueNao}</span></>}</td>
+                  <td className="px-3 py-1 text-right" onClick={(e) => e.stopPropagation()}>{x.status === "AUTORIZADA" && x.origem === "ERP" && <Button size="sm" variant="outline" onClick={() => { setAviso(""); setCorrigindo(x); }}>Corrigir</Button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -186,6 +193,7 @@ export default function Fiscal({ admin = false }: { /** só o administrador mexe
         </div>
       )}
       </>}
+      {corrigindo && <CorrigirNota n={corrigindo} gerente={gerente} fechar={() => setCorrigindo(null)} feito={(m) => { setCorrigindo(null); setAviso(m); void carregarNotas(); void carregar(); }} devolver={(id) => { setCorrigindo(null); acoes.devolver(id); }} />}
       {config && <TelaDoFiscal titulo="Configuração fiscal" url={CONFIG_FISCAL[0][1]} abas={CONFIG_FISCAL} fechar={() => setConfig(false)} />}
       {nova && <TelaDoFiscal titulo="Nova NF-e" url="/fiscal/notas?nova=1" fechar={() => { setNova(false); void carregarNotas(); }} />}
       {(emitindo || vendo) && (
@@ -215,7 +223,7 @@ export function TelaDoFiscal({ titulo, url: inicial, fechar, abas }: { titulo: s
     return () => window.removeEventListener("message", ouvir);
   }, [fechar]);
   return (
-    <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-50 flex bg-black/40 p-2 sm:p-4">
+    <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-50 !m-0 flex bg-black/40 p-2 sm:p-4">
       <EscClose onClose={fechar} />
       <div className="mx-auto flex w-full max-w-[1400px] flex-col overflow-hidden rounded-xl bg-card shadow-2xl">
         <div className="flex items-center gap-3 border-b border-border px-4 py-2.5">

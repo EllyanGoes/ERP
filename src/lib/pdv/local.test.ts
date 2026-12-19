@@ -39,7 +39,8 @@ assert.deepEqual([r.pedidos, r.vendido, r.aReceber, r.totalRecebido], [5, 300, 1
 assert.deepEqual(r.recebido, [{ forma: "Dinheiro", valor: 50 }, { forma: "Pix", valor: 100 }]); // troco fora
 assert.equal(r.produtos[0].total, 350); // três itens do histórico, um cancelado, e três daqui
 assert.ok("erro" in responderLocal("/api/pdv/resumo/loja?de=2020-01-01&ate=2020-01-02", g)!);
-assert.equal(ler("/api/pdv/estoque").produtos[0].total, 7); // 0001, 0002 e 0004 saíram daqui
+assert.equal(ler("/api/pdv/estoque").produtos[0].total, 10); // vender não tira do pátio
+assert.equal(ler("/api/pdv/estoque").produtos[0].vendido, 3); // 0001, 0002 e 0004: só o disponível diminui
 assert.deepEqual(ler("/api/pdv/clientes?q=").map((c: { nome: string }) => c.nome), ["Ana", "Bia"]);
 assert.deepEqual(ler("/api/pdv/clientes?q=529.982.247-25").map((c: { nome: string }) => c.nome), ["Ana", "Bia"]); // só o fim do documento é guardado
 const ana = ler("/api/pdv/clientes?id=c1");

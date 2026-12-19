@@ -1,4 +1,5 @@
 import type { StatusPdv } from "./status";
+import type { EventoDoPedido } from "./historico-pedido";
 import type { PedidoPrintData } from "@/lib/print-pedido";
 
 export type PdvProduto = {
@@ -9,6 +10,8 @@ export type PdvProduto = {
   precoCadastro?: number;
   /** Saldo na unidade base, somando os locais; null = nunca teve estoque lançado. */
   estoque: number | null;
+  /** Já vendido e ainda não entregue: disponível = estoque − vendido. */
+  vendido?: number;
   /** Saldo por local (id → quantidade) e mínimo, para a tela Estoque. */
   locais?: Record<string, number>; minimo?: number | null;
   /** A primeira é a unidade base (fator 1). */
@@ -18,6 +21,8 @@ export type PdvCliente = {
   id: string; nome: string; /** fim do CPF/CNPJ, só para distinguir homônimos */ doc: string | null;
   /** razão social, fantasia e CPF/CNPJ (só dígitos), para buscar */ busca?: string;
   /** saldo de crédito na última atualização */ credito: number;
+  /** Quanto deve na empresa e desde quando (ISO). Só informação. */
+  deve?: number; deveDesde?: string;
   /** Celular (ou telefone) do cadastro: abre o WhatsApp na conversa do cliente. */
   fone?: string | null;
   /** REVENDEDOR usa a tabela de revenda (com CIF/FOB); null = consumidor. */
@@ -42,7 +47,7 @@ export type PdvCaixa = {
   locais: { id: string; nome: string }[];
 };
 
-/** Como cada item sai: leva na hora, retira no depósito ou recebe por entrega. */
+/** Como cada item sai: Retira (DEPOSITO) ou Entrega. AGORA só em pedido antigo: vale Retira. */
 export type PdvSaida = "AGORA" | "DEPOSITO" | "ENTREGA";
 export type DocumentoFiscal = "INTERNO" | "NFCE" | "NFE";
 
@@ -84,10 +89,10 @@ export type PdvDados = {
   tabelas?: { id: string; nome: string; atualizadaEm?: string; precos: Record<string, { preco: number; descontoPct: number }> }[];
   configurado: boolean;
   permitePrazo: boolean;
-  /** Como o pedido abre: CAIXA (pagar agora) ou FATURAR (a prazo, direto p/ expedição). */
-  modoPadrao?: "CAIXA" | "FATURAR";
-  /** Saída padrão do item na Venda balcão (Configuração do PDV). */
-  saidaPadrao?: "AGORA" | "DEPOSITO";
+  /** Condição que o pedido abre ("A combinar", sem vencimento). */
+  condicaoCombinarId?: string | null;
+  /** "Receber na entrega": o motorista recebe do cliente. */
+  condicaoEntregaId?: string | null;
   permiteCredito: boolean;
   /** Pode cadastrar cliente pelo balcão (com internet). */
   podeCadastrar?: boolean;
@@ -140,6 +145,8 @@ export type PdvPedidoEnvio = {
   faturar?: boolean;
   /** Condição escolhida na pré-venda (null = a padrão do balcão). */
   condicaoId?: string | null;
+  /** A prazo: documento da venda (à vista, o caixa escolhe). */
+  documentoFiscal?: DocumentoFiscal | null;
   observacoes: string | null;
   endereco?: PdvEndereco | null;
   /** Vendedor que fez a venda (cadastro Vendedor). */
@@ -292,8 +299,11 @@ export type PdvPedidoErp = {
   id: string; numero: string; pdvNumero: string | null; status: StatusPdv; criadoPor: string | null; criadoEm: string;
   prazo: boolean; situacaoFinanceira: string; print: PedidoPrintData;
   /** Saída de cada item, na ordem de print.itens (ausente = versão anterior do servidor). */
-  saidas?: { id: string; saida: PdvSaida; emMinuta: boolean }[];
+  saidas?: { id: string; saida: PdvSaida; emMinuta: boolean; entregue?: number }[];
   podeTrocarSaida?: boolean;
+  /** O que este usuário pode fazer com o pedido agora, e por que não. */
+  permitido?: { alterar: boolean; cancelar: boolean; porque: string | null; nota: { id: string; numero: number } | null; pago: number; entregue: "NADA" | "PARTE" | "TUDO"; naRua: boolean; carregando: boolean };
+  eventos?: EventoDoPedido[]; documento?: string | null; documentoFiscal?: DocumentoFiscal | null; cobrarNaEntrega?: boolean;
   rascunho: {
     clienteId: string; vendedorId: string | null; tabelaPrecoId: string | null; condicaoId: string | null; forma: string;
     frete: number; cpfNota: string; comprador: string; desconto: number; observacoes: string; endereco: PdvEndereco;

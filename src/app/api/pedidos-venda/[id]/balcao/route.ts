@@ -107,13 +107,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // "Controle por minutas manuais": o caixa só RECEBE — não baixa estoque nem
   // cria minuta; o vendedor cria as minutas depois (controla o saldo a entregar).
   // "Cliente retirar tudo" (RETIRADA) segue baixando tudo na hora.
-  // PDV: cada item diz como sai (pdvSaida). AGORA sai aqui; DEPOSITO e ENTREGA
-  // viram minutas PENDENTES que a Expedição do PDV (ou a Agenda) dá saída depois.
+  // PDV: nada sai no caixa. Retirada (DEPOSITO, e o antigo AGORA) e ENTREGA viram
+  // minutas PENDENTES; a baixa é na confirmação da retirada ou na saída do caminhão.
   const porSaida = !triangular && pedido.itens.some((i) => i.pdvSaida);
-  const saidaDe = (i: { pdvSaida: string | null }) => i.pdvSaida ?? "AGORA";
-  const itensAgora = porSaida ? pedido.itens.filter((i) => saidaDe(i) === "AGORA") : pedido.itens;
-  const itensDeposito = porSaida ? pedido.itens.filter((i) => saidaDe(i) === "DEPOSITO") : [];
-  const itensEntrega = porSaida ? pedido.itens.filter((i) => saidaDe(i) === "ENTREGA") : [];
+  const itensAgora = porSaida ? [] : pedido.itens;
+  const itensDeposito = porSaida ? pedido.itens.filter((i) => i.pdvSaida !== "ENTREGA") : [];
+  const itensEntrega = porSaida ? pedido.itens.filter((i) => i.pdvSaida === "ENTREGA") : [];
   const entregaManual = !triangular && !porSaida && pedido.necessidadeEntrega === "ENTREGA";
   // Sem baixa imediata no caixa (à ordem usa a origem; manual usa minutas depois).
   const semBaixa = triangular || entregaManual;
@@ -328,7 +327,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const numeroMin = generateSimpleDocNumber("MIN", await proximaSequenciaDaEmpresa(pedido.empresaId, "MIN"));
   const pendentes: { tipo: "RETIRADA" | "ENTREGA"; itens: typeof pedido.itens; obs: string; numero: string }[] = [];
   for (const [tipo, itens, obs] of [
-    ["RETIRADA", itensDeposito, "PDV — retirar no depósito (vale-retirada)"],
+    ["RETIRADA", itensDeposito, "PDV — retirada (vale-retirada)"],
     ["ENTREGA", itensEntrega, "PDV — entrega"],
   ] as const) {
     if (itens.length) pendentes.push({ tipo, itens, obs, numero: generateSimpleDocNumber("MIN", await proximaSequenciaDaEmpresa(pedido.empresaId, "MIN")) });

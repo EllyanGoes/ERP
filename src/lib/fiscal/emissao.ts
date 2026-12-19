@@ -319,12 +319,21 @@ export async function atualizarPendentes(limite = 30) {
   return n;
 }
 
+/** Algum material do pedido saiu do pátio (entrega na rua ou feita, ou retirada). */
+export async function materialSaiu(pedidoVendaId: string): Promise<boolean> {
+  return (await db.minuta.count({ where: { pedidoVendaId, status: { in: ["SAIU_PARA_ENTREGA", "ENTREGUE"] } } })) > 0;
+}
+
 export async function cancelarNota(notaId: string, justificativa: string, usuario: string) {
   if (justificativa.trim().length < 15) throw new EmissaoError("Justificativa precisa de no mínimo 15 caracteres.");
   const nota = await db.notaFiscal.findUnique({ where: { id: notaId } });
   if (!nota || nota.status !== "AUTORIZADA") throw new EmissaoError("Só nota autorizada pode ser cancelada.");
   if (nota.dataAutorizacao && Date.now() - nota.dataAutorizacao.getTime() > 24 * 3600_000) {
     throw new EmissaoError("Passou o prazo de 24 h para cancelar — emita uma nota de devolução/entrada.");
+  }
+  // A SEFAZ só cancela nota de mercadoria que ainda não circulou.
+  if (nota.pedidoVendaId && (await materialSaiu(nota.pedidoVendaId))) {
+    throw new EmissaoError("O material desta nota já saiu: ela não pode ser cancelada. Registre a devolução.");
   }
   const { provider, credencial } = await getFiscalProvider(nota.empresaId);
   const ev = await provider.cancelar(credencial, nota.id, justificativa.trim());

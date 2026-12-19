@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     where: { pdvChave: p.chave }, select: { id: true, numero: true, empresaId: true, observacoes: true },
   });
   // No reenvio vale a mesma trava: pedido marcado para conferência não fatura sozinho.
-  const podeFaturar = (g: { observacoes: string | null }) => p.faturar !== false && !g.observacoes?.includes(NAO_FATUROU);
+  const podeFaturar = (g: { observacoes: string | null }) => !g.observacoes?.includes(NAO_FATUROU);
   const existente = await jaGravado();
   if (existente) return existente.empresaId === empresaId ? responder(req, existente, null, 200, p.recebimento, round2(p.credito), auth.session.perfil, podeFaturar(existente)) : erro("Pedido já enviado por outra empresa.", 409);
 
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
 
   const prep = await prepararPedidoPdv(p, quem, empresaId);
   if (prep instanceof NextResponse) return prep;
-  const { condicao, tabelaPrecoId, vendedor, conversa, temEntrega, saidas, frete, cpfNota, valorItens, valor, credito, pagamentos, linhas, porItem, faturar, avisoFinal } = prep;
+  const { condicao, tabelaPrecoId, vendedor, conversa, temEntrega, saidas, frete, cpfNota, valorItens, valor, credito, pagamentos, linhas, porItem, cobrarNaEntrega, avisoFinal } = prep;
 
   const vendido = new Date(Math.min(Date.parse(p.vendidoEm), Date.now())); // relógio adiantado não cria venda futura
   const numero = generateSimpleDocNumber("PV", await proximaSequenciaDaEmpresa(empresaId, "PV"));
@@ -101,7 +101,8 @@ export async function POST(req: NextRequest) {
         comprador: p.comprador?.trim() || null,
         tipoFrete: p.tipoFrete ?? null,
         transportadora: p.transportadora?.trim() || null,
-        documentoFiscal: p.recebimento?.documentoFiscal ?? null,
+        documentoFiscal: p.recebimento?.documentoFiscal ?? (p.prazo ? p.documentoFiscal : null) ?? null,
+        cobrarNaEntrega,
         dataEmissao: new Date(`${diaSP(vendido)}T00:00:00.000Z`),
         condicaoPagamento: condicao.nome,
         condicaoPagamentoId: condicao.id,
@@ -134,7 +135,7 @@ export async function POST(req: NextRequest) {
       await db.waContato.update({ where: { id: conversa.contatoId }, data: { clienteId: p.clienteId } }).catch(() => {});
     }
     await notifyPedidoVendaCriado(pedido);
-    return responder(req, pedido, avisoFinal, 201, p.recebimento, credito, auth.session.perfil, faturar);
+    return responder(req, pedido, avisoFinal, 201, p.recebimento, credito, auth.session.perfil);
   } catch (e) {
     // Dois envios simultâneos da mesma venda: o índice único barra o segundo.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {

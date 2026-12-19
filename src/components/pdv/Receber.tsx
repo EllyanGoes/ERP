@@ -56,13 +56,17 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
   };
   // Um campo por forma; a sugerida pelo vendedor já vem com o total.
   const [linhas, setLinhas] = useState<Linha[]>(() => caixa.formas.map((f, i) => ({ id: i, forma: f.nome, texto: aPagar > 0 && f.nome === formaInicial ? texto(aPagar) : "", ...destino(f.nome) })));
-  const [local, setLocal] = useState(() => caixa.locais.length === 1 ? caixa.locais[0].id : caixa.locais.find((l) => l.id === memoria.local)?.id ?? "");
+  // O material sai do local de cada produto, na retirada ou na entrega; este é só a reserva.
+  const local = caixa.locais.find((l) => l.id === memoria.local)?.id ?? caixa.locais[0]?.id ?? "";
+  const [pixVisto, setPixVisto] = useState(false);
   const letras = useMemo(() => letrasDas(caixa.formas.map((f) => f.nome)), [caixa.formas]);
   const campos = useRef<Record<string, HTMLInputElement | null>>({});
 
   const prontas: LinhaReceber[] = linhas.filter((l) => valor(l.texto) > 0).map((l) => ({ forma: l.forma, valor: valor(l.texto), contaBancariaId: l.contaBancariaId, maquinetaId: l.maquinetaId }));
   const c = conferir(prontas, aPagar, caixa);
-  const problema = c.erro || (!local ? "Escolha de qual local o material sai." : "");
+  const ehPix = (f: string) => caixa.formas.find((x) => x.nome === f)?.tipo === "PIX";
+  const temPix = prontas.some((l) => ehPix(l.forma));
+  const problema = c.erro || (!local ? "Cadastre um local de estoque para esta empresa." : temPix && !pixVisto ? "Confira se o Pix caiu na conta e marque." : "");
   const mudar = (id: number, m: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.id === id ? { ...l, ...m } : l)));
   const recebido = round2(prontas.reduce((t, l) => t + l.valor, 0));
 
@@ -137,10 +141,10 @@ export default function Receber({ caixa, aPagar, credito, formaInicial, salvando
           </div>
         )}
 
-        {caixa.locais.length > 1 && (
-          <div className="space-y-1.5 text-sm font-semibold">Material sai de
-            <SelectMenu title="Local" value={local} placeholder="Escolha" onChange={setLocal} triggerClassName="h-11 w-full" options={caixa.locais.map((x) => ({ value: x.id, label: x.nome }))} />
-          </div>
+        {temPix && (
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-border px-4 text-sm font-semibold">
+            <input type="checkbox" className="h-5 w-5" checked={pixVisto} onChange={(e) => setPixVisto(e.target.checked)} />O Pix de {formatBRL(round2(prontas.filter((l) => ehPix(l.forma)).reduce((x, l) => x + l.valor, 0)))} caiu na conta
+          </label>
         )}
         {documento}
         {(erro || (problema && c.falta === 0)) && <p role="alert" className="text-sm text-danger">{erro || problema}</p>}

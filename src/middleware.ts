@@ -42,8 +42,10 @@ const COOKIE_NAME = "erp_session";
 //                     ERP (exigidas pela Meta para o app de Provedor de Tecnologia)
 //   /vagas/*        → página PÚBLICA de vagas (RH): só vagas publicadas; a candidatura
 //                     grava por POST /api/publico/vagas/<slug> (honeypot + limite por IP)
+//   /campo          → app do estoquista e do motorista: a casca não tem dado nenhum e
+//                     abre sem internet; o login (CPF e senha) é dela, e tudo vem de /api/pdv
 // Qualquer OUTRA rota /api/* agora exige um JWT de sessão válido.
-const PUBLIC_PREFIXES = ["/legal", "/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico", "/l"];
+const PUBLIC_PREFIXES = ["/legal", "/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico", "/l", "/campo"];
 
 // Domínio próprio da página de links (ex.: link.ceramica.com.br): tudo nele
 // vira /l/d.<host>/<canal> (página resolvida por LinkPagina.dominio). Só
@@ -78,7 +80,11 @@ export async function middleware(request: NextRequest) {
   const token = request.cookies.get(COOKIE_NAME)?.value;
   if (token) {
     try {
-      await jwtVerify(token, SECRET);
+      const { payload } = await jwtVerify(token, SECRET);
+      // Estoquista e motorista só usam o app de campo.
+      if (payload.soCampo && !/^\/api\/pdv\/(app|cargas|entregas|retiradas|retornos|fotos)(\/|$)/.test(pathname)) {
+        return pathname.startsWith("/api/") ? NextResponse.json({ error: "Sem permissão" }, { status: 403 }) : NextResponse.redirect(new URL("/campo", request.url));
+      }
       // App mobile (docs/mobile-web-prd.md): no celular, as entradas com
       // equivalente no app (/, /inicio, /aprovacoes) vão para /m — a menos que
       // o usuário tenha pedido a versão completa (cookie erp_ui=desktop).
@@ -124,6 +130,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     // manifest/ícones/service worker do PWA precisam abrir sem sessão
-    "/((?!_next/static|_next/image|favicon.ico|fonts|logos|globals.css|manifest.webmanifest|sw.js|sw-balcao.js|balcao.webmanifest|icons/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|fonts|logos|globals.css|manifest.webmanifest|sw.js|sw-balcao.js|balcao.webmanifest|sw-campo.js|campo.webmanifest|icons/).*)",
   ],
 };

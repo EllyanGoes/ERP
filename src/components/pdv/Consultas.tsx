@@ -7,9 +7,7 @@
 //     títulos e últimos pedidos.
 // Estoque e preços vêm do que está salvo no aparelho; as vendas e os títulos
 // vêm do ERP quando há internet (sem internet, o resumo usa o histórico local).
-import { useCallback, useEffect, useState } from "react";
-import DevolucaoButton from "@/components/pedidos-venda/DevolucaoButton";
-import { lerPdv } from "@/lib/pdv/leitura";
+import { useEffect, useState } from "react";
 import Popup from "./Popup";
 import { chamar } from "@/lib/pdv/envio";
 import { cn, formatBRL } from "@/lib/utils";
@@ -149,10 +147,13 @@ export function ResumoCliente({ dados, clienteId, conectado }: { dados: PdvDados
 
   if (consumidor) return <p className="mt-1.5 h-5 text-xs text-muted-foreground">Consumidor final: sem consulta de crédito.</p>;
   const c = dados.clientes.find((x) => x.id === clienteId);
+  // Só informa: não trava a venda.
+  const deve = consulta?.aberto ?? c?.deve ?? 0;
   const credito = dados.permiteCredito ? c?.credito ?? 0 : 0;
   return (
     <>
-      <p className="mt-1.5 flex h-5 flex-wrap items-center gap-x-3 overflow-hidden text-xs">
+      <p className="mt-1.5 flex min-h-5 flex-wrap items-center gap-x-3 text-xs">
+        {deve > 0 && <span className="font-semibold text-amber-800 dark:text-amber-200">Já deve {formatBRL(deve)}{c?.deveDesde ? `, desde ${c.deveDesde.slice(8, 10)}/${c.deveDesde.slice(5, 7)}` : ""}</span>}
         <button type="button" onClick={() => setAberto(true)} className="font-semibold text-primary hover:underline">Consultar <kbd className="font-normal opacity-70">Shift+F3</kbd></button>
       </p>
       {aberto && <ConsultaCliente nome={c?.nome ?? "Cliente"} credito={credito} consulta={consulta} conectado={conectado} fechar={() => setAberto(false)} />}
@@ -219,52 +220,5 @@ function ConsultaCliente({ nome, credito, consulta, conectado, fechar }: { nome:
         </div>
       )}
     </Popup>
-  );
-}
-
-/**
- * Operação "Devolução de cliente" no pedido: as vendas do cliente que já foram
- * pagas e entregues, cada uma com a troca/devolução do ERP (o material volta ao
- * estoque e o valor vira crédito do cliente, usado na próxima venda).
- */
-export function DevolucaoDoCliente({ dados, clienteId, conectado }: { dados: PdvDados; clienteId: string; conectado: boolean }) {
-  const [vendas, setVendas] = useState<{ id: string; numero: string; dataEmissao: string; valorTotal: number }[] | null>(null);
-  const [erro, setErro] = useState("");
-  const [feito, setFeito] = useState("");
-  const consumidor = clienteId === CONSUMIDOR_FINAL_ID;
-  const carregar = useCallback(async () => {
-    if (consumidor) return;
-    setVendas(null); setErro("");
-    const r = await lerPdv<{ vendas: { id: string; numero: string; dataEmissao: string; valorTotal: number }[] }>(`/api/pdv/creditos?clienteId=${encodeURIComponent(clienteId)}`);
-    if (r.ok) setVendas(r.data.vendas); else setErro(r.erro);
-  }, [clienteId, consumidor]);
-  useEffect(() => { void carregar(); }, [carregar]);
-  const nome = dados.clientes.find((c) => c.id === clienteId)?.nome ?? "o cliente";
-
-  return (
-    <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-      <div>
-        <h3 className="font-bold">Devolução de cliente</h3>
-        <p className="text-sm text-muted-foreground">Escolha a venda que volta. O material retorna ao estoque e o valor vira crédito de {consumidor ? "o cliente" : nome}, abatido na próxima compra.</p>
-      </div>
-      {consumidor ? <p className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">Escolha o cliente da venda (F9). Devolução não vale para consumidor final.</p>
-        : !conectado ? <p className="text-sm text-muted-foreground">A devolução precisa de internet.</p>
-        : erro ? <p role="alert" className="text-sm text-danger">{erro}</p>
-        : !vendas ? <p className="text-sm text-muted-foreground">Carregando…</p>
-        : vendas.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma venda paga e entregue deste cliente para devolver.</p>
-        : (
-          <ul className="divide-y divide-border border-y border-border">
-            {vendas.map((v) => (
-              <li key={v.id} className="flex flex-wrap items-center gap-4 py-2 text-sm">
-                <span className="font-mono font-bold">{v.numero}</span>
-                <span className="text-muted-foreground">{new Date(v.dataEmissao).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</span>
-                <span className="flex-1 tabular-nums">{formatBRL(v.valorTotal)}</span>
-                <DevolucaoButton pedidoVendaId={v.id} pedidoNumero={v.numero} soCredito onDone={() => { setFeito(`Devolução da venda ${v.numero} registrada. O crédito já aparece no cliente.`); void carregar(); }} />
-              </li>
-            ))}
-          </ul>
-        )}
-      {feito && <p role="status" className="rounded-lg bg-green-100 p-3 text-sm text-green-800 dark:bg-green-500/20 dark:text-green-200">{feito}</p>}
-    </section>
   );
 }
