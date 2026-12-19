@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { cn } from "@/lib/utils";
 import type { EnderecoCliente } from "@/lib/cliente-enderecos";
+import { aplicarCep, useCepAuto } from "@/lib/cep";
 
 const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 type Form = { apelido: string; cep: string; logradouro: string; numero: string; complemento: string; bairro: string; cidade: string; estado: string; referencia: string };
@@ -47,6 +48,7 @@ export default function ClienteEnderecos({ clienteId }: { clienteId: string }) {
     void carregar();
   }
 
+  const cepBusca = useCepAuto(editando?.f.cep, (e) => setEditando((x) => x && { ...x, f: aplicarCep(x.f, e) }));
   const extras = (lista ?? []).filter((e) => !e.principal);
   const campo = (rotulo: string, k: keyof Form, classe = "", extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className={cn("space-y-1 text-xs font-medium text-muted-foreground", classe)}>{rotulo}
@@ -88,6 +90,7 @@ export default function ClienteEnderecos({ clienteId }: { clienteId: string }) {
                 options={UFS.map((u) => ({ value: u, label: u }))} />
             </div>
             {campo("Referência e quem recebe", "referencia", "col-span-6", { maxLength: 200 })}
+            {cepBusca && <p className="col-span-6 text-xs text-muted-foreground">{cepBusca === "buscando" ? "Buscando o endereço do CEP…" : cepBusca === "nao-achou" ? "CEP não encontrado: preencha o endereço." : ""}</p>}
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" size="sm" onClick={() => { setEditando(null); setErro(""); }}>Cancelar</Button>

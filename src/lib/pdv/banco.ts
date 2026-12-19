@@ -350,3 +350,26 @@ export async function esquecerDados(): Promise<void> {
   tx.objectStore("meta").delete("historico");
   await fim;
 }
+
+/**
+ * Este aparelho › usar em outra empresa: apaga TUDO o que está guardado (dados,
+ * filas já enviadas, caixas fechados, orçamentos). Recusa (devolve o motivo) se
+ * ainda houver algo da empresa atual esperando envio (inclusive do caixa).
+ */
+export async function apagarAparelho(): Promise<string | null> {
+  const [pedidos, recebimentos, turnos, clientes, orcamentos] = await Promise.all([
+    listarPedidos(), listarRecebimentos(), listarTurnos(), listarClientesNovos(), orcamentosParaEnviar(),
+  ]);
+  // Caixa simples: o turno abre sozinho e fica aberto só para registrar os
+  // recebimentos (não há "Fechar caixa" na tela). Basta tudo dele estar enviado.
+  if (pedidos.some((p) => p.situacao !== "ENVIADO") || recebimentos.some((r) => r.situacao !== "ENVIADO")
+    || turnos.some((t) => t.rev !== t.revEnviada) || clientes.length > 0 || orcamentos.length > 0) {
+    return "Ainda há pedidos, recebimentos, clientes ou orçamentos deste aparelho esperando envio. Toque em Atualizar agora com internet e tente de novo.";
+  }
+  const lojas = ["meta", "pedidos", "turnos", "clientes", "recebimentos", "orcamentos"] as const;
+  const tx = (await abrir()).transaction([...lojas], "readwrite");
+  const fim = concluir(tx);
+  for (const l of lojas) tx.objectStore(l).clear();
+  await fim;
+  return null;
+}
