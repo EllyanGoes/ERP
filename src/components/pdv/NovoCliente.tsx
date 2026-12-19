@@ -8,6 +8,7 @@ import { lerDados, salvarClienteNovo } from "@/lib/pdv/banco";
 import { chamar } from "@/lib/pdv/envio";
 import { noPrograma } from "@/lib/pdv/leitura";
 import { documentoValido, formatarDocumento, soDigitos } from "@/lib/cpf-cnpj";
+import { aplicarCep, useCepAuto } from "@/lib/cep";
 import SelectMenu from "@/components/shared/SelectMenu";
 import type { PdvClienteNovo } from "@/lib/pdv/tipos";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
   const [indo, setIndo] = useState(false);
   const [erro, setErro] = useState("");
   const pf = f.tipoPessoa === "FISICA";
+  const cepBusca = useCepAuto(f.cep, (e) => setF((x) => aplicarCep(x, e)));
   const digitos = soDigitos(f.cpfCnpj);
   const tamanhoOk = digitos.length === (pf ? 11 : 14);
   const docRuim = digitos.length > 0 && (!tamanhoOk || !documentoValido(digitos));
@@ -124,6 +126,7 @@ export default function NovoCliente({ nomeInicial = "", celularInicial = "", ter
               options={UFS.map((u) => ({ value: u, label: u }))} triggerClassName="h-10" />
           </div>
         </div>
+        {cepBusca && <p className="text-xs text-muted-foreground">{cepBusca === "buscando" ? "Buscando o endereço do CEP…" : cepBusca === "nao-achou" ? "CEP não encontrado: preencha o endereço." : ""}</p>}
       </fieldset>
 
       <label className="block space-y-1 text-sm font-semibold">Observações

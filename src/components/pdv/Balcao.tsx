@@ -32,6 +32,7 @@ import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvEndereco, PdvHistori
 import { DOCUMENTO_PADRAO, avisoDocumento, emiteNoFiscal, linkEmitirNota, opcoesDocumento } from "@/lib/pdv/documento";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { documentoValido, soDigitos } from "@/lib/cpf-cnpj";
+import { aplicarCep, useCepAuto } from "@/lib/cep";
 import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import Receber from "./Receber";
@@ -1580,6 +1581,9 @@ function EnderecoEntrega({ clienteId, conectado, endereco, mudar }: { clienteId:
 /** Campos do endereço (rua, número, bairro, cidade e UF obrigatórios). */
 function CamposEndereco({ valor, mudar, comApelido = false }: { valor: PdvEndereco & { apelido?: string }; mudar: (e: PdvEndereco & { apelido?: string }) => void; comApelido?: boolean }) {
   const obrig = (k: string) => (ENDERECO_OBRIGATORIO as readonly string[]).includes(k);
+  const valorRef = useRef(valor);
+  valorRef.current = valor;
+  const cepBusca = useCepAuto(valor.cep, (e) => mudar(aplicarCep(valorRef.current, e)));
   const campo = (rotulo: string, chave: keyof PdvEndereco | "apelido", extra: React.InputHTMLAttributes<HTMLInputElement> = {}, classe = "") => {
     const faltando = obrig(chave) && !(valor[chave] ?? "").trim();
     return (
@@ -1602,6 +1606,7 @@ function CamposEndereco({ valor, mudar, comApelido = false }: { valor: PdvEndere
           options={UFS.map((u) => ({ value: u, label: u }))} />
       </div>
       {campo("Referência e quem recebe", "referencia", { maxLength: 200, placeholder: "Ex.: obra ao lado do mercado, falar com Sr. João" }, "col-span-6")}
+      {cepBusca && <p className="col-span-6 text-xs text-muted-foreground">{cepBusca === "buscando" ? "Buscando o endereço do CEP…" : cepBusca === "nao-achou" ? "CEP não encontrado: preencha o endereço." : ""}</p>}
     </div>
   );
 }

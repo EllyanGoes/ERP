@@ -67,7 +67,8 @@
       "fix/pdv-troca-saida-libera-vale": false,
       "feat/pdv-aparelho-trocar-empresa": false,
       "fix/pdv-trocar-empresa-caixa-simples": false,
-      "feat/pdv-orcamento-pergunta-envio": false
+      "feat/pdv-orcamento-pergunta-envio": false,
+      "feat/cep-preenche-endereco": false
     }
   },
   "crons": [
