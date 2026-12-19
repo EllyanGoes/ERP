@@ -64,7 +64,8 @@
       "feat/pdv-cliente-pf-sem-cpf": false,
       "fix/pdv-fob-retirada": false,
       "feat/pdv-frete-sincroniza-saida": false,
-      "fix/pdv-troca-saida-libera-vale": false
+      "fix/pdv-troca-saida-libera-vale": false,
+      "feat/pdv-aparelho-trocar-empresa": false
     }
   },
   "crons": [
