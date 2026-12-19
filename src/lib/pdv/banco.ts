@@ -354,13 +354,14 @@ export async function esquecerDados(): Promise<void> {
 /**
  * Este aparelho › usar em outra empresa: apaga TUDO o que está guardado (dados,
  * filas já enviadas, caixas fechados, orçamentos). Recusa (devolve o motivo) se
- * ainda houver algo da empresa atual esperando envio ou caixa aberto.
+ * ainda houver algo da empresa atual esperando envio (inclusive do caixa).
  */
 export async function apagarAparelho(): Promise<string | null> {
   const [pedidos, recebimentos, turnos, clientes, orcamentos] = await Promise.all([
     listarPedidos(), listarRecebimentos(), listarTurnos(), listarClientesNovos(), orcamentosParaEnviar(),
   ]);
-  if (turnos.some((t) => !t.fechamento)) return "Feche o caixa deste aparelho antes de trocar a empresa.";
+  // Caixa simples: o turno abre sozinho e fica aberto só para registrar os
+  // recebimentos (não há "Fechar caixa" na tela). Basta tudo dele estar enviado.
   if (pedidos.some((p) => p.situacao !== "ENVIADO") || recebimentos.some((r) => r.situacao !== "ENVIADO")
     || turnos.some((t) => t.rev !== t.revEnviada) || clientes.length > 0 || orcamentos.length > 0) {
     return "Ainda há pedidos, recebimentos, clientes ou orçamentos deste aparelho esperando envio. Toque em Atualizar agora com internet e tente de novo.";

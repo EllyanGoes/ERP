@@ -3,9 +3,9 @@
 // Este aparelho › usar em outra empresa. O aparelho guarda produtos, preços e
 // clientes de UMA empresa (a do cadastro dele). Para vender por outra, troca a
 // empresa no ERP, esquece o que está guardado e prepara o aparelho de novo lá.
-// Só com tudo enviado e o caixa fechado: nada da empresa antiga pode se perder.
+// Só com tudo enviado (pedidos, recebimentos, caixa): nada da empresa antiga se perde.
 import { useEffect, useState } from "react";
-import { apagarAparelho, listarTurnos } from "@/lib/pdv/banco";
+import { apagarAparelho } from "@/lib/pdv/banco";
 import { chamar } from "@/lib/pdv/envio";
 import type { PdvDados } from "@/lib/pdv/tipos";
 import SelectMenu from "@/components/shared/SelectMenu";
@@ -36,8 +36,6 @@ export default function TrocarEmpresaAparelho({ dados, pendentes, conectado }: {
   async function trocar() {
     setIndo(true); setErro("");
     try {
-      const turnos = await listarTurnos();
-      if (turnos.some((t) => !t.fechamento)) { setErro("Feche o caixa deste aparelho antes de trocar a empresa."); return; }
       const res = await chamar("/api/auth/switch-empresa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ empresaId: destino }) });
       if (!res?.ok) { setErro((await res?.json().catch(() => null))?.error ?? "Não foi possível trocar a empresa. Tente de novo."); return; }
       const motivo = await apagarAparelho();
