@@ -65,13 +65,10 @@ ALTER TABLE "PdvCarga" ADD CONSTRAINT "PdvCarga_motoristaId_fkey" FOREIGN KEY ("
 ALTER TABLE "Minuta" ADD CONSTRAINT "Minuta_cargaId_fkey" FOREIGN KEY ("cargaId") REFERENCES "PdvCarga"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "Motorista" ADD CONSTRAINT "Motorista_usuarioId_fkey" FOREIGN KEY ("usuarioId") REFERENCES "Usuario"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
--- Condições do balcão: "A combinar" (usa a sem vencimento que já existir) e
--- "Receber na entrega" (o motorista recebe; o título nasce sem data).
+-- Condições do balcão, as duas sem data: "A combinar" (a data sai no acerto com o
+-- cliente) e "Receber na entrega" (o motorista recebe).
 INSERT INTO "CondicaoPagamento" ("id", "nome", "descricao", "numeroParcelas", "semVencimento", "ativo", "updatedAt")
-SELECT 'cond_a_combinar', 'A combinar', 'Sem vencimento: a data sai no acerto com o cliente', 1, true, true, CURRENT_TIMESTAMP
-WHERE NOT EXISTS (SELECT 1 FROM "CondicaoPagamento" WHERE "semVencimento" = true AND "ativo" = true);
-INSERT INTO "CondicaoPagamento" ("id", "nome", "descricao", "numeroParcelas", "semVencimento", "ativo", "updatedAt")
-VALUES ('cond_receber_entrega', 'Receber na entrega', 'O motorista recebe do cliente e presta contas no caixa', 1, true, true, CURRENT_TIMESTAMP)
+VALUES ('cond_a_combinar', 'A combinar', 'Sem vencimento: a data sai no acerto com o cliente', 1, true, true, CURRENT_TIMESTAMP),
+  ('cond_receber_entrega', 'Receber na entrega', 'O motorista recebe do cliente e presta contas no caixa', 1, true, true, CURRENT_TIMESTAMP)
 ON CONFLICT ("id") DO NOTHING;
-UPDATE "PdvConfig" SET "condicaoEntregaId" = 'cond_receber_entrega',
-  "condicaoCombinarId" = (SELECT "id" FROM "CondicaoPagamento" WHERE "semVencimento" = true AND "ativo" = true AND "id" <> 'cond_receber_entrega' ORDER BY "createdAt" LIMIT 1);
+UPDATE "PdvConfig" SET "condicaoCombinarId" = 'cond_a_combinar', "condicaoEntregaId" = 'cond_receber_entrega';
