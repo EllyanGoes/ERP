@@ -16,6 +16,7 @@ import { proximaSequenciaDaEmpresa, contaCaixaIdDaEmpresa } from "@/lib/empresa"
 import { generateDocNumber } from "@/lib/utils";
 import { recomputarStatusPedido } from "@/lib/pedido-totais";
 import { reverterMovimentosTriangulares } from "@/lib/venda-ordem";
+import { resolverLocaisSaida } from "@/lib/local-saida";
 import { valoresEstoqueDaEmpresa } from "@/lib/valor-estoque";
 import { contabilizarDevolucao, recontabilizarTituloReceber } from "@/lib/contabilidade";
 import { z } from "zod";
@@ -56,11 +57,13 @@ export async function POST(req: NextRequest) {
   });
   if (!pedido) return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
   // Quem só tem o PDV gera crédito/troca de venda já paga; dinheiro de volta é com o gerente.
-  if (soPdv && isEstorno && !podeEstornarPdv) return NextResponse.json({ error: "Devolver dinheiro exige a permissão de estorno do PDV. Sem ela, a devolução vira crédito." }, { status: 403 });
+  // Venda ainda não paga: a devolução só abate o que o cliente deve, sem mexer em dinheiro.
+  const jaPago = Number((await prisma.contaReceber.aggregate({ where: { pedidoVendaId: pedido.id, status: { not: "CANCELADA" } }, _sum: { valorPago: true } }))._sum.valorPago ?? 0);
+  if (soPdv && isEstorno && !podeEstornarPdv && jaPago > 0.005) return NextResponse.json({ error: "Devolver dinheiro exige a permissão de estorno do PDV. Sem ela, a devolução vira crédito." }, { status: 403 });
   if (soPdv && !isEstorno && !modulosUsuario.some((m) => m === "pdv.creditos.inserir" || "pdv.creditos.inserir".startsWith(m + "."))) {
     return NextResponse.json({ error: "Sem permissão para gerar crédito do cliente." }, { status: 403 });
   }
-  if (soPdv && pedido.statusFinanceiro !== "RECEBIDO") return NextResponse.json({ error: "Esta venda ainda não foi paga, então não gera crédito." }, { status: 422 });
+  if (soPdv && !isEstorno && pedido.statusFinanceiro !== "RECEBIDO") return NextResponse.json({ error: "Esta venda ainda não foi paga: a devolução abate do que o cliente deve." }, { status: 422 });
   if (pedido.status === "CANCELADO") return NextResponse.json({ error: "Pedido cancelado não pode ter devolução." }, { status: 422 });
 
   const empresaId = pedido.empresaId;
@@ -145,10 +148,14 @@ export async function POST(req: NextRequest) {
         const lote = await tx.loteMovimentacao.create({
           data: { empresaId, numero: `MOV-${ano}-${String(seq).padStart(4, "0")}`, tipo: "ENTRADA", documento: numero, observacoes: `Devolução ${numero} — PV ${pedido.numero}` },
         });
+        // Pedido do PDV: volta para o local de onde o produto sai, não para o primeiro da empresa.
+        const doItem = pedido.pdvChave ? await resolverLocaisSaida(tx, empresaId, linhas.map((l) => l.itemId), local.id) : new Map<string, string>();
+        const padrao = local.id;
         for (const l of linhas) {
-          let estoque = await tx.estoqueItem.findFirst({ where: { empresaId, itemId: l.itemId, localEstoqueId: local.id, clienteDonoId: null } });
+          const localId = doItem.get(l.itemId) ?? padrao;
+          let estoque = await tx.estoqueItem.findFirst({ where: { empresaId, itemId: l.itemId, localEstoqueId: localId, clienteDonoId: null } });
           if (!estoque) {
-            estoque = await tx.estoqueItem.create({ data: { empresaId, itemId: l.itemId, localEstoqueId: local.id, quantidadeAtual: 0, quantidadeMin: 0, clienteDonoId: null } });
+            estoque = await tx.estoqueItem.create({ data: { empresaId, itemId: l.itemId, localEstoqueId: localId, quantidadeAtual: 0, quantidadeMin: 0, clienteDonoId: null } });
           }
           const atualizado = await tx.estoqueItem.update({ where: { id: estoque.id }, data: { quantidadeAtual: { increment: l.quantidade } } });
           const saldoDepois = Number(atualizado.quantidadeAtual);
@@ -157,7 +164,7 @@ export async function POST(req: NextRequest) {
           const custoUnit = custos.get(l.itemId)?.valorUnitario ?? 0;
           await tx.movimentacaoEstoque.create({
             data: {
-              empresaId, itemId: l.itemId, localEstoqueId: local.id, loteId: lote.id, tipo: "ENTRADA",
+              empresaId, itemId: l.itemId, localEstoqueId: localId, loteId: lote.id, tipo: "ENTRADA",
               quantidade: l.quantidade, saldoAntes: saldoDepois - l.quantidade, saldoDepois,
               documento: numero, observacoes: `Devolução ${numero} — retorno do cliente`,
               valorUnitario: custoUnit, devolucaoId: dev.id, pedidoVendaItemId: l.pedidoVendaItemId,

@@ -1,7 +1,7 @@
 // O que os aparelhos trocam pela rede da loja (central/) e como isso se junta ao
 // que cada um já tem. Puro, para dar para testar; a conexão fica em rede.ts.
 import { diaSP, FORMA_CREDITO, round2 } from "./calculo";
-import { ehDinheiro, levaTudo, type SaidaDeOutro } from "./recebimento";
+import { ehDinheiro, type VendaDeOutro } from "./recebimento";
 import { entradasDaVenda } from "./turno";
 import type { PdvClienteNovo, PdvDados, PdvOrigemRede, PdvPedidoFila, PdvPedidoHist, PdvPedidoLocal, PdvRecebimentoLocal, PdvSaida } from "./tipos";
 
@@ -104,8 +104,8 @@ export function juntarFila(a: {
   return lista.filter((x) => !pago(x.pedido)).sort((x, y) => y.pedido.emitidoEm.localeCompare(x.pedido.emitidoEm));
 }
 
-/** O que saiu pelos outros aparelhos, para descontar do estoque guardado. */
-export function saidasDaRede(rede: RedeDaLoja, terminalId: string): SaidaDeOutro[] {
+/** O que foi vendido pelos outros aparelhos, para descontar do disponível. */
+export function saidasDaRede(rede: RedeDaLoja, terminalId: string): VendaDeOutro[] {
   return [
     ...rede.pedidos.filter((p) => p.envio.recebimento).map((p) => ({ ...p, itens: p.envio.itens, entrega: p.envio.entrega })),
     ...Array.from(rede.pagos.values()),
@@ -119,7 +119,7 @@ export function histDaRede(p: PedidoRede, dados: PdvDados): PdvPedidoHist {
   return {
     id: `rede:${envio.numero}`, numero: p.numeroErp ?? envio.numero, pdvNumero: envio.numero, dia: diaSP(new Date(envio.vendidoEm)), hora: envio.vendidoEm, total: p.total,
     clienteId: envio.clienteId, cliente: p.clienteNome, forma: p.print.formaPagamento, vendedor: p.emitidoPor?.nome ?? null,
-    entrega: envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: !!rec && levaTudo(envio),
+    entrega: envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: false,
     situacao: p.situacao === "ERRO" ? "CONFERIR" : rec ? "RECEBIDO" : envio.prazo ? "A_PRAZO" : "A_RECEBER", whatsapp: !!envio.waConversaId, balcao: true, pdv: true,
     pagoDia: rec ? diaSP(new Date(rec.recebidoEm)) : null, pagos: rec ? pagosDe(dados, envio.chave, rec.pagamentos, round2(p.total - envio.credito), envio.credito) : [],
     itens: envio.itens.map((i, n) => [i.itemId, i.quantidade, p.print.itens[n]?.valorTotal ?? 0]),

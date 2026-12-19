@@ -97,7 +97,8 @@ export type Devolver = { forma: "CREDITO" | "DINHEIRO" } | null;
 async function reduzirTitulos(tx: Tx, p: PedidoSituacao, novoTotal: number, devolver: Devolver, quem: string): Promise<{ sobra: number; creditos: string[] }> {
   const credUsado = n((await tx.creditoClienteUso.aggregate({ where: { pedidoVendaId: p.id }, _sum: { valor: true } }))._sum.valor);
   const crs = await tx.contaReceber.findMany({ where: { pedidoVendaId: p.id, status: { not: "CANCELADA" } }, orderBy: [{ dataVencimento: "desc" }, { createdAt: "desc" }] });
-  let excesso = round2(crs.reduce((s, c) => s + n(c.valorOriginal), 0) + credUsado - novoTotal);
+  const abatido = n((await tx.devolucao.aggregate({ where: { pedidoVendaId: p.id, status: "CONCLUIDA" }, _sum: { valorAbatidoCr: true } }))._sum.valorAbatidoCr);
+  let excesso = round2(crs.reduce((s, c) => s + n(c.valorOriginal), 0) + credUsado + abatido - novoTotal);
   for (const c of crs) {
     if (excesso <= 0.005) break;
     const aberto = round2(n(c.valorOriginal) - n(c.valorPago));
@@ -150,7 +151,8 @@ export async function realinhar(a: Acesso, p: PedidoSituacao, novoTotal: number,
   // Total maior: aumenta o título em aberto; sem um, nasce outro pela diferença.
   const crs = await db.contaReceber.findMany({ where: { pedidoVendaId: p.id, status: { in: ["ABERTA", "PARCIAL", "VENCIDA", "PAGA"] } } });
   const usado = n((await db.creditoClienteUso.aggregate({ where: { pedidoVendaId: p.id }, _sum: { valor: true } }))._sum.valor);
-  const falta = round2(novoTotal - usado - crs.reduce((s, c) => s + n(c.valorOriginal), 0));
+  const abatido = n((await db.devolucao.aggregate({ where: { pedidoVendaId: p.id, status: "CONCLUIDA" }, _sum: { valorAbatidoCr: true } }))._sum.valorAbatidoCr);
+  const falta = round2(novoTotal - usado - abatido - crs.reduce((s, c) => s + n(c.valorOriginal), 0));
   const abertos = crs.filter((c) => c.status !== "PAGA");
   if (falta > 0.005 && abertos.length === 1) await db.contaReceber.update({ where: { id: abertos[0].id }, data: { valorOriginal: { increment: falta } } });
   else if (falta > 0.005) await faturarPedido(p.id);

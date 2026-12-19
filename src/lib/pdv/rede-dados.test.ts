@@ -56,7 +56,7 @@ assert.deepEqual(juntarFila({ ...base, terminalId: "t2", aqui: [pedido("B2-1")],
 assert.equal(saidasDaRede(tudo, "t1").length, 2);
 assert.equal(saidasDaRede(tudo, "t3").length, 1);
 const g = { dados: dados("t1", 1), historico: null, pedidos: [], recebimentos: [], turnos: [], clientesNovos: [], rede: tudo };
-assert.equal((responderLocal("/api/pdv/estoque", g) as { data: { produtos: { total: number }[] } }).data.produtos[0].total, 6);
+assert.equal((responderLocal("/api/pdv/estoque", g) as { data: { produtos: { vendido: number }[] } }).data.produtos[0].vendido, 4);
 
 // Da loja no dia e resumo veem todos, com o pagamento feito em outro caixa.
 const dia = (responderLocal("/api/pdv/pedidos", g) as { data: { pedidos: { pdvNumero: string; situacao: string; emitidoPor: string }[] } }).data.pedidos;

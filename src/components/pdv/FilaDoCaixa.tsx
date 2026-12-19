@@ -24,10 +24,11 @@ import SelectMenu from "@/components/shared/SelectMenu";
 import type { DocumentoFiscal, PdvClienteNovo, PdvDados, PdvPedidoFila, PdvPedidoLocal, PdvRecebimento, PdvRecebimentoLocal } from "@/lib/pdv/tipos";
 import Guardado from "./Guardado";
 import Receber from "./Receber";
+import ReceberMotorista, { useDinheiroDoMotorista } from "./ReceberMotorista";
 import { TelaDoFiscal } from "./telas/Fiscal";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 
-const SAIDA = { AGORA: "", DEPOSITO: "Retira no depósito", ENTREGA: "Entrega" } as const;
+const SAIDA = { DEPOSITO: "Retira", ENTREGA: "Entrega" } as const;
 const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 async function imprimir(p: PedidoPrintData) {
@@ -60,6 +61,8 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
   const [faturando, setFaturando] = useState(false);
   const [faturado, setFaturado] = useState<{ numero: string; condicao: string } | null>(null);
   const buscaRef = useRef<HTMLInputElement>(null);
+  const [aba, setAba] = useState<"fila" | "motorista">("fila");
+  const motoristas = useDinheiroDoMotorista(conectado);
 
   const carregar = useCallback(async () => {
     const pedidoEm = new Date().toISOString();
@@ -117,7 +120,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
     const print: PedidoPrintData = {
       numero: p.numero, status: "CONFIRMADO", dataEmissao: `${diaSP(new Date())}T00:00:00.000Z`, condicaoPagamento: p.condicao,
       formaPagamento: [p.credito > 0 ? `${FORMA_CREDITO} ${formatBRL(p.credito)}` : "", ...rec.pagamentos.map((x) => (rec.pagamentos.length > 1 ? `${x.forma} ${formatBRL(x.valor)}` : x.forma))].filter(Boolean).join(" + "),
-      vendedor: null, observacoes: [p.observacoes, ...p.itens.filter((i) => saidaDe(i, p.entrega) !== "AGORA").map((i) => `${SAIDA[saidaDe(i, p.entrega)]}: ${i.descricao}`), `RECEBIDO${troco > 0 ? ` - troco ${formatBRL(troco)}` : ""}`].filter(Boolean).join("\n"),
+      vendedor: null, observacoes: [p.observacoes, ...p.itens.map((i) => `${SAIDA[saidaDe(i, p.entrega)]}: ${i.descricao}`), `RECEBIDO${troco > 0 ? ` - troco ${formatBRL(troco)}` : ""}`].filter(Boolean).join("\n"),
       valorProdutos: round2(p.total - (p.frete ?? 0)), valorDesconto: 0, valorFrete: p.frete ?? 0, valorTotal: p.total, empresa: dados.empresa,
       cliente: { razaoSocial: p.clienteNome, nomeFantasia: null, cpfCnpj: p.cpfNota ?? null, logradouro: null, numero: null, bairro: null, cidade: null, estado: null, telefone: null },
       itens: p.itens.map((i) => ({ codigo: i.codigo, descricao: i.descricao, un: i.un, quantidade: i.quantidade, precoUnitario: i.precoUnitario, valorDesconto: i.valorDesconto, valorTotal: i.valorTotal })),
@@ -137,7 +140,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
   if (faturado) return (
     <section className="space-y-5 rounded-xl border border-border bg-card p-6">
       <h2 className="text-2xl font-bold">{faturado.numero} faturado a prazo</h2>
-      <p className="text-muted-foreground">Condição {faturado.condicao}. O título está no Contas a Receber (recebe no financeiro) e os itens estão em Expedição, Itens pendentes.</p>
+      <p className="text-muted-foreground">Condição {faturado.condicao}. O título está no Contas a Receber (recebe no financeiro) e o material está liberado na Expedição.</p>
       <button type="button" autoFocus onClick={() => { setFaturado(null); buscaRef.current?.focus(); }} className={cn(PRIMARIO, "min-h-12 w-full")}>Próximo cliente</button>
     </section>
   );
@@ -150,7 +153,7 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
         <h2 className="text-2xl font-bold">{atual.pedido.numero} recebido</h2>
         {troco > 0 && <p className="flex items-center justify-between rounded-lg bg-green-100 px-4 py-3 text-lg font-semibold text-green-800 dark:bg-green-500/20 dark:text-green-200"><span>Troco</span><span className="text-3xl tabular-nums">{formatBRL(troco)}</span></p>}
         <p aria-live="polite" className={atual.conferir ? "rounded-lg bg-amber-100 p-3 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" : "text-muted-foreground"}>
-          {atual.conferir ?? (atual.situacao === "ENVIADO" ? "Estoque e caixa já registrados no ERP." : atual.erro ?? "Salvo neste aparelho. O ERP registra quando houver internet.")}
+          {atual.conferir ?? (atual.situacao === "ENVIADO" ? "Registrado no ERP. O material está liberado na Expedição." : atual.erro ?? "Salvo neste aparelho. O ERP registra quando houver internet.")}
         </p>
         <div className="flex flex-wrap gap-3">
           <button type="button" autoFocus onClick={() => { setPronto(null); setEmitir(false); void carregar(); }} className={cn(PRIMARIO, "min-h-12 flex-1")}>Próximo cliente</button>
@@ -175,13 +178,13 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
           <ul className="mt-3 divide-y divide-border border-y border-border">
             {pedido.itens.map((i, n) => (
               <li key={n} className="flex items-baseline gap-4 py-2">
-                <span className="min-w-0 flex-1">{i.descricao}{SAIDA[saidaDe(i, pedido.entrega)] && <span className="block text-sm font-semibold text-amber-800 dark:text-amber-200">{SAIDA[saidaDe(i, pedido.entrega)]}</span>}</span><span className="text-muted-foreground">{i.quantidade.toLocaleString("pt-BR")} {i.un}</span>
+                <span className="min-w-0 flex-1">{i.descricao}<span className="block text-sm text-muted-foreground">{SAIDA[saidaDe(i, pedido.entrega)]}</span></span><span className="text-muted-foreground">{i.quantidade.toLocaleString("pt-BR")} {i.un}</span>
                 <span className="w-28 text-right font-semibold tabular-nums">{formatBRL(i.valorTotal)}</span>
               </li>
             ))}
           </ul>
           <dl className="mt-3 flex justify-between text-lg font-bold"><dt>Total do pedido</dt><dd className="tabular-nums">{formatBRL(pedido.total)}</dd></dl>
-          <p className="mt-3 text-sm text-muted-foreground">{pedido.itens.every((i) => saidaDe(i, pedido.entrega) === "AGORA") ? "Leva tudo agora." : "O que não sai agora vai para a Expedição."}{(pedido.frete ?? 0) > 0 && ` Frete: ${formatBRL(pedido.frete!)}.`}{pedido.cpfNota && ` CPF na nota: ${pedido.cpfNota}.`}{pedido.observacoes && <span className="block whitespace-pre-line">{pedido.observacoes}</span>}</p>
+          <p className="mt-3 text-sm text-muted-foreground">Depois de receber, o material é liberado para retirada ou entrega.{(pedido.frete ?? 0) > 0 && ` Frete: ${formatBRL(pedido.frete!)}.`}{pedido.cpfNota && ` CPF na nota: ${pedido.cpfNota}.`}{pedido.observacoes && <span className="block whitespace-pre-line">{pedido.observacoes}</span>}</p>
         </div>
         {semCredito ? (
           <div className="space-y-3 rounded-xl border border-border bg-card p-5">
@@ -233,27 +236,37 @@ export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, client
 
   return (
     <section className="space-y-4">
+      <div role="tablist" aria-label="Caixa" className="flex flex-wrap items-center gap-2">
+        {([["fila", "Fila para receber", lista.length], ["motorista", "Receber do motorista", motoristas.cargas.length]] as const).map(([a, r, n]) => (
+          <button key={a} type="button" role="tab" aria-selected={aba === a} onClick={() => setAba(a)} className={cn(SECUNDARIO, aba === a && "border-blue-700 bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100")}>{r}{n > 0 && <span className="ml-2 rounded-full bg-blue-700 px-2 py-0.5 text-xs tabular-nums text-white">{n}</span>}</button>
+        ))}
+        {aba === "fila" && (
+          <form className="min-w-64 flex-1" onSubmit={(e) => { e.preventDefault(); const exato = abertos.filter(doNumero); const p = exato.length === 1 ? exato[0] : lista.length === 1 ? lista[0] : null; if (p && !p.conferir) void abrir(p); }}>
+            <label htmlFor="pedido" className="sr-only">Número do pedido ou nome do cliente</label>
+            <input id="pedido" ref={buscaRef} type="search" autoComplete="off" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Número do pedido ou nome do cliente, e Enter" className={cn(CAMPO, "h-12 max-w-xl text-base")} />
+          </form>
+        )}
+      </div>
+      {aba === "motorista" && <ReceberMotorista cargas={motoristas.cargas} caixa={caixa} turnoId={turnoId} conectado={conectado} recarregar={motoristas.carregar} aoReceber={aoReceber} />}
+      {aba === "fila" && <>
       <Guardado quando={guardado} />
-      <form onSubmit={(e) => { e.preventDefault(); const exato = abertos.filter(doNumero); const p = exato.length === 1 ? exato[0] : lista.length === 1 ? lista[0] : null; if (p && !p.conferir) void abrir(p); }}>
-        <label htmlFor="pedido" className="block text-sm font-semibold">Número do pedido ou nome do cliente</label>
-        <input id="pedido" ref={buscaRef} type="search" autoComplete="off" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ex.: 84, e aperte Enter" className={cn(CAMPO, "mt-1.5 h-14 text-lg")} />
-      </form>
       {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
       {!fila && !erro && <p className="text-muted-foreground">Carregando…</p>}
       {fila && lista.length === 0 && <p className="py-6 text-muted-foreground">{termo ? "Nenhum pedido em aberto com esse número ou nome." : "Nenhum pedido esperando pagamento."}</p>}
-      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card empty:hidden">
-        {lista.map((p) => (
-          <li key={p.id}>
-            <button type="button" disabled={p.conferir || !!abrindo} onClick={() => void abrir(p)} className="flex min-h-16 w-full flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 text-left hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed">
-              <span className="w-28"><span className="block font-bold">{p.numero}</span><span className="text-sm text-muted-foreground">{p.pdvNumero !== p.numero && p.pdvNumero}</span></span>
-              <span className="w-28 text-sm tabular-nums text-muted-foreground">{p.emitidoEm ? new Date(p.emitidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</span>
-              <span className="min-w-0 flex-1 truncate">{p.clienteNome}{p.feitoEm && <span className="block text-sm text-muted-foreground">Feito em {p.feitoEm}</span>}{p.conferir && <span className="block text-sm font-semibold text-amber-800 dark:text-amber-200">Já recebido: conferir na tela Caixa do ERP</span>}</span>
-              <span className="text-sm text-muted-foreground">{p.forma ?? (p.prazo ? "A prazo" : "")}</span>
-              <span className="w-32 text-right text-lg font-bold tabular-nums">{formatBRL(p.total)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {lista.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full min-w-[760px] text-left text-sm">
+          <thead className="bg-muted text-xs text-muted-foreground"><tr>{["Pedido", "Emissão", "Cliente", "Forma prevista"].map((t) => <th key={t} className="px-4 py-2 font-semibold">{t}</th>)}<th className="px-4 py-2 text-right font-semibold">Total</th><th /></tr></thead>
+          <tbody className="divide-y divide-border">{lista.map((p) => (
+            <tr key={p.id}>
+              <th scope="row" className="whitespace-nowrap px-4 py-2 font-bold">{p.pdvNumero ?? p.numero}{p.pdvNumero !== p.numero && p.pdvNumero && <span className="block text-xs font-normal text-muted-foreground">{p.numero}</span>}</th>
+              <td className="whitespace-nowrap px-4 py-2 tabular-nums text-muted-foreground">{p.emitidoEm ? new Date(p.emitidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</td>
+              <td className="px-4 py-2">{p.clienteNome}{p.feitoEm && <span className="block text-xs text-muted-foreground">Feito em {p.feitoEm}</span>}{p.conferir && <span className="block text-xs font-semibold text-amber-800 dark:text-amber-200">Já recebido: conferir na tela Caixa do ERP</span>}</td>
+              <td className="px-4 py-2 text-muted-foreground">{p.prazo ? p.condicao ?? "A prazo" : p.forma ?? "—"}</td>
+              <td className="whitespace-nowrap px-4 py-2 text-right text-base font-bold tabular-nums">{formatBRL(p.total)}</td>
+              <td className="px-4 py-1.5 text-right"><button type="button" disabled={p.conferir || !!abrindo} onClick={() => void abrir(p)} className={cn(PRIMARIO, "min-h-10")}>{p.prazo ? "Faturar" : "Receber"}</button></td>
+            </tr>))}</tbody></table></div>
+      )}
+      </>}
     </section>
   );
 }

@@ -58,27 +58,21 @@ export function resumoDoDia(
 
 export const trocoDe = (r: PdvRecebimento, aPagar: number) => Math.max(0, round2(r.pagamentos.reduce((s, x) => s + x.valor, 0) - aPagar));
 
-/** Como o item sai; pedido antigo (sem `saida`) usa a entrega do pedido inteiro. */
-export const saidaDe = (i: { saida?: PdvSaida }, entrega: "RETIRADA" | "ENTREGA"): PdvSaida => i.saida ?? (entrega === "ENTREGA" ? "ENTREGA" : "AGORA");
-/** O cliente levou tudo ao pagar: não sobra nada para a Expedição. */
-export const levaTudo = (p: { entrega: "RETIRADA" | "ENTREGA"; itens: { saida?: PdvSaida }[] }) => p.itens.every((i) => saidaDe(i, p.entrega) === "AGORA");
+/** Como o item sai: Entrega ou Retira (o antigo "Leva agora" vale Retira). */
+export const saidaDe = (i: { saida?: PdvSaida }, entrega: "RETIRADA" | "ENTREGA"): "DEPOSITO" | "ENTREGA" => ((i.saida ?? entrega) === "ENTREGA" ? "ENTREGA" : "DEPOSITO");
 
-export type SaidaDeOutro = { entrega: "RETIRADA" | "ENTREGA"; itens: { itemId: string; quantidade: number; saida?: PdvSaida }[]; situacao: string; enviadoEm?: string };
+export type VendaDeOutro = { itens: { itemId: string; quantidade: number }[]; situacao: string; enviadoEm?: string };
 
 /**
- * O que já saiu da loja por este aparelho (e pelos `outros` da rede) e o saldo guardado ainda não mostra:
- * retiradas recebidas que não foram enviadas, ou foram depois da atualização.
+ * Vendido por este aparelho (e pelos `outros` da rede) que os dados guardados ainda
+ * não mostram. Nenhuma venda tira do estoque: só diminui o disponível.
  */
-export function saidasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: string, recebimentos: PdvRecebimentoLocal[] = [],
-  outros: SaidaDeOutro[] = []): Map<string, number> {
+export function vendasNaoRefletidas(pedidos: PdvPedidoLocal[], atualizadoEm: string, recebimentos: PdvRecebimentoLocal[] = [],
+  outros: VendaDeOutro[] = []): Map<string, number> {
   const m = new Map<string, number>();
   const refletida = (x: { situacao: string; enviadoEm?: string }) => x.situacao === "ENVIADO" && (x.enviadoEm ?? "") <= atualizadoEm;
-  const somar = (p: { entrega: "RETIRADA" | "ENTREGA"; itens: { itemId: string; quantidade: number; saida?: PdvSaida }[] }) => {
-    for (const i of p.itens) if (saidaDe(i, p.entrega) === "AGORA") m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade);
-  };
-  // Recebido no balcão ou faturado a prazo: o "Leva agora" sai junto nos dois.
-  const saiu = (e: PdvPedidoLocal["envio"]) => !!e.recebimento || (e.prazo && e.faturar !== false);
-  for (const p of pedidos) if (saiu(p.envio) && !refletida(p)) somar(p.envio);
+  const somar = (p: { itens: { itemId: string; quantidade: number }[] }) => { for (const i of p.itens) m.set(i.itemId, (m.get(i.itemId) ?? 0) + i.quantidade); };
+  for (const p of pedidos) if ((p.envio.recebimento || p.envio.prazo) && !refletida(p)) somar(p.envio);
   for (const r of recebimentos) if (!refletida(r)) somar(r.pedido);
   for (const o of outros) if (!refletida(o)) somar(o);
   return m;

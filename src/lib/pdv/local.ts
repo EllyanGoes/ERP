@@ -1,7 +1,7 @@
 // Responde às telas do PDV com o que está no aparelho, no mesmo formato das
 // rotas /api/pdv. Puro: recebe tudo pronto, para dar para testar.
 import { diaSP, FORMA_CREDITO, round2 } from "./calculo";
-import { levaTudo, saidasNaoRefletidas } from "./recebimento";
+import { vendasNaoRefletidas } from "./recebimento";
 import { chaveDoPedido, chaveDoRecebimento, histDaRede, pagosDe, saidasDaRede, type RedeDaLoja } from "./rede-dados";
 import { totaisDoTurno } from "./turno";
 import type { PdvClienteNovo, PdvDados, PdvHistorico, PdvPedidoHist, PdvPedidoLocal, PdvRecebimentoLocal, PdvTurnoLocal } from "./tipos";
@@ -22,15 +22,15 @@ export function pedidosDoAparelho(g: Guardado): PdvPedidoHist[] {
   const { dados } = g;
   const doErp = g.historico?.pedidos ?? [];
   // Pagamento que o ERP ainda não mostra: deste aparelho ou de outro caixa da rede.
-  const pagos = new Map(Array.from(g.rede?.pagos ?? [], ([k, r]) => [k, { dia: diaSP(new Date(r.recebidoEm)), levou: levaTudo(r), pagos: r.pagos }]));
+  const pagos = new Map(Array.from(g.rede?.pagos ?? [], ([k, r]) => [k, { dia: diaSP(new Date(r.recebidoEm)), pagos: r.pagos }]));
   for (const r of g.recebimentos) if (!r.conferir) pagos.set(chaveDoRecebimento(r), {
-    dia: diaSP(new Date(r.recebimento.recebidoEm)), levou: levaTudo(r.pedido),
+    dia: diaSP(new Date(r.recebimento.recebidoEm)),
     pagos: pagosDe(dados, r.chave, r.recebimento.pagamentos, round2(r.pedido.total - r.credito), r.credito),
   });
   const comPagamento = (p: PdvPedidoHist): PdvPedidoHist => {
     const r = pagos.get(chaveDoPedido(p));
     if (!r || p.situacao === "RECEBIDO" || p.situacao === "CANCELADO") return p;
-    return { ...p, pdv: true, situacao: "RECEBIDO", pagoDia: r.dia, entregue: p.entregue || r.levou, pagos: r.pagos };
+    return { ...p, pdv: true, situacao: "RECEBIDO", pagoDia: r.dia, entregue: p.entregue, pagos: r.pagos };
   };
   const lista = doErp.map(comPagamento);
   const numeros = new Set(doErp.map((p) => p.pdvNumero).filter(Boolean));
@@ -41,7 +41,7 @@ export function pedidosDoAparelho(g: Guardado): PdvPedidoHist[] {
     lista.push(comPagamento({
       id: `local:${p.chave}`, numero: p.numeroErp ?? p.envio.numero, pdvNumero: p.envio.numero, dia: diaSP(new Date(p.envio.vendidoEm)), hora: p.envio.vendidoEm, total: p.total,
       clienteId: dados.apelidos?.[p.envio.clienteId] ?? p.envio.clienteId, cliente: p.clienteNome, forma: p.print.formaPagamento, vendedor: dados.usuario?.nome ?? null,
-      entrega: p.envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: !!rec && levaTudo(p.envio),
+      entrega: p.envio.entrega === "RETIRADA" ? "Retirada" : "Entregar", entregue: false,
       situacao: p.conferir || p.situacao === "ERRO" ? "CONFERIR" : rec ? "RECEBIDO" : p.envio.prazo ? "A_PRAZO" : "A_RECEBER",
       whatsapp: !!p.envio.waConversaId, balcao: true, pdv: true, pagoDia: rec ? diaSP(new Date(rec.recebidoEm)) : null,
       pagos: rec ? pagosDe(dados, p.chave, rec.pagamentos, round2(p.total - p.envio.credito), p.envio.credito) : [],
@@ -57,9 +57,9 @@ export function pedidosDoAparelho(g: Guardado): PdvPedidoHist[] {
 
 /** Estoque guardado menos o que este aparelho (e a rede da loja) já entregou desde então. */
 export function comSaidas(dados: PdvDados, pedidos: PdvPedidoLocal[], recebimentos: PdvRecebimentoLocal[], rede?: RedeDaLoja): PdvDados {
-  const saidas = saidasNaoRefletidas(pedidos, dados.atualizadoEm, recebimentos, rede && saidasDaRede(rede, dados.terminal.id));
-  if (saidas.size === 0) return dados;
-  return { ...dados, produtos: dados.produtos.map((p) => (p.estoque != null && saidas.has(p.id) ? { ...p, estoque: Math.round((p.estoque - saidas.get(p.id)!) * 1000) / 1000 } : p)) };
+  const vendas = vendasNaoRefletidas(pedidos, dados.atualizadoEm, recebimentos, rede && saidasDaRede(rede, dados.terminal.id));
+  if (vendas.size === 0) return dados;
+  return { ...dados, produtos: dados.produtos.map((p) => (vendas.has(p.id) ? { ...p, vendido: Math.round(((p.vendido ?? 0) + vendas.get(p.id)!) * 1000) / 1000 } : p)) };
 }
 
 export function responderLocal(url: string, g: Guardado): { data: unknown; guardado: string } | { erro: string } | null {
@@ -82,7 +82,7 @@ export function responderLocal(url: string, g: Guardado): { data: unknown; guard
       const usados = new Set(d.produtos.flatMap((p) => Object.entries(p.locais ?? {}).filter(([, q]) => q !== 0).map(([id]) => id)));
       return ok({
         locais: (d.locais ?? []).filter((l) => usados.has(l.id)), atualizadoEm: d.atualizadoEm,
-        produtos: d.produtos.map((p) => ({ id: p.id, codigo: p.codigo, descricao: p.descricao, un: p.unidades[0].sigla, preco: p.preco, minimo: p.minimo ?? null, total: p.estoque, locais: p.locais ?? {} })),
+        produtos: d.produtos.map((p) => ({ id: p.id, codigo: p.codigo, descricao: p.descricao, un: p.unidades[0].sigla, preco: p.preco, minimo: p.minimo ?? null, total: p.estoque, vendido: p.vendido ?? 0, locais: p.locais ?? {} })),
       }, d.atualizadoEm);
     }
 
