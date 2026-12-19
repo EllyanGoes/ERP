@@ -1975,7 +1975,7 @@ function Salvo({ pedido, naRede, nova }: { pedido: PdvPedidoLocal; /** os outros
         {pedido.aviso && !pedido.erro && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{pedido.aviso}</p>}
         <p aria-live="polite" className={pedido.erro ? "rounded-lg bg-red-100 p-3 font-medium text-red-800 dark:bg-red-500/20 dark:text-red-200" : "text-muted-foreground"}>
           {pedido.erro ?? pedido.conferir ?? (faturado ? (enviado
-            ? "Título no Contas a Receber. Os itens estão em Expedição, Itens pendentes."
+            ? "Título no Contas a Receber. O material já aparece na Expedição."
             : "Vai para o ERP sozinho quando a internet voltar: lá nasce o título e os itens vão para a expedição.") : rec ? (enviado ? "Estoque e caixa já registrados no ERP." : "Salva neste aparelho. O estoque e o caixa são registrados no ERP quando a internet voltar.") : enviado ? "Já está na fila do caixa para receber o pagamento." : naRede ? "Já aparece nos caixas pela rede da loja. Vai para o ERP sozinho quando a internet voltar." : "Vai para o ERP sozinho quando a internet voltar. O comprovante sai com este número.")}
         </p>
         <div className="flex flex-wrap gap-3">
