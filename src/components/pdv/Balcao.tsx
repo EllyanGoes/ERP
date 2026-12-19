@@ -2040,7 +2040,7 @@ function PedidosDoAparelho({ busca, pedidos, recebimentos, clientesNovos, tentar
   statusErp: Record<string, StatusPdv>;
 }) {
   // Ainda no aparelho (não chegou ao ERP) conta como em aberto; recebido aqui, como faturado.
-  const statusDe = (p: PdvPedidoLocal): StatusPdv => (p.idErp && statusErp[p.idErp]) || (p.envio.recebimento ? "FATURADO" : "ABERTO");
+  const statusDe = (p: PdvPedidoLocal): StatusPdv => (p.idErp && statusErp[p.idErp]) || (p.envio.recebimento || (p.envio.prazo && p.envio.faturar !== false) ? "FATURADO" : "ABERTO");
   const [indo, setIndo] = useState(false);
   const [excluindoOrc, setExcluindoOrc] = useState<PdvOrcamentoLocal | null>(null);
   const hoje = diaSP(new Date());
