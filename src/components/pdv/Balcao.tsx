@@ -174,6 +174,8 @@ export default function Balcao() {
 
   const [orcamentos, setOrcamentos] = useState<PdvOrcamentoLocal[]>([]);
   const [orcAberto, setOrcAberto] = useState<PdvOrcamentoLocal | null>(null);
+  /** Orçamento acabou de ser salvo: pergunta se imprime ou manda pelo WhatsApp (não imprime sozinho). */
+  const [orcSalvo, setOrcSalvo] = useState<PdvOrcamentoLocal | null>(null);
   // Pedido do ERP em aberto, reaberto para alterar; e o que abrir no detalhe depois de salvar.
   const [alterando, setAlterando] = useState<PdvPedidoErp | null>(null);
   const [verErp, setVerErp] = useState<string | null>(null);
@@ -495,7 +497,7 @@ export default function Balcao() {
             largarWa={largarWa}
             aoSalvar={(p) => { largarWa(); setOrcAberto(null); setTela({ t: "salvo", pedido: p }); void recarregarPedidos(); void recarregarTurno(); void sincronizar(); }}
             orcamento={orcAberto}
-            aoSalvarOrcamento={() => { setOrcAberto(null); setTela({ t: "venda" }); void recarregarPedidos(); void sincronizar(); }}
+            aoSalvarOrcamento={(o) => { setOrcAberto(null); setOrcSalvo(o); setTela({ t: "venda" }); void recarregarPedidos(); void sincronizar(); }}
             alterando={alterando}
             aoAlterar={async (r) => {
               setAlterando(null); setTela({ t: "venda" });
@@ -547,6 +549,7 @@ export default function Balcao() {
     <SessionContext.Provider value={sessao}>
       <div id="pdv-main" data-balcao className="flex min-h-screen flex-col bg-slate-100 text-foreground dark:bg-background">
         <ColumnResizer raiz="pdv-main" />
+        {orcSalvo && <OrcamentoSalvo orc={orcSalvo} fechar={() => setOrcSalvo(null)} />}
         <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-1.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <p className="text-lg font-bold">{dados ? dados.terminal.nome : "PDV"}</p>
@@ -1060,7 +1063,6 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
       await mudarOrcamento(o.chave, { print: comNumero.print });
       limpar();
       aoSalvarOrcamento(comNumero);
-      await imprimir(comNumero.print);
     } catch { setErro("O orçamento não foi salvo. Confira se há espaço no aparelho e tente de novo."); }
     finally { setSalvando(false); }
   }
@@ -1988,6 +1990,25 @@ function EscolherCliente({ dados, aoCriar, valor, mudar }: { dados: PdvDados; ao
         )}
       </div>
     </div>
+  );
+}
+
+/** Orçamento salvo: imprimir, PDF A4 ou encaminhar pelo WhatsApp — o vendedor escolhe. */
+function OrcamentoSalvo({ orc, fechar }: { orc: PdvOrcamentoLocal; fechar: () => void }) {
+  const [enviando, setEnviando] = useState(false);
+  const [msg, setMsg] = useState("");
+  return (
+    <Popup titulo={`Orçamento ${orc.numero} salvo`} descricao={`${orc.clienteNome} · ${formatBRL(orc.total)}. Como quer enviar?`} fechar={fechar}>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <button type="button" autoFocus onClick={() => { void imprimir(orc.print); fechar(); }} className={cn(SECUNDARIO, "min-h-12")}>Imprimir</button>
+        <button type="button" onClick={() => { printPedidoA4(orc.print); fechar(); }} className={cn(SECUNDARIO, "min-h-12")}>PDF A4</button>
+        <button type="button" disabled={enviando} onClick={async () => { setEnviando(true); const m = await pdfPeloWhatsApp(orc.print); setEnviando(false); if (m) setMsg(m); else fechar(); }} className={cn(BOTAO_WHATSAPP, "min-h-12")}>
+          <WhatsAppIcone className="h-5 w-5" />{enviando ? "Gerando PDF…" : "WhatsApp"}
+        </button>
+      </div>
+      {msg && <p role="status" className="text-sm text-muted-foreground">{msg}</p>}
+      <div className="flex justify-end"><button type="button" onClick={fechar} className={SECUNDARIO}>Agora não</button></div>
+    </Popup>
   );
 }
 
