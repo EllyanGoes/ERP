@@ -78,6 +78,8 @@ export default function InventarioDetailPage() {
   const [fornecedores,  setFornecedores]  = useState<FornecedorOpt[]>([]);
   const [showDelete, setShowDelete]       = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [showConcluir, setShowConcluir]   = useState(false);
+  const [mudandoStatus, setMudandoStatus] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -96,7 +98,8 @@ export default function InventarioDetailPage() {
       fetch("/api/empresa/colaboradores?ativo=true").then(r => r.json()),
       fetch("/api/suprimentos/fornecedores?ativo=true").then(r => r.json()),
     ]).then(([cData, fData]) => {
-      setColaboradores(Array.isArray(cData.data) ? cData.data : []);
+      // A API de colaboradores devolve a lista direto (sem { data }).
+      setColaboradores(Array.isArray(cData) ? cData : Array.isArray(cData.data) ? cData.data : []);
       const fArr = Array.isArray(fData) ? fData : Array.isArray(fData.data) ? fData.data : [];
       setFornecedores(fArr);
     });
@@ -135,7 +138,8 @@ export default function InventarioDetailPage() {
     await load(); setEditMode(false); setSaving(false);
   }
 
-  async function updateStatus(status: string) {
+  async function updateStatus(status: string): Promise<boolean> {
+    setSaveError("");
     const body: Record<string, unknown> = { status };
     // When concluding, pass current items so precoCusto can be updated
     if (status === "CONCLUIDO") {
@@ -149,12 +153,19 @@ export default function InventarioDetailPage() {
         fornecedorId:  r.fornecedorId  || null,
       }));
     }
-    await fetch(`/api/suprimentos/inventarios-materiais/${id}`, {
+    setMudandoStatus(true);
+    const res = await fetch(`/api/suprimentos/inventarios-materiais/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    setMudandoStatus(false);
+    if (!res.ok) {
+      setSaveError((await res.json().catch(() => ({}))).error || "Não foi possível mudar o status");
+      return false;
+    }
     await load();
+    return true;
   }
 
   async function handleDelete() {
@@ -177,12 +188,16 @@ export default function InventarioDetailPage() {
     }));
   }
 
-  useTabTitle(inv ? `INV ${inv.numero}` : null);
+  useTabTitle(inv ? inv.numero : null);
 
   if (loading) return <div className="flex items-center justify-center py-24"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>;
   if (!inv) return <div className="px-8 pt-8 text-red-500">Inventário não encontrado</div>;
 
   const canEdit = inv.status === "RASCUNHO" || inv.status === "EM_ANDAMENTO";
+  // Resumo para a confirmação da conclusão.
+  const contados     = inv.itens.filter((r) => r.saldoFisico != null);
+  const naoContados  = inv.itens.length - contados.length;
+  const comDiferenca = contados.filter((r) => Math.abs(toNum(r.saldoFisico) - toNum(r.saldoSistema)) > 0.0005).length;
 
   return (
     <div>
@@ -205,17 +220,17 @@ export default function InventarioDetailPage() {
               {TIPO_LABEL[inv.tipo] ?? inv.tipo}
             </span>
           </div>
-          <p className="text-sm text-muted-foreground">{inv.localEstoque?.nome} · {new Date(inv.data).toLocaleDateString("pt-BR")}</p>
+          <p className="text-sm text-muted-foreground">{inv.localEstoque?.nome} · {new Date(inv.data).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {inv.status === "RASCUNHO" && (
-            <Button size="sm" onClick={() => updateStatus("EM_ANDAMENTO")}>
+          {inv.status === "RASCUNHO" && !editMode && (
+            <Button size="sm" onClick={() => updateStatus("EM_ANDAMENTO")} disabled={mudandoStatus}>
               <CheckCircle2 className="w-4 h-4 mr-1" />Iniciar
             </Button>
           )}
-          {inv.status === "EM_ANDAMENTO" && (
-            <Button size="sm" onClick={() => updateStatus("CONCLUIDO")}>
+          {inv.status === "EM_ANDAMENTO" && !editMode && (
+            <Button size="sm" onClick={() => setShowConcluir(true)} disabled={mudandoStatus}>
               <CheckCircle2 className="w-4 h-4 mr-1" />Concluir
             </Button>
           )}
@@ -240,7 +255,7 @@ export default function InventarioDetailPage() {
             </Button>
           )}
           {inv.status === "EM_ANDAMENTO" && !editMode && (
-            <Button size="sm" variant="outline" className="text-danger hover:bg-danger/10 border-danger/30" onClick={() => updateStatus("CANCELADO")}>
+            <Button size="sm" variant="outline" className="text-danger hover:bg-danger/10 border-danger/30" onClick={() => { if (confirm("Cancelar este inventário? O estoque não é ajustado.")) updateStatus("CANCELADO"); }}>
               <XCircle className="w-4 h-4 mr-1" />Cancelar
             </Button>
           )}
@@ -274,7 +289,7 @@ export default function InventarioDetailPage() {
             <dl className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3 text-sm">
               <div><dt className="text-xs text-muted-foreground font-medium">Almoxarifado</dt><dd className="text-foreground mt-0.5">{inv.localEstoque?.nome ?? "—"}</dd></div>
               <div><dt className="text-xs text-muted-foreground font-medium">Funcionário</dt><dd className="text-foreground mt-0.5">{inv.colaborador?.nome ?? "—"}</dd></div>
-              <div><dt className="text-xs text-muted-foreground font-medium">Data</dt><dd className="text-foreground mt-0.5">{new Date(inv.data).toLocaleDateString("pt-BR")}</dd></div>
+              <div><dt className="text-xs text-muted-foreground font-medium">Data</dt><dd className="text-foreground mt-0.5">{new Date(inv.data).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</dd></div>
               <div><dt className="text-xs text-muted-foreground font-medium">Tipo</dt><dd className="text-foreground mt-0.5">{TIPO_LABEL[inv.tipo] ?? inv.tipo}</dd></div>
               {inv.observacoes && <div className="col-span-full"><dt className="text-xs text-muted-foreground font-medium">Observações</dt><dd className="text-foreground mt-0.5">{inv.observacoes}</dd></div>}
             </dl>
@@ -378,6 +393,32 @@ export default function InventarioDetailPage() {
           )}
         </div>
       </div>
+
+      {showConcluir && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
+          <EscClose onClose={() => setShowConcluir(false)} />
+          <div className="bg-card rounded-2xl shadow-xl p-6 w-96 space-y-4">
+            <h3 className="text-base font-semibold text-foreground">Concluir inventário?</h3>
+            <div className="text-sm text-muted-foreground space-y-1.5">
+              <p>O estoque de <strong className="text-foreground">{inv.localEstoque?.nome}</strong> passa a ser a contagem física.</p>
+              <ul className="list-disc pl-5 space-y-0.5">
+                <li>{contados.length} de {inv.itens.length} materiais contados</li>
+                <li>{comDiferenca} com diferença (geram movimentação de ajuste)</li>
+                {naoContados > 0 && <li className="text-warning">{naoContados} sem contagem — ficam como estão</li>}
+              </ul>
+              <p>Depois de concluído, o inventário não pode mais ser editado.</p>
+            </div>
+            <div className="flex gap-3">
+              <Button className="flex-1" disabled={mudandoStatus}
+                onClick={async () => { if (await updateStatus("CONCLUIDO")) setShowConcluir(false); }}>
+                {mudandoStatus ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : "Concluir e ajustar"}
+              </Button>
+              <Button variant="outline" className="flex-1" onClick={() => setShowConcluir(false)}>Voltar</Button>
+            </div>
+            {saveError && <p className="text-sm text-danger">{saveError}</p>}
+          </div>
+        </div>
+      )}
 
       {showDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">

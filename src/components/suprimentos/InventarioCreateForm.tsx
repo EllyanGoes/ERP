@@ -207,7 +207,7 @@ export default function InventarioCreateForm() {
 
   const [localEstoqueId, setLocalEstoqueId] = useState(searchParams.get("localEstoqueId") ?? "");
   const [colaboradorId,  setColaboradorId]  = useState("");
-  const [data,           setData]           = useState(() => new Date().toISOString().split("T")[0]);
+  const [data,           setData]           = useState(() => new Date().toLocaleDateString("en-CA")); // hoje no fuso do usuário (AAAA-MM-DD)
   const [observacoes,    setObservacoes]    = useState("");
   const [submitted,      setSubmitted]      = useState(false);
 
@@ -222,6 +222,9 @@ export default function InventarioCreateForm() {
   const [colaboradores, setColaboradores] = useState<ColaboradorOpt[]>([]);
   const [fornecedores,  setFornecedores]  = useState<FornecedorOpt[]>([]);
   const [estoqueItens,  setEstoqueItens]  = useState<EstoqueItemOpt[]>([]);
+  // Catálogo para "Adicionar" material que não está no saldo do local (carregado
+  // na primeira vez que se adiciona uma linha).
+  const [catalogo,      setCatalogo]      = useState<ItemOpt[] | null>(null);
 
   const [saving,    setSaving]    = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -279,6 +282,35 @@ export default function InventarioCreateForm() {
     setActiveTab("amostragem");
   }
 
+  function adicionarLinha() {
+    setRows(p => [...p, {
+      _key: Math.random().toString(36).slice(2),
+      itemId: "", item: null, localizacao: "", saldoSistema: "0",
+      custoUnitario: "", fornecedorId: "",
+    }]);
+    if (catalogo == null) {
+      fetch("/api/suprimentos/produtos?ativo=true")
+        .then(r => r.json())
+        .then((d) => setCatalogo((Array.isArray(d.data) ? d.data : []).map((i: ItemOpt) => ({ ...i, conferenciaCompraItens: [] }))))
+        .catch(() => setCatalogo([]));
+    }
+  }
+
+  // Escolhe o material de uma linha adicionada: usa o saldo do local se houver.
+  function escolherMaterial(key: string, itemId: string) {
+    const noLocal = estoqueItens.find(e => e.item.id === itemId);
+    const doCatalogo = catalogo?.find(i => i.id === itemId);
+    setRows(p => p.map(r => {
+      if (r._key !== key) return r;
+      if (noLocal) return { ...buildRow(noLocal), _key: key };
+      if (!doCatalogo) return { ...r, itemId: "", item: null };
+      return {
+        ...r, itemId, item: doCatalogo, saldoSistema: "0",
+        custoUnitario: doCatalogo.precoCusto != null ? String(parseFloat(String(doCatalogo.precoCusto))) : "",
+      };
+    }));
+  }
+
   function updateRow(key: string, field: keyof SampleRow, value: string) {
     setRows(p => p.map(r => r._key === key ? { ...r, [field]: value } : r));
   }
@@ -287,6 +319,7 @@ export default function InventarioCreateForm() {
     setSubmitted(true);
     if (!localEstoqueId) { setSaveError("Local de Estoque é obrigatório"); return; }
     if (!data) { setSaveError("Data é obrigatória"); return; }
+    if (rows.some(r => !r.itemId)) { setSaveError("Escolha o material das linhas adicionadas (ou remova-as)"); return; }
     setSaving(true); setSaveError("");
     try {
       const res = await fetch("/api/suprimentos/inventarios-materiais", {
@@ -302,8 +335,9 @@ export default function InventarioCreateForm() {
       if (!res.ok) { setSaveError((await res.json()).error || "Erro ao salvar"); setSaving(false); return; }
       const { data: created } = await res.json();
 
+      let resItens: Response | null = null;
       if (rows.length > 0) {
-        await fetch(`/api/suprimentos/inventarios-materiais/${created.id}`, {
+        resItens = await fetch(`/api/suprimentos/inventarios-materiais/${created.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -320,11 +354,18 @@ export default function InventarioCreateForm() {
           }),
         });
       } else if (statusFinal === "EM_ANDAMENTO") {
-        await fetch(`/api/suprimentos/inventarios-materiais/${created.id}`, {
+        resItens = await fetch(`/api/suprimentos/inventarios-materiais/${created.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: statusFinal }),
         });
+      }
+
+      if (resItens && !resItens.ok) {
+        // O cabeçalho foi criado; os materiais não. Abre o inventário para corrigir lá.
+        setSaveError(`Inventário ${created.numero} criado, mas a amostragem não foi salva: ${(await resItens.json().catch(() => ({}))).error || "erro"}`);
+        setSaving(false);
+        return;
       }
 
       confirmCreated(created.id);
@@ -462,15 +503,7 @@ export default function InventarioCreateForm() {
             <div>
               <div className="flex items-center justify-between px-4 py-3 bg-muted border-b border-border">
                 <p className="text-xs text-muted-foreground">{rows.length} material(is) na amostragem</p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setRows(p => [...p, {
-                    _key: Math.random().toString(36).slice(2),
-                    itemId: "", item: null, localizacao: "", saldoSistema: "0",
-                    custoUnitario: "", fornecedorId: "",
-                  }])}
-                >
+                <Button size="sm" variant="outline" onClick={adicionarLinha}>
                   <Plus className="w-3.5 h-3.5 mr-1" />Adicionar
                 </Button>
               </div>
@@ -503,7 +536,16 @@ export default function InventarioCreateForm() {
                                 <span className="text-xs text-muted-foreground ml-2 font-mono">{r.item.codigo}</span>
                               </div>
                             ) : (
-                              <span className="text-muted-foreground text-xs">—</span>
+                              <div className="min-w-[220px]">
+                                <PortalSelect
+                                  options={(catalogo ?? estoqueItens.map(e => e.item)).filter(i => !rows.some(x => x.itemId === i.id))}
+                                  value=""
+                                  onChange={(v) => escolherMaterial(r._key, v)}
+                                  placeholder={catalogo == null ? "Carregando materiais…" : "Escolha o material…"}
+                                  getLabel={(i) => `${i.codigo} — ${i.descricao}`}
+                                  error={submitted}
+                                />
+                              </div>
                             )}
                           </td>
                           <td className="px-4 py-2.5 text-muted-foreground text-xs">
@@ -535,14 +577,8 @@ export default function InventarioCreateForm() {
                               className="h-7 text-xs w-28"
                             />
                           </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <Input
-                              type="number"
-                              step="0.001"
-                              value={r.saldoSistema}
-                              onChange={(e) => updateRow(r._key, "saldoSistema", e.target.value)}
-                              className="h-7 text-xs w-24 ml-auto"
-                            />
+                          <td className="px-4 py-2.5 text-right font-mono text-foreground">
+                            {toNum(r.saldoSistema).toLocaleString("pt-BR", { maximumFractionDigits: 3 })}
                           </td>
                           <td className="px-4 py-2.5 text-center">
                             <button

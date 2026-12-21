@@ -837,7 +837,7 @@ export default function LocalEstoqueDetailPage() {
   );
 }
 
-type MovLocal = { id: string; tipo: "ENTRADA" | "SAIDA"; data: string; documento: string | null; observacoes: string | null; quantidade: number; valorUnitario: number | null; item: { id: string; codigo: string; descricao: string; unidade: string }; automatica: boolean };
+type MovLocal = { id: string; tipo: "ENTRADA" | "SAIDA" | "AJUSTE"; entra?: boolean; data: string; documento: string | null; observacoes: string | null; quantidade: number; valorUnitario: number | null; item: { id: string; codigo: string; descricao: string; unidade: string }; automatica: boolean };
 
 // Movimentações (entradas/saídas) deste local, mais recentes primeiro.
 function MovimentacoesDoLocal({ localId }: { localId: string }) {
@@ -875,11 +875,12 @@ function MovimentacoesDoLocal({ localId }: { localId: string }) {
             {!movs && <tr><td colSpan={7} className="py-10 text-center"><Loader2 className="w-5 h-5 animate-spin inline text-muted-foreground" /></td></tr>}
             {movs && lista.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">Nenhuma movimentação.</td></tr>}
             {lista.map((m) => {
-              const entra = m.tipo === "ENTRADA";
+              const entra = m.entra ?? m.tipo === "ENTRADA";
+              const ajuste = m.tipo === "AJUSTE";
               return (
                 <tr key={m.id} className="hover:bg-muted/40">
                   <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{new Date(m.data).toLocaleDateString("pt-BR")}</td>
-                  <td className="px-4 py-2"><span className={cn("text-xs font-semibold rounded-full px-2 py-0.5", entra ? "bg-success/15 text-success" : "bg-danger/15 text-danger")}>{entra ? "Entrada" : "Saída"}</span>{m.automatica && <span className="ml-1 text-[10px] text-purple-600 dark:text-purple-300">auto</span>}</td>
+                  <td className="px-4 py-2"><span className={cn("text-xs font-semibold rounded-full px-2 py-0.5", ajuste ? "bg-warning/15 text-warning" : entra ? "bg-success/15 text-success" : "bg-danger/15 text-danger")}>{ajuste ? "Ajuste" : entra ? "Entrada" : "Saída"}</span>{m.automatica && <span className="ml-1 text-[10px] text-purple-600 dark:text-purple-300">auto</span>}</td>
                   <td className="px-4 py-2 text-xs"><span className="font-mono">{m.documento ?? "—"}</span>{m.observacoes && <span className="block text-muted-foreground truncate max-w-[16rem]" title={m.observacoes}>{m.observacoes}</span>}</td>
                   <td className="px-4 py-2"><ProdutoLink id={m.item.id} className="font-mono text-xs text-info hover:underline">{m.item.codigo}</ProdutoLink> <span className="text-foreground">{m.item.descricao}</span></td>
                   <td className={cn("px-4 py-2 text-right tabular-nums whitespace-nowrap font-medium", entra ? "text-success" : "text-danger")}>{entra ? "+" : "−"}{fmtQ(m.quantidade)} <span className="text-xs text-muted-foreground font-normal">{m.item.unidade}</span></td>
