@@ -6,7 +6,7 @@ import { enviarFoto, type FotoPronta } from "@/lib/pdv/foto";
 export type Efeito =
   | { t: "carregada" | "saiu"; cargaId: string }
   | { t: "entrega"; id: string; status: "ENTREGUE" | "NAO_ENTREGUE"; pessoa?: string; motivo?: string; recebido?: Record<string, number> | null }
-  | { t: "retirada"; pedidoId: string; itens: { id: string; quantidade: number }[] }
+  | { t: "retirada"; minutaId: string }
   | { t: "retorno"; id: string };
 export type Registro = {
   chave: string; usuario: string; em: string; rotulo: string; url: string; metodo: "POST" | "PATCH"; body: Record<string, unknown>;

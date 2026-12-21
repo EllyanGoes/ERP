@@ -159,7 +159,7 @@ export type PdvPedidoEnvio = {
   recebimento?: PdvRecebimento;
   /** Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp). */
   waConversaId?: string | null;
-  itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number; saida?: PdvSaida;
+  itens: { itemId: string; quantidade: number; precoUnitario: number; descontoPct: number; /** só neste produto, em R$ */ desconto: number; saida?: PdvSaida; /** Retira: quanto sai agora (minuta de retirada); ausente = tudo. */ liberar?: number | null;
     /** Observação só deste item (sai na impressão). */ observacao?: string }[];
 };
 
@@ -216,7 +216,7 @@ export type PdvPedidoFila = {
   conferir: boolean;
   /** Aparelho que fez o pedido, quando ele veio pela rede da loja. */
   feitoEm?: string;
-  itens: { itemId: string; codigo: string; descricao: string; un: string; quantidade: number; precoUnitario: number; valorDesconto: number; valorTotal: number; saida?: PdvSaida }[];
+  itens: { itemId: string; codigo: string; descricao: string; un: string; quantidade: number; precoUnitario: number; valorDesconto: number; valorTotal: number; saida?: PdvSaida; liberar?: number | null }[];
 };
 
 /** Pagamento de um pedido que já estava no ERP, recebido neste aparelho. */

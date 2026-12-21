@@ -6,7 +6,7 @@ import { decimalToNumber as n } from "@/lib/utils";
 import { diaSP, round2 } from "./calculo";
 import { enderecoDeEntrega, SELECT_ENTREGA } from "./endereco-entrega";
 import { documentosDosPedidos, r3 } from "./expedir";
-import type { CargaPdv, OcorrenciaPdv, PendentePdv } from "./tipos-expedicao";
+import type { CargaPdv, MinutaRetiradaPdv, OcorrenciaPdv, PendentePdv } from "./tipos-expedicao";
 
 const CLIENTE = { select: { id: true, razaoSocial: true, nomeFantasia: true, celular: true, telefone: true, logradouro: true, numero: true, bairro: true, cidade: true, estado: true } } as const;
 const ITEM = { select: { codigo: true, descricao: true, unidadeMedida: true, pesoBruto: true, unidade: { select: { sigla: true } } } } as const;
@@ -36,9 +36,10 @@ export async function pendentesDaLoja(empresaId: string): Promise<PendentePdv[]>
       const vales = new Set<string>();
       const itens = p.itens.filter((i) => (i.pdvSaida === "ENTREGA") === (tipo === "ENTREGA")).map((i) => {
         const saiu = i.minutaItens.filter((m) => m.minuta.status === "ENTREGUE").reduce((s, m) => s + n(m.quantidade), 0);
-        // Minuta pendente fora de romaneio é só reserva (vale): continua a sair.
-        const livre = (m: (typeof i.minutaItens)[number]) => m.minuta.status === "PENDENTE" && !m.minuta.cargaId;
-        for (const m of i.minutaItens) if (livre(m)) vales.add(m.minuta.numero);
+        // Entrega: minuta pendente fora de romaneio é só reserva, continua na fila.
+        // Retirada: a minuta liberada já é do estoquista; o saldo é o que falta liberar.
+        const livre = (m: (typeof i.minutaItens)[number]) => tipo === "ENTREGA" && m.minuta.status === "PENDENTE" && !m.minuta.cargaId;
+        for (const m of i.minutaItens) if (m.minuta.status === "PENDENTE" && !m.minuta.cargaId && (tipo === "RETIRADA" || livre(m))) vales.add(m.minuta.numero);
         const preso = i.minutaItens.filter((m) => !livre(m)).reduce((s, m) => s + n(m.quantidade), 0);
         const peso = n(i.item.pesoBruto);
         return { id: i.id, itemId: i.itemId, codigo: i.item.codigo, descricao: i.item.descricao, un: un(i.item), quantidade: n(i.quantidade), saiu: r3(saiu), emCarga: r3(preso - saiu), saldo: r3(n(i.quantidade) - preso), peso: peso > 0 ? peso : null };
@@ -51,6 +52,28 @@ export async function pendentesDaLoja(empresaId: string): Promise<PendentePdv[]>
     }
   }
   return r;
+}
+
+/** Minutas de retirada liberadas e ainda não entregues. Pedido à vista só aparece depois de pago. */
+export async function minutasRetirada(empresaId: string, f: { pedidoId?: string; todas?: boolean } = {}): Promise<MinutaRetiradaPdv[]> {
+  const ms = await db.minuta.findMany({
+    where: {
+      empresaId, tipo: "RETIRADA", status: "PENDENTE", cargaId: null,
+      pedidoVenda: { pdvChave: { not: null }, estoqueOrigemEmpresaId: null, ...(f.pedidoId ? { id: f.pedidoId } : {}), status: f.todas ? { not: "CANCELADO" } : { in: ["CONFIRMADO", "EM_AGENDAMENTO"] } },
+    },
+    orderBy: { createdAt: "asc" }, take: 500,
+    select: {
+      id: true, numero: true, createdAt: true, criadoPor: true,
+      pedidoVenda: { select: { id: true, numero: true, pdvNumero: true, cliente: CLIENTE } },
+      itens: { select: { id: true, quantidade: true, pedidoVendaItemId: true, item: ITEM } },
+    },
+  });
+  const docs = await documentosDosPedidos(Array.from(new Set(ms.map((m) => m.pedidoVenda.id))));
+  return ms.filter((m) => m.itens.length).map((m) => ({
+    id: m.id, numero: m.numero, liberadaEm: m.createdAt.toISOString(), liberadaPor: m.criadoPor,
+    pedido: { id: m.pedidoVenda.id, numero: m.pedidoVenda.numero, codigo: m.pedidoVenda.pdvNumero }, cliente: cliente(m.pedidoVenda.cliente), documento: docs.get(m.pedidoVenda.id)!,
+    itens: m.itens.map((i) => ({ id: i.id, pviId: i.pedidoVendaItemId ?? "", descricao: i.item.descricao, codigo: i.item.codigo, un: un(i.item), quantidade: n(i.quantidade) })),
+  }));
 }
 
 /** Romaneios: os em andamento e, dos encerrados, os do período. */

@@ -49,7 +49,8 @@ async function atualizar() {
   const cache = await caches.open(CACHE);
   const arquivos = arquivosDa(html);
   const antiga = await cache.match(TELA);
-  const assinaturaAntiga = antiga ? assinatura(arquivosDa(await antiga.text())) : null;
+  const anteriores = antiga ? arquivosDa(await antiga.text()) : new Set();
+  const assinaturaAntiga = antiga ? assinatura(anteriores) : null;
   const baixar = async (url) => {
     if (await cache.match(url)) return;
     const r = await buscar(url);
@@ -66,10 +67,12 @@ async function atualizar() {
   if (assinaturaAntiga !== null && assinaturaAntiga !== assinatura(arquivos)) {
     for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage({ tipo: "campo-nova-versao" });
   }
-  // Sobras de versões antigas (mantém o que a tela atual usa, as fontes e os ícones).
+  // Sobras de versões antigas. Mantém a anterior (pode haver tela aberta nela), as
+  // fontes e os ícones.
+  const manter = new Set([...arquivos, ...(assinaturaAntiga !== assinatura(arquivos) ? anteriores : [])]);
   for (const req of await cache.keys()) {
     const p = new URL(req.url);
-    if (/\/_next\/static\/(chunks|css)\//.test(p.pathname) && !arquivos.has(p.pathname + p.search) && !arquivos.has(p.pathname)) await cache.delete(req);
+    if (/\/_next\/static\/(chunks|css)\//.test(p.pathname) && !manter.has(p.pathname + p.search) && !manter.has(p.pathname)) await cache.delete(req);
   }
 }
 

@@ -2,6 +2,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/modulo-pdv": false,
+      "feat/pdv-minuta-retirada": false,
+      "fix/pdv-versao-antiga-e-desconto-alterar": false,
       "feat/pdv-processo-completo": false,
       "feat/pdv-caixa-offline": false,
       "feat/pdv-abertura-fechamento": false,

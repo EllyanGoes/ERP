@@ -111,7 +111,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // minutas PENDENTES; a baixa é na confirmação da retirada ou na saída do caminhão.
   const porSaida = !triangular && pedido.itens.some((i) => i.pdvSaida);
   const itensAgora = porSaida ? [] : pedido.itens;
-  const itensDeposito = porSaida ? pedido.itens.filter((i) => i.pdvSaida !== "ENTREGA") : [];
+  // Retirada: só o que o vendedor liberou vira minuta; o resto fica no saldo do pedido.
+  const itensDeposito = porSaida ? pedido.itens.filter((i) => i.pdvSaida !== "ENTREGA").map((i) => ({ ...i, quantidade: i.pdvLiberar == null ? i.quantidade : i.pdvLiberar })).filter((i) => Number(i.quantidade) > 0) : [];
   const itensEntrega = porSaida ? pedido.itens.filter((i) => i.pdvSaida === "ENTREGA") : [];
   const entregaManual = !triangular && !porSaida && pedido.necessidadeEntrega === "ENTREGA";
   // Sem baixa imediata no caixa (à ordem usa a origem; manual usa minutas depois).

@@ -26,7 +26,7 @@ export function Estoque({ abrir }: Nav) {
       <div className="grid grid-cols-2 gap-2"><button type="button" className={AZUL} onClick={() => abrir("entrada", "nova")}><Plus className="h-5 w-5" />Dar entrada</button><button type="button" className={BRANCO} onClick={() => abrir("inventario", "novo")}><ClipboardList className="h-5 w-5" />Inventário</button></div>
       <input type="search" aria-label="Buscar produto" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Produto ou código" className={CAIXA} />
       <Erro>{erro}</Erro>
-      {dados && (lista.length === 0 ? <Vazio>{q ? "Nenhum produto com esse nome." : "Nenhum produto com saldo."}</Vazio> : <ul className="divide-y divide-border rounded-2xl border border-border bg-card">{lista.map((p) => <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-3"><span className="min-w-0"><b className="block">{p.descricao}</b><span className="text-sm text-muted-foreground">{p.codigo}</span></span><span className="whitespace-nowrap text-right"><b className={cn("text-lg tabular-nums", p.disponivel < 0 && "text-danger")}>{num(p.disponivel)} {p.un}</b><span className="block text-sm text-muted-foreground">no pátio {num(p.patio)}</span></span></li>)}</ul>)}
+      {dados && (lista.length === 0 ? <Vazio>{q ? "Nenhum produto com esse nome." : "Nenhum produto com saldo."}</Vazio> : <ul className="divide-y divide-border rounded-xl border border-border bg-card">{lista.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2"><span className="min-w-0"><b className="block">{p.descricao}</b><span className="text-sm text-muted-foreground">{p.codigo}</span></span><span className="whitespace-nowrap text-right"><b className={cn("tabular-nums", p.disponivel < 0 && "text-danger")}>{num(p.disponivel)} {p.un}</b><span className="block text-sm text-muted-foreground">no pátio {num(p.patio)}</span></span></li>)}</ul>)}
       <p className="text-sm text-muted-foreground">Disponível é o que está no pátio menos o que já foi vendido.</p>
       {!q && !todos && (dados?.produtos.length ?? 0) > com.length && <button type="button" className={cn(BRANCO, "w-full")} onClick={() => setTodos(true)}>Mostrar também os zerados</button>}
       <button type="button" className={cn(BRANCO, "w-full")} onClick={() => abrir("entradas", "hoje")}>Entradas de hoje{entradas.dados ? ` (${entradas.dados.length})` : ""}</button>
@@ -52,7 +52,7 @@ export function DarEntrada({ voltar }: Pick<Nav, "voltar">) {
   const local = locais.find((l) => l.id === v.local) ?? locais.find((l) => l.id === ultimoLocal()) ?? (locais.length === 1 ? locais[0] : undefined);
   if (escolhendo) { const lista = dados.produtos.filter((x) => (v.origem !== "PRODUCAO" || x.categoria === "PRODUTO_ACABADO") && bate(x, q)).slice(0, 100); return (
     <Tela titulo="Qual produto?" voltar={() => setEscolhendo(false)}><input type="search" autoFocus aria-label="Buscar produto" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Produto ou código" className={CAIXA} />
-      {lista.length === 0 ? <Vazio>Nenhum produto {v.origem === "PRODUCAO" ? "de produção " : ""}com esse nome.</Vazio> : <ul className="divide-y divide-border rounded-2xl border border-border bg-card">{lista.map((x) => <li key={x.id}><button type="button" className="min-h-14 w-full px-4 py-2 text-left active:bg-muted" onClick={() => { mudar({ itemId: x.id }); setEscolhendo(false); setQ(""); }}><b className="block">{x.descricao}</b><span className="text-sm text-muted-foreground">{x.codigo}</span></button></li>)}</ul>}</Tela>); }
+      {lista.length === 0 ? <Vazio>Nenhum produto {v.origem === "PRODUCAO" ? "de produção " : ""}com esse nome.</Vazio> : <ul className="divide-y divide-border rounded-xl border border-border bg-card">{lista.map((x) => <li key={x.id}><button type="button" className="min-h-14 w-full px-4 py-2 text-left active:bg-muted" onClick={() => { mudar({ itemId: x.id }); setEscolhendo(false); setQ(""); }}><b className="block">{x.descricao}</b><span className="text-sm text-muted-foreground">{x.codigo}</span></button></li>)}</ul>}</Tela>); }
   async function salvar(confirmou: boolean) {
     setIndo(true); setMsg("");
     const r = await enviar({ chave: v.chave, rotulo: `Entrada de ${num(v.quantidade)} ${p!.un} de ${p!.descricao}`, url: "/api/pdv/app/entradas", metodo: "POST", fotos: v.fotos, body: { chave: v.chave, feitoEm: new Date().toISOString(), fotos: v.fotos.length, app: true, origem: v.origem, itemId: v.itemId, localEstoqueId: local!.id, quantidade: v.quantidade, documento: v.documento || null, confirmouAlerta: confirmou } });
@@ -125,13 +125,22 @@ export function Inventario({ voltar }: Pick<Nav, "voltar">) {
   const [q, setQ] = useState(0);
   const [busca, setBusca] = useState<string | null>(null);
   const [conf, setConf] = useState<Conferido[] | "semRede" | null>(null);
+  const [trocando, setTrocando] = useState(false);
   const [indo, setIndo] = useState(false);
   const [msg, setMsg] = useState("");
   if (!dados || !pronto) return <Tela titulo="Inventário" voltar={voltar}><Erro>{erro}</Erro></Tela>;
   const local = dados.locais.find((l) => l.id === v.local);
   if (!local) return <Tela titulo="Inventário" sub="Onde você vai contar?" voltar={voltar}><Escolha valor="" mudar={(x) => mudar({ local: x })} opcoes={dados.locais.map((l) => { const n = dados.produtos.filter((p) => l.id in p.locais).length; return { v: l.id, t: l.nome, d: `${n} ${n === 1 ? "produto" : "produtos"}` }; })} /></Tela>;
-  if (busca !== null) return <Tela titulo="Contar outro produto" voltar={() => setBusca(null)}><input type="search" autoFocus aria-label="Buscar produto" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto ou código" className={CAIXA} /><ul className="divide-y divide-border rounded-2xl border border-border bg-card">{dados.produtos.filter((p) => !(local.id in p.locais) && !v.mais.includes(p.id) && (local.categorias.length === 0 || !p.categoria || local.categorias.includes(p.categoria)) && bate(p, busca)).slice(0, 60).map((p) => <li key={p.id}><button type="button" className="min-h-14 w-full px-4 py-2 text-left font-semibold active:bg-muted" onClick={() => { mudar({ mais: [...v.mais, p.id] }); setQ(0); setAberto(p.id); setBusca(null); }}>{p.descricao}</button></li>)}</ul></Tela>;
+  if (busca !== null) return <Tela titulo="Contar outro produto" voltar={() => setBusca(null)}><input type="search" autoFocus aria-label="Buscar produto" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto ou código" className={CAIXA} /><ul className="divide-y divide-border rounded-xl border border-border bg-card">{dados.produtos.filter((p) => !(local.id in p.locais) && !v.mais.includes(p.id) && (local.categorias.length === 0 || !p.categoria || local.categorias.includes(p.categoria)) && bate(p, busca)).slice(0, 60).map((p) => <li key={p.id}><button type="button" className="min-h-14 w-full px-4 py-2 text-left font-semibold active:bg-muted" onClick={() => { mudar({ mais: [...v.mais, p.id] }); setQ(0); setAberto(p.id); setBusca(null); }}>{p.descricao}</button></li>)}</ul></Tela>;
   const prods = dados.produtos.filter((p) => local.id in p.locais || v.mais.includes(p.id));
+  const contados = Object.keys(v.cont).length;
+  // Trocar de local recomeça: a contagem de um local não vale para outro.
+  const recomecar = () => { mudar({ chave: crypto.randomUUID(), local: "", cont: {}, mais: [], obs: "", fotos: [] }); setAberto(null); setQ(0); setTrocando(false); };
+  if (trocando) return (
+    <Tela titulo="Trocar local?" sub={local.nome} voltar={() => setTrocando(false)} rodape={<><button type="button" className={BRANCO} onClick={() => setTrocando(false)}>Continuar contando</button><button type="button" className={cn(AZUL, "bg-red-700 active:bg-red-800")} onClick={recomecar}>Apagar e trocar</button></>}>
+      <Nota>Você já contou {contados} {contados === 1 ? "produto" : "produtos"} em {local.nome}. Trocar de local apaga essa contagem.</Nota>
+    </Tela>
+  );
   const feitos = prods.filter((p) => v.cont[p.id]), atual = aberto ?? prods.find((p) => !v.cont[p.id])?.id;
   const itens = Object.entries(v.cont).map(([itemId, x]) => ({ itemId, contado: x.q, contadoEm: x.em }));
   async function conferir() {
@@ -155,7 +164,7 @@ export function Inventario({ voltar }: Pick<Nav, "voltar">) {
       <Nota>O saldo só muda depois que o gerente aprovar.</Nota><Erro>{msg}</Erro>
     </Tela>); }
   return (
-    <Tela titulo="Inventário" sub={`${local.nome} · ${feitos.length} de ${prods.length} contados`} voltar={voltar} rodape={<button type="button" disabled={indo || !feitos.length} className={AZUL} onClick={() => void conferir()}>{indo ? "Conferindo…" : !feitos.length ? "Conte ao menos um produto" : feitos.length < prods.length ? `Conferir só os ${feitos.length} contados` : "Conferir contagem"}</button>}>
+    <Tela titulo="Inventário" sub={`${local.nome} · ${feitos.length} de ${prods.length} contados`} voltar={voltar} acao={<button type="button" className={BRANCO} onClick={() => (contados ? setTrocando(true) : recomecar())}>Trocar local</button>} rodape={<button type="button" disabled={indo || !feitos.length} className={AZUL} onClick={() => void conferir()}>{indo ? "Conferindo…" : !feitos.length ? "Conte ao menos um produto" : feitos.length < prods.length ? `Conferir só os ${feitos.length} contados` : "Conferir contagem"}</button>}>
       <Barra feitos={feitos.length} total={prods.length} />
       {prods.map((p) => { const c = v.cont[p.id]; return p.id === atual ? (
         <article key={p.id} className={cn(CARTAO, "space-y-3 border-2 border-blue-700")}><div><h2 className="font-bold">{p.descricao}</h2><p className="text-sm text-muted-foreground">Quantos você contou?</p></div><Quantidade key={p.id} valor={q} mudar={setQ} un={p.un} rotulo={`Contado de ${p.descricao}`} /><button type="button" className={cn(AZUL, "w-full")} onClick={() => { mudar({ cont: { ...v.cont, [p.id]: { q, em: new Date().toISOString() } } }); setQ(0); setAberto(null); }}>Confirmar contagem</button></article>

@@ -18,7 +18,7 @@ export async function filaDoCaixa(empresaId: string): Promise<PdvPedidoFila[]> {
       id: true, numero: true, pdvNumero: true, createdAt: true, valorTotal: true, formaPagamento: true, condicaoPagamento: true,
       necessidadePagamento: true, necessidadeEntrega: true, observacoes: true, pdvRecebimento: true, clienteId: true, valorFrete: true, cpfNota: true,
       cliente: { select: { razaoSocial: true, nomeFantasia: true } }, pagamentos: { select: { forma: true, valor: true } },
-      itens: { select: { itemId: true, quantidade: true, precoUnitario: true, valorDesconto: true, valorTotal: true, pdvSaida: true, item: { select: { codigo: true, descricao: true, unidadeMedida: true, unidade: { select: { sigla: true } } } } } },
+      itens: { select: { itemId: true, quantidade: true, precoUnitario: true, valorDesconto: true, valorTotal: true, pdvSaida: true, pdvLiberar: true, item: { select: { codigo: true, descricao: true, unidadeMedida: true, unidade: { select: { sigla: true } } } } } },
     },
   });
   return pedidos.map((p) => ({
@@ -30,7 +30,7 @@ export async function filaDoCaixa(empresaId: string): Promise<PdvPedidoFila[]> {
     entrega: p.necessidadeEntrega === "ENTREGA" ? "ENTREGA" : "RETIRADA", observacoes: p.observacoes, conferir: !!p.pdvRecebimento,
     itens: p.itens.map((i) => ({
       itemId: i.itemId, codigo: i.item.codigo, descricao: i.item.descricao, un: i.item.unidade?.sigla || i.item.unidadeMedida,
-      quantidade: n(i.quantidade), precoUnitario: n(i.precoUnitario), valorDesconto: n(i.valorDesconto), valorTotal: n(i.valorTotal), saida: (i.pdvSaida as PdvSaida | null) ?? undefined,
+      quantidade: n(i.quantidade), precoUnitario: n(i.precoUnitario), valorDesconto: n(i.valorDesconto), valorTotal: n(i.valorTotal), saida: (i.pdvSaida as PdvSaida | null) ?? undefined, liberar: i.pdvLiberar == null ? null : n(i.pdvLiberar),
     })),
   }));
 }

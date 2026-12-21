@@ -8,6 +8,12 @@ export type PendentePdv = {
   cliente: ClientePdvExp; endereco: EnderecoPdv; vales: string[]; documento: DocumentoPdv; observacoes: string | null; vendedor: string | null;
   itens: { id: string; itemId: string; codigo: string; descricao: string; un: string; quantidade: number; saiu: number; emCarga: number; saldo: number; peso: number | null }[];
 };
+/** Minuta de retirada liberada pelo vendedor: é o que o estoquista entrega. */
+export type MinutaRetiradaPdv = {
+  id: string; numero: string; liberadaEm: string; liberadaPor: string | null;
+  pedido: { id: string; numero: string; codigo: string | null }; cliente: ClientePdvExp; documento: DocumentoPdv;
+  itens: { id: string; pviId: string; descricao: string; codigo: string; un: string; quantidade: number }[];
+};
 export type FotoPdv = { id: string; tipo: string; tiradaEm: string; autor: string };
 export type EntregaPdv = {
   id: string; numero: string; status: "PENDENTE" | "SAIU_PARA_ENTREGA" | "ENTREGUE" | "NAO_ENTREGUE"; ordem: number;

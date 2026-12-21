@@ -2871,6 +2871,8 @@ model PedidoVendaItem {
   // PDV: como o item sai (AGORA = leva na hora; DEPOSITO = retira no depósito;
   // ENTREGA = entrega). null = pedido de fora do PDV (segue necessidadeEntrega).
   pdvSaida            String?
+  /// Retira: quanto o vendedor liberou para a primeira minuta de retirada (nulo = tudo).
+  pdvLiberar     Decimal?  @db.Decimal(15, 3)
   @@index([itemId])
   @@index([pedidoVendaId])
   @@index([empresaId])

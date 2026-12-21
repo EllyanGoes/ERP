@@ -1,5 +1,5 @@
 // A lista do ERP com o que este celular já registrou e o ERP ainda não mostrou.
-import type { CargaPdv, PendentePdv, RetornoPdv } from "@/lib/pdv/tipos-expedicao";
+import type { CargaPdv, MinutaRetiradaPdv, RetornoPdv } from "@/lib/pdv/tipos-expedicao";
 import type { Efeito } from "./fila";
 
 type E = { efeito: Efeito; em: number }[];
@@ -22,8 +22,8 @@ export function comEfeitos(cargas: CargaPdv[], lido: number, es: E): CargaPdv[] 
     return c;
   });
 }
-export function retiradasComEfeitos(ps: PendentePdv[], lido: number, es: E): PendentePdv[] {
+export function retiradasComEfeitos(ms: MinutaRetiradaPdv[], lido: number, es: E): MinutaRetiradaPdv[] {
   const ef = novos(es, lido);
-  return ps.map((p) => ({ ...p, itens: p.itens.map((i) => ({ ...i, saldo: ef.reduce((s, e) => (e.t === "retirada" && e.pedidoId === p.pedidoId ? s - (e.itens.find((x) => x.id === i.id)?.quantidade ?? 0) : s), i.saldo) })).filter((i) => i.saldo > 1e-6) })).filter((p) => p.itens.length > 0);
+  return ms.filter((m) => !ef.some((e) => e.t === "retirada" && e.minutaId === m.id));
 }
 export const retornosComEfeitos = (rs: RetornoPdv[], lido: number, es: E) => { const ef = novos(es, lido); return rs.filter((r) => !ef.some((e) => e.t === "retorno" && e.id === r.id)); };

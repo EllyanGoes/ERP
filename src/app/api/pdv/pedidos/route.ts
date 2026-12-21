@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
         itens: {
           create: p.itens.map((l, i) => ({
             empresaId, itemId: l.itemId, quantidade: l.quantidade, precoUnitario: l.precoUnitario,
-            ...linhas[i], descontoPdvItem: porItem[i].desconto, desconto: linhas[i].valorDesconto, pdvSaida: saidas[i],
+            ...linhas[i], descontoPdvItem: porItem[i].desconto, desconto: linhas[i].valorDesconto, pdvSaida: saidas[i], pdvLiberar: saidas[i] === "ENTREGA" || l.liberar == null ? null : Math.min(l.liberar, l.quantidade),
             observacao: l.observacao || null,
           })),
         },

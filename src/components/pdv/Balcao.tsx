@@ -749,6 +749,9 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   // Motivo da alteração de um pedido já faturado e o que fazer com o que sobrou pago.
   const [motivo, setMotivo] = useState("");
   const [sobra, setSobra] = useState<"" | "PERGUNTAR" | "CREDITO" | "DINHEIRO">("");
+  // Retirada: o vendedor sempre diz quanto sai agora; só isso vai para o estoquista.
+  const [retirada, setRetirada] = useState<"" | "TUDO" | "PARTE" | "DEPOIS">("");
+  const [retQtd, setRetQtd] = useState<Record<string, string>>({});
   const vendedores = dados.vendedores ?? [];
   // Vendedor do pedido: o do usuário logado (Vendedor ligado ao usuário), trocável.
   const vendedorPadrao = dados.vendedorId && vendedores.some((v) => v.id === dados.vendedorId) ? dados.vendedorId : "";
@@ -832,7 +835,6 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
       ? `${formatBRL(descontoMaximo(subtotal, limitePct))} neste pedido, somando todos os descontos`
       : `${formatBRL(descontoMaximo(porItem[fora].valorTotal, limitePct))} em ${linhas[fora].produto.descricao}`}. Para passar disso, peça ao gerente no caixa.`;
   const temEntrega = linhas.some((l) => l.saida === "ENTREGA");
-  const temDeposito = linhas.some((l) => l.saida !== "ENTREGA");
   const totalItens = Math.max(0, round2(subtotal - descTotal));
   // Pedido antigo com frete cobrado à parte: continua valendo ao alterar.
   const frete = alterando && temEntrega ? alterando.rascunho.frete : 0;
@@ -878,6 +880,9 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
     cpfNota && !documentoValido(cpfNota) ? "CPF ou CNPJ da nota inválido." :
     nota === "NFE" && prazo && consumidor ? "NF-e exige cliente cadastrado." : "";
   const podeSalvar = linhas.length > 0 && !falta && !salvando;
+  const retLinhas = alterando ? [] : linhas.filter((l) => l.saida !== "ENTREGA");
+  const liberarDe = (l: Linha) => (l.saida === "ENTREGA" || alterando ? undefined : retirada === "TUDO" ? qtdBase(l) : retirada === "DEPOIS" ? 0 : Math.min(qtdBase(l), Math.max(0, parseDecimal(retQtd[l.k] ?? "") || 0)));
+  const faltaRetirada = !retLinhas.length ? "" : !retirada ? "Diga quanto o cliente retira agora." : retirada === "PARTE" && retLinhas.every((l) => !(liberarDe(l)! > 0)) ? "Diga quanto sai agora em algum produto, ou escolha Depois." : "";
 
   const mudar = (k: string, m: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.k === k ? { ...l, ...m } : l)));
   const remover = (k: string) => setLinhas((ls) => ls.filter((x) => x.k !== k));
@@ -919,7 +924,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   const naoRecebe = !caixa || prazo ? "" : credito > 0 && !conectado ? "Sem internet, o crédito do cliente só pode ser usado no caixa. Tire o crédito para receber aqui." : "";
 
   function limpar() {
-    setRecebendo(false); setFinalizando(false); setMotivo(""); setSobra(""); setOrcChave(null); setAvisoOrc("");
+    setRecebendo(false); setFinalizando(false); setMotivo(""); setSobra(""); setRetirada(""); setRetQtd({}); setOrcChave(null); setAvisoOrc("");
     setLinhas([]); setClienteId(CONSUMIDOR_FINAL_ID); setTabelaManual(false); setCondicaoIdx(idxInicial); setForma(""); setCpfTxt(""); setNota(DOCUMENTO_PADRAO); setUsaCredito(false); setCreditoTxt(""); setDescTxt(""); setObs(""); setEndereco({}); setAbaPedido("itens"); setBusca(""); setTabelaId(dados.tabelaPrecoId ?? ""); setVendedorId(vendedorPadrao);
     void proximoNumero(dados.terminal.numero).then(setNumeroPrevisto).catch(() => {});
   }
@@ -982,7 +987,8 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
       if (!base) { faltou++; continue; }
       const p = tId === padrao ? base : { ...base, ...(tb?.precos[base.id] ?? { preco: base.precoCadastro ?? base.preco, descontoPct: 0 }) };
       // Preço do pedido diferente do de hoje: vale o que foi combinado.
-      const gravado = i.precoUnitario * (1 - i.descontoPct / 100);
+      // Com desconto em R$ no item, descontoPct já é esse desconto: comparar o preço cheio.
+      const gravado = i.desconto > 0 ? i.precoUnitario : i.precoUnitario * (1 - i.descontoPct / 100);
       const preco = Math.abs(gravado - p.preco * (1 - p.descontoPct / 100)) > 0.005 ? Math.round(gravado * 100) / 100 : undefined;
       novas.push({ k: crypto.randomUUID(), produto: p, qtd: virgula(i.quantidade), unidade: 0, desc: i.desconto > 0 ? virgula(i.desconto) : undefined, descPct: false, descPorUn: false, preco, saida: i.saida === "ENTREGA" ? "ENTREGA" : "DEPOSITO", obs: i.observacao || undefined });
     }
@@ -1090,7 +1096,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           documentoFiscal: prazo ? nota : null,
           waConversaId: wa?.conversaId || null,
           vendedorId: vendedorId || null, tabelaPrecoId: tabelaId || null,
-          itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida, ...(l.obs?.trim() ? { observacao: l.obs.trim() } : {}) })),
+          itens: linhas.map((l, i) => ({ itemId: l.produto.id, ...calculo(l), desconto: porItem[i].desconto, saida: l.saida, ...(l.saida !== "ENTREGA" ? { liberar: liberarDe(l) ?? null } : {}), ...(l.obs?.trim() ? { observacao: l.obs.trim() } : {}) })),
           ...(recebimento ? { recebimento: { ...recebimento, documentoFiscal: nota } } : {}),
         },
         print: comprovante(numero),
@@ -1103,7 +1109,9 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
       aoSalvar(pedido);
       await imprimir(pedido.print);
       // Recebido aqui: o vale-retirada sai junto (o cliente apresenta no depósito).
-      if (recebimento && temDeposito) void imprimir(vale(pedido.print, pedido.envio.numero, (i) => pedido.envio.itens[i].saida !== "ENTREGA"));
+      // A prazo já fatura: o vale também sai agora. Só o que foi liberado.
+      const its = pedido.envio.itens;
+      if ((recebimento || prazo) && its.some((x) => x.saida !== "ENTREGA" && (x.liberar ?? 1) > 0)) void imprimir(vale(pedido.print, pedido.envio.numero, (i) => its[i].saida !== "ENTREGA", (i) => its[i].liberar));
     } catch (e) {
       setErro(e instanceof CaixaFechadoError ? "Não foi possível registrar no caixa deste aparelho. Feche o pedido e tente de novo." : "O pedido não foi salvo. Confira se há espaço no aparelho e tente de novo.");
     } finally { setSalvando(false); }
@@ -1373,12 +1381,24 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
               )}
             </div>
 
-            {(falta || erro) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta}</p>}
+            {retLinhas.length > 0 && (
+              <div className="space-y-3 rounded-lg border border-border p-4">
+                <div><p className="text-sm font-semibold">Retirada no pátio <span aria-hidden>*</span></p><p className="text-xs text-muted-foreground">O estoquista só vê o que sair agora. O resto fica no saldo a retirar do pedido.{!prazo ? " Chega ao estoquista depois do pagamento." : ""}</p></div>
+                <div role="radiogroup" aria-label="Retirada no pátio" className="grid grid-cols-3 gap-2">
+                  {([["TUDO", "Tudo agora"], ["PARTE", "Parte agora"], ["DEPOIS", "Depois"]] as const).map(([v, r]) => <button key={v} type="button" role="radio" aria-checked={retirada === v} onClick={() => setRetirada(v)} className={opcao(retirada === v)}>{r}</button>)}
+                </div>
+                {retirada === "PARTE" && <ul className="divide-y divide-border rounded-lg border border-border">{retLinhas.map((l) => (
+                  <li key={l.k} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"><span className="min-w-0 flex-1 font-semibold">{l.produto.descricao}<span className="block text-xs font-normal text-muted-foreground">Vendido {qtdBase(l).toLocaleString("pt-BR", { maximumFractionDigits: 3 })} {l.produto.unidades[0]?.sigla}</span></span>
+                    <label className="flex items-center gap-2">Sai agora<input inputMode="decimal" aria-label={`Sai agora de ${l.produto.descricao}`} value={retQtd[l.k] ?? ""} placeholder="0" onChange={(e) => setRetQtd((q) => ({ ...q, [l.k]: e.target.value.replace(/[^0-9.,]/g, "") }))} className={cn(CAMPO, "h-11 w-28 text-right font-semibold", (parseDecimal(retQtd[l.k] ?? "") || 0) > qtdBase(l) && "border-red-600")} /></label></li>))}</ul>}
+                {retirada === "DEPOIS" && <p className="text-sm text-muted-foreground">Quando o cliente vier buscar, libere a retirada pelo pedido (três pontinhos, Liberar retirada).</p>}
+              </div>
+            )}
+            {(falta || erro || faltaRetirada) && <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{erro || falta || faltaRetirada}</p>}
             {naoRecebe && !prazo && !alterando && <p className="text-sm text-muted-foreground">{naoRecebe}</p>}
             <div className="flex flex-wrap justify-end gap-3">
               <button type="button" onClick={() => { setFinalizando(false); setErro(""); }} className={cn(SECUNDARIO, "min-h-12")}>Cancelar</button>
-              {podeReceberAqui && <button type="button" disabled={!podeSalvar} onClick={confirmar} className={cn(SECUNDARIO, "min-h-12")}>Enviar à fila do caixa</button>}
-              <button type="button" data-f10 disabled={!podeSalvar || sobra === "PERGUNTAR"} onClick={podeReceberAqui ? receberAqui : confirmar} className={cn(PRIMARIO, "min-h-12 min-w-44 text-base")}>
+              {podeReceberAqui && <button type="button" disabled={!podeSalvar || !!faltaRetirada} onClick={confirmar} className={cn(SECUNDARIO, "min-h-12")}>Enviar à fila do caixa</button>}
+              <button type="button" data-f10 disabled={!podeSalvar || sobra === "PERGUNTAR" || !!faltaRetirada} onClick={podeReceberAqui ? receberAqui : confirmar} className={cn(PRIMARIO, "min-h-12 min-w-44 text-base")}>
                 {salvando ? "Salvando…" : alterando ? "Salvar alteração" : prazo ? "Faturar" : podeReceberAqui ? "Receber agora" : "Enviar ao caixa"}<kbd className="ml-2 text-sm font-normal opacity-80">F10</kbd>
               </button>
             </div>
