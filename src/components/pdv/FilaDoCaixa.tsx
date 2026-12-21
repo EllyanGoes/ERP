@@ -36,8 +36,9 @@ async function imprimir(p: PedidoPrintData) {
   catch { try { printPedidoTermicaDialog(p); } catch { /* "Imprimir de novo" continua na tela */ } }
 }
 
-const temVale = (r: PdvRecebimentoLocal) => r.pedido.itens.some((i) => saidaDe(i, r.pedido.entrega) === "DEPOSITO");
-const valeDe = (r: PdvRecebimentoLocal) => vale(r.print, r.pedido.pdvNumero ?? r.pedido.numero, (i) => saidaDe(r.pedido.itens[i], r.pedido.entrega) === "DEPOSITO");
+// Vale só do que o vendedor liberou para retirar agora (minuta de retirada).
+const temVale = (r: PdvRecebimentoLocal) => r.pedido.itens.some((i) => saidaDe(i, r.pedido.entrega) === "DEPOSITO" && (i.liberar ?? 1) > 0);
+const valeDe = (r: PdvRecebimentoLocal) => vale(r.print, r.pedido.pdvNumero ?? r.pedido.numero, (i) => saidaDe(r.pedido.itens[i], r.pedido.entrega) === "DEPOSITO", (i) => r.pedido.itens[i].liberar);
 
 export default function FilaDoCaixa({ dados, conectado, turnoId, pedidos, clientesNovos, recebimentos, aoReceber }: {
   dados: PdvDados; conectado: boolean; turnoId: string | null; pedidos: PdvPedidoLocal[]; clientesNovos: PdvClienteNovo[]; recebimentos: PdvRecebimentoLocal[]; aoReceber: () => void;

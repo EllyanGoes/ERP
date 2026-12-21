@@ -4,7 +4,7 @@
 // Imprimir, PDF pelo WhatsApp, PDF A4 e Cancelar. A regra de quem pode é do servidor;
 // quando não pode, a tela explica o caminho e oferece chamar o gerente.
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { CircleX, FileText, MoreHorizontal, Printer } from "lucide-react";
+import { CircleX, FileText, MoreHorizontal, PackageOpen, Printer } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import WhatsAppIcone from "@/components/shared/WhatsAppIcone";
 import { cn, formatBRL } from "@/lib/utils";
@@ -13,13 +13,14 @@ import { enviarPedidoWhatsAppPDF } from "@/lib/pdf-pedido";
 import type { PdvPedidoErp } from "@/lib/pdv/tipos";
 import DetalhePedidoErp, { buscarPedidoErp, EVENTO_ALTERAR, EVENTO_MUDOU, imprimirTermica } from "./DetalhePedidoErp";
 import Devolucao from "./Devolucao";
+import LiberarRetirada from "./LiberarRetirada";
 import Popup from "./Popup";
 import { pedir } from "./Pecas";
 import { BOTAO, CAMPO, PRIMARIO, SECUNDARIO } from "./estilos";
 
 type Acoes = {
   abrir: (id: string, aba?: "pedido" | "entrega") => void; alterar: (id: string) => void; cancelar: (id: string) => void; devolver: (pedidoId?: string) => void;
-  comImpressao: (id: string, fazer: (p: PedidoPrintData) => unknown) => Promise<void>; avisar: (m: string) => void;
+  comImpressao: (id: string, fazer: (p: PedidoPrintData) => unknown) => Promise<void>; avisar: (m: string) => void; liberar: (id: string) => void;
 };
 const Contexto = createContext<Acoes | null>(null);
 export const useAcoesPedido = () => useContext(Contexto)!;
@@ -33,6 +34,7 @@ export function AcoesPedidoProvider({ children, conectado }: { children: React.R
   const [bloqueado, setBloqueado] = useState<{ p: PdvPedidoErp; acao: "alterar" | "cancelar" } | null>(null);
   const [cancelando, setCancelando] = useState<PdvPedidoErp | null>(null);
   const [devolvendo, setDevolvendo] = useState<{ id?: string } | null>(null);
+  const [liberando, setLiberando] = useState<string | null>(null);
 
   const comPedido = useCallback(async (id: string, fazer: (p: PdvPedidoErp) => void) => {
     const r = await buscarPedidoErp(id);
@@ -50,6 +52,7 @@ export function AcoesPedidoProvider({ children, conectado }: { children: React.R
     devolver: (id) => (conectado ? setDevolvendo({ id }) : setAviso("A devolução precisa de internet.")),
     comImpressao: (id, fazer) => comPedido(id, (p) => void fazer(p.print)),
     avisar: setAviso,
+    liberar: (id) => (conectado ? setLiberando(id) : setAviso("Liberar retirada precisa de internet.")),
   }), [comPedido, alterarPedido, conectado]);
 
   return (
@@ -62,6 +65,7 @@ export function AcoesPedidoProvider({ children, conectado }: { children: React.R
         setDevolvendo(null); window.dispatchEvent(new Event(EVENTO_MUDOU));
         if (clienteId) window.dispatchEvent(new CustomEvent(EVENTO_NOVO, { detail: clienteId })); else setAviso(m);
       }} />}
+      {liberando && <LiberarRetirada pedidoId={liberando} fechar={() => setLiberando(null)} feito={(m) => { setLiberando(null); setAviso(m); }} />}
       {aviso && <Popup titulo="Pedido de venda" fechar={() => setAviso("")}><p>{aviso}</p><div className="mt-4 flex justify-end"><button type="button" autoFocus className={PRIMARIO} onClick={() => setAviso("")}>OK</button></div></Popup>}
     </Contexto.Provider>
   );
@@ -78,6 +82,7 @@ export function MenuPedido({ id, rotulo, print, podeCancelar, children }: { id?:
         <DropdownMenuItem onClick={com(imprimirTermica)}><Printer className="mr-2 h-4 w-4" />Imprimir</DropdownMenuItem>
         <DropdownMenuItem onClick={com(async (p) => { const m = await enviarPedidoWhatsAppPDF(p).catch(() => "Não consegui gerar o PDF."); if (m) a.avisar(m); })}><WhatsAppIcone className="mr-2 text-[#25D366]" />Encaminhar PDF pelo WhatsApp</DropdownMenuItem>
         <DropdownMenuItem onClick={com(printPedidoA4)}><FileText className="mr-2 h-4 w-4" />PDF (salvar ou imprimir A4)</DropdownMenuItem>
+        {id && <DropdownMenuItem onClick={() => a.liberar(id)}><PackageOpen className="mr-2 h-4 w-4" />Liberar retirada</DropdownMenuItem>}
         {children}
         {id && podeCancelar && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => a.cancelar(id)}><CircleX className="mr-2 h-4 w-4" />Cancelar pedido</DropdownMenuItem></>}
       </DropdownMenuContent>

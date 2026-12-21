@@ -58,6 +58,8 @@ export const baseSchema = z.object({
     descontoPct: z.number().min(0).max(100),
     desconto: z.number().min(0).default(0),
     saida: z.enum(["AGORA", "DEPOSITO", "ENTREGA"]).optional(),
+    /** Retira: quanto sai na primeira minuta de retirada (ausente = tudo). */
+    liberar: z.number().min(0).max(1e9).nullable().optional(),
     observacao: z.string().trim().max(200).optional().nullable(),
   })).min(1).max(200),
 });

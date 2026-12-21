@@ -42,7 +42,7 @@ export default function Expedicao({ noPrograma = false }: { /** dentro do progra
 
   const rua = p?.cargas.filter((c) => c.status === "NA_RUA") ?? [], esquecidas = rua.filter((c) => c.esquecida);
   const abas: { a: Aba; r: string; n: number }[] = [
-    { a: "retiradas", r: "Retiradas", n: p?.pendentes.filter((x) => x.tipo === "RETIRADA").length ?? 0 },
+    { a: "retiradas", r: "Retiradas", n: p?.minutas.length ?? 0 },
     { a: "romaneio", r: "Expedição e romaneio", n: p?.pendentes.filter((x) => x.tipo === "ENTREGA").length ?? 0 },
     { a: "entregas", r: "Entregas", n: rua.length + (p?.retornos.length ? 1 : 0) },
     { a: "ocorrencias", r: "Ocorrências", n: p?.ocorrencias.filter((o) => o.pendente).length ?? 0 },

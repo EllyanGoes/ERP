@@ -345,28 +345,99 @@ export async function naoEntregue(a: Acesso, minutaId: string, d: { motivo: stri
 
 export type RetiradaFeita = { itens: ItemQtd[]; pessoa: string; documento?: string | null; placa?: string | null };
 
-/** O cliente levou do pátio (tudo ou parte). Devolve a minuta, para a guia. */
-export async function retirar(a: Acesso, pedidoId: string, d: RetiradaFeita, o: Origem): Promise<{ minutaId: string | null }> {
-  const marca = `PDV — retirada ${o.chave}`;
+// ── Minuta de retirada ─────────────────────────────────────────────────────
+// O vendedor diz quanto sai agora; só essa minuta vai para o estoquista. O que
+// não foi liberado fica como saldo a retirar do pedido.
+
+/** Cria a minuta com o que cabe no saldo (o que passar é cortado). null = nada a liberar. */
+export async function criarMinutaRetirada(tx: Tx, p: { empresaId: string; pedidoId: string; itens: ItemQtd[]; por: string | null; exato?: boolean }): Promise<{ id: string; numero: string } | null> {
+  await tx.$executeRaw`SELECT id FROM "PedidoVenda" WHERE id = ${p.pedidoId} FOR UPDATE`;
+  const itens = await tx.pedidoVendaItem.findMany({
+    where: { pedidoVendaId: p.pedidoId, NOT: { pdvSaida: "ENTREGA" } },
+    select: { id: true, itemId: true, quantidade: true, item: { select: { descricao: true } }, minutaItens: { where: { minuta: { status: { not: "CANCELADA" } } }, select: { quantidade: true } } },
+  });
+  const linhas = [];
+  for (const x of p.itens) {
+    const i = itens.find((y) => y.id === x.id);
+    if (!i) { if (p.exato) throw new ErroPdv("Um item não é mais de retirada neste pedido. Atualize a tela.", 409); continue; }
+    const saldo = r3(n(i.quantidade) - i.minutaItens.reduce((s, m) => s + n(m.quantidade), 0));
+    if (p.exato && x.quantidade > saldo + EPS) throw new ErroPdv(`${i.item.descricao}: faltam liberar ${saldo.toLocaleString("pt-BR")}.`, 409);
+    const q = r3(Math.min(saldo, x.quantidade));
+    if (q > EPS) linhas.push({ empresaId: p.empresaId, pedidoVendaItemId: i.id, itemId: i.itemId, quantidade: q });
+  }
+  if (!linhas.length) return null;
+  const numero = generateSimpleDocNumber("MIN", await proximaSequenciaDaEmpresa(p.empresaId, "MIN"));
+  return tx.minuta.create({
+    data: { numero, empresaId: p.empresaId, pedidoVendaId: p.pedidoId, tipo: "RETIRADA", status: "PENDENTE", observacoes: "PDV — retirada liberada", criadoPor: p.por, itens: { create: linhas } },
+    select: { id: true, numero: true },
+  });
+}
+
+/** Vendedor libera mais uma retirada do saldo (pedido já pago ou faturado). */
+export async function liberarRetirada(a: Acesso, pedidoId: string, itens: ItemQtd[]) {
+  const p = await db.pedidoVenda.findFirst({ where: { id: pedidoId, empresaId: a.empresaId, pdvChave: { not: null } }, select: { numero: true, status: true, criadoPor: true, estoqueOrigemEmpresaId: true } });
+  if (!p) throw new ErroPdv("Pedido não encontrado nesta loja.", 404);
+  if (!a.gerente && !(a.vende && p.criadoPor === a.nome)) throw new ErroPdv(`Só quem vendeu o ${p.numero} libera a retirada.`, 403);
+  if (p.estoqueOrigemEmpresaId) throw new ErroPdv(`${p.numero} é venda à ordem: a saída é feita pela outra empresa.`);
+  if (p.status === "ORCAMENTO") throw new ErroPdv(`${p.numero} ainda não foi pago no caixa.`, 409);
+  if (!["CONFIRMADO", "EM_AGENDAMENTO"].includes(p.status)) throw new ErroPdv(`${p.numero} ${p.status === "CANCELADO" ? "foi cancelado" : "já foi todo entregue"}.`, 409);
+  const m = await db.$transaction((tx) => criarMinutaRetirada(tx, { empresaId: a.empresaId, pedidoId, itens: itens.filter((i) => i.quantidade > 0), por: a.nome, exato: true }));
+  if (!m) throw new ErroPdv("Diga quanto o cliente vai retirar.");
+  return m;
+}
+
+/** Cancela uma minuta liberada que o cliente não buscou: volta para o saldo. */
+export async function cancelarMinutaRetirada(a: Acesso, minutaId: string) {
+  const m = await db.minuta.findFirst({ where: { id: minutaId, empresaId: a.empresaId, tipo: "RETIRADA" }, select: { id: true, numero: true, status: true, cargaId: true, pedidoVenda: { select: { criadoPor: true } } } });
+  if (!m) throw new ErroPdv("Minuta não encontrada nesta loja.", 404);
+  if (!a.gerente && !a.expedicao && !(a.vende && m.pedidoVenda.criadoPor === a.nome)) throw new ErroPdv("Só quem vendeu cancela esta minuta.", 403);
+  if (m.status !== "PENDENTE" || m.cargaId) throw new ErroPdv(m.status === "ENTREGUE" ? `${m.numero} já foi entregue.` : `${m.numero} não pode mais ser cancelada.`, 409);
+  await db.$transaction(async (tx) => {
+    await tx.minutaItem.deleteMany({ where: { minutaId: m.id } });
+    await tx.minuta.update({ where: { id: m.id }, data: { status: "CANCELADA", observacoes: `Minuta de retirada cancelada por ${a.nome}.` } });
+  });
+  return { numero: m.numero };
+}
+
+/** O estoquista entregou a minuta (tudo ou parte). O que não saiu volta para o saldo. */
+export async function retirar(a: Acesso, minutaId: string, d: RetiradaFeita, o: Origem): Promise<{ minutaId: string | null }> {
   const antes = await db.pdvEvento.findUnique({ where: { chave: o.chave }, select: { minutaId: true } });
   if (antes) return { minutaId: antes.minutaId };
   await exigirFoto(a, o);
-  await exigirNota([pedidoId]);
-  // Se o aparelho caiu no meio, a minuta desta chave já existe: só continua.
-  let m = await db.minuta.findFirst({ where: { empresaId: a.empresaId, pedidoVendaId: pedidoId, observacoes: marca }, select: { ...SELECT_MOVER, status: true } });
-  if (!m) {
-    const id = await db.$transaction((tx) => separar(tx, {
-      empresaId: a.empresaId, pedidoId, tipo: "RETIRADA", itens: d.itens,
-      data: { observacoes: marca, dataEntrega: hojeUtc(), placa: d.placa?.trim().toUpperCase().slice(0, 10) || null },
-    }));
-    m = await db.minuta.findUniqueOrThrow({ where: { id }, select: { ...SELECT_MOVER, status: true } });
-  }
+  const m0 = await db.minuta.findFirst({
+    where: { id: minutaId, empresaId: a.empresaId, tipo: "RETIRADA", pedidoVenda: { pdvChave: { not: null } } },
+    select: { id: true, numero: true, status: true, cargaId: true, pedidoVendaId: true, pedidoVenda: { select: { numero: true, status: true } }, itens: { select: { id: true, quantidade: true, item: { select: { descricao: true } } } } },
+  });
+  if (!m0) throw new ErroPdv("Minuta de retirada não encontrada nesta loja.", 404);
+  if (m0.status === "ENTREGUE") throw new ErroPdv(`${m0.numero} já foi entregue.`, 409);
+  if (m0.status === "CANCELADA") throw new ErroPdv(`${m0.numero} foi cancelada pela loja.`, 409);
+  if (m0.cargaId) throw new ErroPdv(`${m0.numero} está num romaneio.`, 409);
+  if (!["CONFIRMADO", "EM_AGENDAMENTO"].includes(m0.pedidoVenda.status)) throw new ErroPdv(`${m0.pedidoVenda.numero} ainda não foi pago no caixa.`, 409);
+  await exigirNota([m0.pedidoVendaId]);
+  const q = new Map(d.itens.map((i) => [i.id, i.quantidade]));
+  const linhas = m0.itens.map((i) => {
+    const pedido = n(i.quantidade), foi = r3(Math.max(0, q.get(i.id) ?? pedido));
+    if (foi > pedido + EPS) throw new ErroPdv(`${i.item.descricao}: a minuta libera ${pedido.toLocaleString("pt-BR")}.`, 409);
+    return { id: i.id, pedido, foi };
+  });
+  if (linhas.every((l) => l.foi <= EPS)) throw new ErroPdv("Diga o que o cliente está levando.");
+  await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT id FROM "Minuta" WHERE id = ${m0.id} FOR UPDATE`;
+    if ((await tx.minuta.count({ where: { id: m0.id, status: "PENDENTE" } })) === 0) return;
+    for (const l of linhas) {
+      if (l.foi <= EPS) await tx.minutaItem.delete({ where: { id: l.id } });
+      else if (l.foi < l.pedido - EPS) await tx.minutaItem.update({ where: { id: l.id }, data: { quantidade: l.foi } });
+    }
+    await tx.minuta.update({ where: { id: m0.id }, data: { dataEntrega: hojeUtc(), placa: d.placa?.trim().toUpperCase().slice(0, 10) || null } });
+  });
+  const m = await db.minuta.findUniqueOrThrow({ where: { id: m0.id }, select: { ...SELECT_MOVER, status: true } });
   const semSaldo = m.status === "PENDENTE" ? await sairConferindo(m) : [];
   await concluirEntregaMinuta(m);
+  const faltou = linhas.filter((l) => l.foi < l.pedido - EPS).map((l) => ({ item: m0.itens.find((i) => i.id === l.id)!.item.descricao, quantidade: r3(l.pedido - l.foi) }));
   await registrarEvento(a, o, {
-    tipo: "RETIRADO", minutaId: m.id, pedidoVendaId: pedidoId, pessoa: d.pessoa.trim(), placa: d.placa?.trim().toUpperCase() || null,
+    tipo: "RETIRADO", minutaId: m.id, pedidoVendaId: m0.pedidoVendaId, pessoa: d.pessoa.trim(), placa: d.placa?.trim().toUpperCase() || null,
     itens: m.itens.map((i) => ({ pviId: i.pedidoVendaItemId, itemId: i.itemId, recebida: n(i.quantidade) })),
-    detalhe: semSaldo.length || d.documento ? { ...(d.documento ? { documento: d.documento.trim() } : {}), ...(semSaldo.length ? { semSaldo } : {}) } : Prisma.JsonNull,
+    detalhe: semSaldo.length || d.documento || faltou.length ? { ...(d.documento ? { documento: d.documento.trim() } : {}), ...(semSaldo.length ? { semSaldo } : {}), ...(faltou.length ? { faltou } : {}) } : Prisma.JsonNull,
   });
   return { minutaId: m.id };
 }
