@@ -125,6 +125,7 @@ export function Inventario({ voltar }: Pick<Nav, "voltar">) {
   const [q, setQ] = useState(0);
   const [busca, setBusca] = useState<string | null>(null);
   const [conf, setConf] = useState<Conferido[] | "semRede" | null>(null);
+  const [trocando, setTrocando] = useState(false);
   const [indo, setIndo] = useState(false);
   const [msg, setMsg] = useState("");
   if (!dados || !pronto) return <Tela titulo="Inventário" voltar={voltar}><Erro>{erro}</Erro></Tela>;
@@ -132,6 +133,14 @@ export function Inventario({ voltar }: Pick<Nav, "voltar">) {
   if (!local) return <Tela titulo="Inventário" sub="Onde você vai contar?" voltar={voltar}><Escolha valor="" mudar={(x) => mudar({ local: x })} opcoes={dados.locais.map((l) => { const n = dados.produtos.filter((p) => l.id in p.locais).length; return { v: l.id, t: l.nome, d: `${n} ${n === 1 ? "produto" : "produtos"}` }; })} /></Tela>;
   if (busca !== null) return <Tela titulo="Contar outro produto" voltar={() => setBusca(null)}><input type="search" autoFocus aria-label="Buscar produto" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto ou código" className={CAIXA} /><ul className="divide-y divide-border rounded-xl border border-border bg-card">{dados.produtos.filter((p) => !(local.id in p.locais) && !v.mais.includes(p.id) && (local.categorias.length === 0 || !p.categoria || local.categorias.includes(p.categoria)) && bate(p, busca)).slice(0, 60).map((p) => <li key={p.id}><button type="button" className="min-h-14 w-full px-4 py-2 text-left font-semibold active:bg-muted" onClick={() => { mudar({ mais: [...v.mais, p.id] }); setQ(0); setAberto(p.id); setBusca(null); }}>{p.descricao}</button></li>)}</ul></Tela>;
   const prods = dados.produtos.filter((p) => local.id in p.locais || v.mais.includes(p.id));
+  const contados = Object.keys(v.cont).length;
+  // Trocar de local recomeça: a contagem de um local não vale para outro.
+  const recomecar = () => { mudar({ chave: crypto.randomUUID(), local: "", cont: {}, mais: [], obs: "", fotos: [] }); setAberto(null); setQ(0); setTrocando(false); };
+  if (trocando) return (
+    <Tela titulo="Trocar local?" sub={local.nome} voltar={() => setTrocando(false)} rodape={<><button type="button" className={BRANCO} onClick={() => setTrocando(false)}>Continuar contando</button><button type="button" className={cn(AZUL, "bg-red-700 active:bg-red-800")} onClick={recomecar}>Apagar e trocar</button></>}>
+      <Nota>Você já contou {contados} {contados === 1 ? "produto" : "produtos"} em {local.nome}. Trocar de local apaga essa contagem.</Nota>
+    </Tela>
+  );
   const feitos = prods.filter((p) => v.cont[p.id]), atual = aberto ?? prods.find((p) => !v.cont[p.id])?.id;
   const itens = Object.entries(v.cont).map(([itemId, x]) => ({ itemId, contado: x.q, contadoEm: x.em }));
   async function conferir() {
@@ -155,7 +164,7 @@ export function Inventario({ voltar }: Pick<Nav, "voltar">) {
       <Nota>O saldo só muda depois que o gerente aprovar.</Nota><Erro>{msg}</Erro>
     </Tela>); }
   return (
-    <Tela titulo="Inventário" sub={`${local.nome} · ${feitos.length} de ${prods.length} contados`} voltar={voltar} rodape={<button type="button" disabled={indo || !feitos.length} className={AZUL} onClick={() => void conferir()}>{indo ? "Conferindo…" : !feitos.length ? "Conte ao menos um produto" : feitos.length < prods.length ? `Conferir só os ${feitos.length} contados` : "Conferir contagem"}</button>}>
+    <Tela titulo="Inventário" sub={`${local.nome} · ${feitos.length} de ${prods.length} contados`} voltar={voltar} acao={<button type="button" className={BRANCO} onClick={() => (contados ? setTrocando(true) : recomecar())}>Trocar local</button>} rodape={<button type="button" disabled={indo || !feitos.length} className={AZUL} onClick={() => void conferir()}>{indo ? "Conferindo…" : !feitos.length ? "Conte ao menos um produto" : feitos.length < prods.length ? `Conferir só os ${feitos.length} contados` : "Conferir contagem"}</button>}>
       <Barra feitos={feitos.length} total={prods.length} />
       {prods.map((p) => { const c = v.cont[p.id]; return p.id === atual ? (
         <article key={p.id} className={cn(CARTAO, "space-y-3 border-2 border-blue-700")}><div><h2 className="font-bold">{p.descricao}</h2><p className="text-sm text-muted-foreground">Quantos você contou?</p></div><Quantidade key={p.id} valor={q} mudar={setQ} un={p.un} rotulo={`Contado de ${p.descricao}`} /><button type="button" className={cn(AZUL, "w-full")} onClick={() => { mudar({ cont: { ...v.cont, [p.id]: { q, em: new Date().toISOString() } } }); setQ(0); setAberto(null); }}>Confirmar contagem</button></article>
