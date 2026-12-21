@@ -53,7 +53,7 @@ type MovItem = {
 type Lote = {
   id: string;
   numero: string;
-  tipo: "ENTRADA" | "SAIDA";
+  tipo: "ENTRADA" | "SAIDA" | "AJUSTE";
   documento: string | null;
   observacoes: string | null;
   createdAt: string;
@@ -80,6 +80,14 @@ type LinhaItem = {
 // ── Column definitions (inner items table) ────────────────────────────────────
 // isEntrada is needed in some render fns — handled via module-level variable
 let _movIsEntrada = false;
+
+// Sentido de um movimento: ENTRADA soma, SAIDA tira; AJUSTE (inventário) vale
+// pelo saldo — sobe quando saldoDepois ≥ saldoAntes (sobra), senão desce (falta).
+function movEntra(tipo: string, it: { saldoAntes: unknown; saldoDepois: unknown }): boolean {
+  if (tipo === "ENTRADA") return true;
+  if (tipo === "SAIDA") return false;
+  return toNum(it.saldoDepois) >= toNum(it.saldoAntes);
+}
 
 const MOV_COLS: ColDef<MovItem>[] = [
   {
@@ -209,6 +217,7 @@ const TIPO_FILTER_OPTIONS: FilterOption[] = [
   { key: "todos",   label: "Todos",   color: "bg-muted text-muted-foreground" },
   { key: "ENTRADA", label: "Entrada", color: "bg-success/15 text-success" },
   { key: "SAIDA",   label: "Saída",   color: "bg-danger/15 text-danger" },
+  { key: "AJUSTE",  label: "Ajuste",  color: "bg-warning/15 text-warning" },
 ];
 
 const ORIGEM_FILTER_OPTIONS: FilterOption[] = [
@@ -883,9 +892,10 @@ export default function MovimentacoesPage() {
                         </tr>
                       ) : null,
                       ...(fechado ? [] : g.lotes.flatMap((lote) => {
-                        const isEntra = lote.tipo === "ENTRADA";
                         const isFocus = lote.id === focusId;
+                        const ajuste = lote.tipo === "AJUSTE";
                         return lote.itens.map((it, idx) => {
+                          const isEntra = movEntra(lote.tipo, it);
                           _movIsEntrada = isEntra;
                           const auto = loteOrigem([it]) === "automatica";
                           const sub = it.observacoes ?? lote.observacoes ?? (lote.documento && lote.documento !== lote.numero ? lote.documento : null);
@@ -897,7 +907,7 @@ export default function MovimentacoesPage() {
                             >
                               <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{formatDate(lote.data ?? lote.createdAt)}</td>
                               <td className="px-4 py-2 whitespace-nowrap">
-                                <span className={cn("text-xs font-semibold rounded-full px-2 py-0.5", isEntra ? "bg-success/15 text-success" : "bg-danger/15 text-danger")}>{isEntra ? "Entrada" : "Saída"}</span>
+                                <span className={cn("text-xs font-semibold rounded-full px-2 py-0.5", ajuste ? "bg-warning/15 text-warning" : isEntra ? "bg-success/15 text-success" : "bg-danger/15 text-danger")}>{ajuste ? "Ajuste" : isEntra ? "Entrada" : "Saída"}</span>
                                 {auto && <span className="ml-1 text-[10px] text-purple-600 dark:text-purple-300">auto</span>}
                               </td>
                               <td className="px-4 py-2 text-xs">

@@ -369,7 +369,10 @@ export async function GET(req: NextRequest) {
     if (searchParams.get("flat") === "1") {
       return NextResponse.json({
         data: movs.map((m) => ({
-          id: m.id, tipo: m.tipo, data: (m.data ?? m.lote?.dataMovimentacao ?? m.createdAt).toISOString(),
+          id: m.id, tipo: m.tipo,
+          // Sentido do movimento: AJUSTE (inventário) vale pelo saldo antes/depois.
+          entra: m.tipo === "ENTRADA" || (m.tipo !== "SAIDA" && Number(m.saldoDepois) >= Number(m.saldoAntes)),
+          data: (m.data ?? m.lote?.dataMovimentacao ?? m.createdAt).toISOString(),
           documento: m.lote?.numero ?? m.documento ?? null, observacoes: m.observacoes ?? m.lote?.observacoes ?? null,
           quantidade: Number(m.quantidade), valorUnitario: m.valorUnitario != null ? Number(m.valorUnitario) : null,
           item: { id: m.item.id, codigo: m.item.codigo, descricao: m.item.descricao, unidade: m.unidade?.sigla ?? m.item.unidade?.sigla ?? String(m.item.unidadeMedida) },

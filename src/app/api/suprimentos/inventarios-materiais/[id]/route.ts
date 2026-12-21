@@ -34,6 +34,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   const body = await req.json();
 
+  // Concluído ou cancelado não muda mais: reaplicar a conclusão lançaria o
+  // ajuste e a contabilização de novo. Para refazer, exclui-se o inventário
+  // (o que desfaz o ajuste) e cria-se outro.
+  const atual = await prisma.inventarioMaterial.findUnique({ where: { id: params.id }, select: { status: true } });
+  if (!atual) return NextResponse.json({ error: "Não encontrado" }, { status: 404 });
+  if (atual.status === "CONCLUIDO" || atual.status === "CANCELADO") {
+    return NextResponse.json({ error: `Inventário ${atual.status === "CONCLUIDO" ? "concluído" : "cancelado"} não pode ser alterado` }, { status: 409 });
+  }
+  if (Array.isArray(body.itens) && body.itens.some((it: { itemId?: string }) => !it?.itemId)) {
+    return NextResponse.json({ error: "Há linha da amostragem sem material escolhido" }, { status: 400 });
+  }
+
   const record = await prisma.$transaction(async (tx) => {
     const updateData: Record<string, unknown> = {};
 

@@ -132,7 +132,7 @@ export default function InventariosMaterialPage() {
                   <td className="px-4 py-3.5 text-foreground font-medium">{r.localEstoque?.nome ?? "—"}</td>
                   <td className="px-4 py-3.5 text-muted-foreground text-xs font-medium">{TIPO_LABEL[r.tipo] ?? r.tipo}</td>
                   <td className="px-4 py-3.5 text-foreground">{r.colaborador?.nome ?? "—"}</td>
-                  <td className="px-4 py-3.5 text-muted-foreground text-xs">{new Date(r.data).toLocaleDateString("pt-BR")}</td>
+                  <td className="px-4 py-3.5 text-muted-foreground text-xs">{new Date(r.data).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</td>
                   <td className="px-4 py-3.5 text-center text-foreground font-medium">{r._count.itens}</td>
                   <td className="px-4 py-3.5 text-center">
                     <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold", STATUS_COLOR[r.status] ?? "bg-muted text-muted-foreground")}>
