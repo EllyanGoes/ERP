@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // valorTaxa/taxaNaturezaId, e o caixa entra pelo LÍQUIDO na conta da
 // administradora (tipo CARTAO), com maquinetaId no lançamento.
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { requireModuloOuPermissao } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { proximaSequenciaDaEmpresa, contaCaixaIdDaEmpresa, empresasDoGrupo } from "@/lib/empresa";
 import { recomputarStatusPedido } from "@/lib/pedido-totais";
@@ -24,6 +24,8 @@ import { SaldoNegativoError, respostaSaldoNegativo } from "@/lib/estoque-guard";
 import { formaEletronicaNoCaixa } from "@/lib/roteamento-conta";
 import { naturezaSistema } from "@/lib/natureza-sistema";
 import { z } from "zod";
+import { CONSUMIDOR_FINAL_ID } from "@/lib/consumidor-final";
+import { MSG_FORMA_NAO_RECEBE, recebeNoAto } from "@/lib/formas-recebimento";
 
 const pagamentoSchema = z.object({
   forma: z.string().min(1),
@@ -51,10 +53,14 @@ const schema = z.object({
   creditoUsado: z.coerce.number().optional().nullable(),
   // Confirma a venda mesmo deixando o estoque negativo (o front avisa e reenvia).
   permitirSaldoNegativo: z.boolean().optional(),
+  // Caixa do PDV aberto neste aparelho (PdvTurno).
+  pdvTurnoId: z.string().uuid().optional().nullable(),
+  // Nota escolhida pelo caixa (PDV). A emissão é do módulo Fiscal.
+  documentoFiscal: z.enum(["INTERNO", "NFCE", "NFE"]).optional().nullable(),
 });
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireModulo("comercial");
+  const auth = await requireModuloOuPermissao("comercial", "pdv.caixa.inserir");
   if (!auth.ok) return auth.response;
 
   const parsed = schema.safeParse(await req.json());
@@ -101,9 +107,21 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // "Controle por minutas manuais": o caixa só RECEBE — não baixa estoque nem
   // cria minuta; o vendedor cria as minutas depois (controla o saldo a entregar).
   // "Cliente retirar tudo" (RETIRADA) segue baixando tudo na hora.
-  const entregaManual = !triangular && pedido.necessidadeEntrega === "ENTREGA";
+  // PDV: nada sai no caixa. Retirada (DEPOSITO, e o antigo AGORA) e ENTREGA viram
+  // minutas PENDENTES; a baixa é na confirmação da retirada ou na saída do caminhão.
+  const porSaida = !triangular && pedido.itens.some((i) => i.pdvSaida);
+  const itensAgora = porSaida ? [] : pedido.itens;
+  const itensDeposito = porSaida ? pedido.itens.filter((i) => i.pdvSaida !== "ENTREGA") : [];
+  const itensEntrega = porSaida ? pedido.itens.filter((i) => i.pdvSaida === "ENTREGA") : [];
+  const entregaManual = !triangular && !porSaida && pedido.necessidadeEntrega === "ENTREGA";
   // Sem baixa imediata no caixa (à ordem usa a origem; manual usa minutas depois).
   const semBaixa = triangular || entregaManual;
+  // O pedido não termina no caixa: ainda há material para sair depois.
+  const ficaPendente = semBaixa || itensDeposito.length + itensEntrega.length > 0;
+  const documentoFiscal = parsed.data.documentoFiscal ?? null;
+  if (documentoFiscal === "NFE" && pedido.clienteId === CONSUMIDOR_FINAL_ID) {
+    return NextResponse.json({ error: "NF-e exige cliente cadastrado. Use NFC-e ou escolha o cliente." }, { status: 422 });
+  }
 
   if (pedido.minutas.length > 0) {
     return NextResponse.json({ error: "Este pedido já possui minutas — conclua pelo fluxo de entrega." }, { status: 422 });
@@ -117,11 +135,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // transação não impede reexecução — um novo clique no caixa receberia de novo,
   // DUPLICANDO a conta a receber. Bloqueia aqui se já há recebimento, mesmo
   // PARCIAL (parcial baixado de novo duplicaria o caixa da parte já paga).
-  if (semBaixa && parseFloat(pedido.valorTotal.toString()) > 0) {
+  if (ficaPendente && parseFloat(pedido.valorTotal.toString()) > 0) {
     const jaRecebido = await prisma.contaReceber.count({
       where: { pedidoVendaId: pedido.id, status: { in: ["PAGA", "PARCIAL"] } },
     });
-    if (jaRecebido > 0) {
+    const jaAbatido = await prisma.creditoClienteUso.count({ where: { pedidoVendaId: pedido.id } });
+    if (jaRecebido > 0 || jaAbatido > 0) {
       return NextResponse.json(
         {
           error: triangular
@@ -159,6 +178,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // maquinetas informadas ANTES de montar as linhas.
   const formasInfo = await prisma.formaPagamento.findMany({ select: { nome: true, tipo: true } });
   const tipoDaForma = (nome: string) => formasInfo.find((f) => f.nome === nome)?.tipo ?? null;
+  // Só entra como recebido o que é dinheiro no ato: boleto, permuta, "outros" e
+  // forma fora do cadastro não baixam título aqui (incidente de 12/08).
+  for (const p of pagamentosIn ?? []) {
+    if (p.valor > 0 && !recebeNoAto(tipoDaForma(p.forma))) {
+      return NextResponse.json({ error: MSG_FORMA_NAO_RECEBE(p.forma) }, { status: 422 });
+    }
+  }
   const maqIds = Array.from(new Set((pagamentosIn ?? []).map((p) => p.maquinetaId).filter((id): id is string => !!id)));
   const maquinetas = maqIds.length > 0
     ? await prisma.maquineta.findMany({
@@ -206,6 +232,21 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         troco: false,
         maquinetaId: null as string | null,
       }] : []);
+
+  // A conta de destino é da EMPRESA DA VENDA e está ativa. O id vem do
+  // aparelho: confere aqui. Conta de maquininha (tipo CARTAO) vale: o Pix da
+  // loja cai nela.
+  {
+    const ids = Array.from(new Set(linhas.filter((l) => l.valor > 0 && !l.maquinetaId).map((l) => l.contaBancariaId)));
+    if (ids.length > 0) {
+      const validas = await prisma.contaBancaria.findMany({
+        where: { id: { in: ids }, empresaId: pedido.empresaId, ativo: true }, select: { id: true },
+      });
+      if (validas.length !== ids.length) {
+        return NextResponse.json({ error: "A conta de destino do recebimento não é desta empresa ou está inativa. Escolha outra conta." }, { status: 422 });
+      }
+    }
+  }
 
   // Guarda de roteamento: forma eletrônica (Pix, transferência…) não pode cair
   // em conta tipo CAIXA (dinheiro físico) — trava compartilhada em
@@ -284,6 +325,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   // Numeração da empresa DONA do pedido (modo grupo pode operar outra empresa).
   const numeroMin = generateSimpleDocNumber("MIN", await proximaSequenciaDaEmpresa(pedido.empresaId, "MIN"));
+  const pendentes: { tipo: "RETIRADA" | "ENTREGA"; itens: typeof pedido.itens; obs: string; numero: string }[] = [];
+  for (const [tipo, itens, obs] of [
+    ["RETIRADA", itensDeposito, "PDV — retirada (vale-retirada)"],
+    ["ENTREGA", itensEntrega, "PDV — entrega"],
+  ] as const) {
+    if (itens.length) pendentes.push({ tipo, itens, obs, numero: generateSimpleDocNumber("MIN", await proximaSequenciaDaEmpresa(pedido.empresaId, "MIN")) });
+  }
   const seqMov = await proximaSequenciaDaEmpresa(pedido.empresaId, "MOV");
   const movNumero = `MOV-${new Date().getFullYear()}-${String(seqMov).padStart(4, "0")}`;
   const numeroCR = valorTotal > 0
@@ -302,10 +350,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           // À ordem e "minutas manuais": o caixa só RECEBE; a venda fica
           // CONFIRMADA (à ordem: expedição na origem; manual: minutas depois).
           // "Cliente retirar tudo" conclui na hora.
-          status: semBaixa ? "CONFIRMADO" : "CONCLUIDO",
+          status: ficaPendente ? "CONFIRMADO" : "CONCLUIDO",
           dataEntrega: dataRecebimento ? hoje : (pedido.dataEntrega ?? hoje),
-          ...(semBaixa ? {} : { dataConclusao: hoje }),
+          ...(ficaPendente ? {} : { dataConclusao: hoje }),
+          ...(documentoFiscal ? { documentoFiscal } : {}),
           ...(formasResumo ? { formaPagamento: formasResumo } : {}),
+          ...(parsed.data.pdvTurnoId ? { pdvTurnoId: parsed.data.pdvTurnoId } : {}),
           // À ordem marcada no caixa: grava a origem (e preço de transferência)
           // p/ o pedido de entrega ser criado na origem (espelharEntregaTriangular).
           ...(origemBody && !pedido.estoqueOrigemEmpresaId
@@ -316,10 +366,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (claimed.count === 0) {
         throw new Error("CONFLITO: o pedido já foi concluído por outra operação — recarregue a página.");
       }
+      // Entrega posterior: o pedido segue CONFIRMADO, então o claim acima não
+      // barra um segundo clique. Com a linha travada por ele, reconfere aqui.
+      if (ficaPendente) {
+        const [pagos, abatidos] = await Promise.all([
+          tx.contaReceber.count({ where: { pedidoVendaId: pedido.id, status: { in: ["PAGA", "PARCIAL"] } } }),
+          tx.creditoClienteUso.count({ where: { pedidoVendaId: pedido.id } }),
+        ]);
+        if (pagos + abatidos > 0) throw new Error("CONFLITO: este pedido já foi recebido no caixa.");
+      }
 
       // Sem baixa imediata (à ordem ou minutas manuais): não cria minuta aqui.
       // "Cliente retirar tudo": minuta de RETIRADA já ENTREGUE com baixa total.
-      const minuta = semBaixa ? null : await tx.minuta.create({
+      const minuta = semBaixa || itensAgora.length === 0 ? null : await tx.minuta.create({
         data: {
           numero: numeroMin,
           empresaId: pedido.empresaId,
@@ -330,7 +389,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           dataEntrega: hoje,
           observacoes: "Venda balcão — retirada na loja",
           itens: {
-            create: pedido.itens.map((it) => ({
+            create: itensAgora.map((it) => ({
+              empresaId: pedido.empresaId,
               pedidoVendaItemId: it.id,
               itemId: it.itemId,
               quantidade: it.quantidade,
@@ -341,7 +401,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
       // Pula a baixa normal quando à ordem (movimentos virtuais pós-commit) ou
       // "minutas manuais" (a baixa virá nas minutas criadas depois).
-      if (!semBaixa) {
+      if (minuta) {
         const lote = await tx.loteMovimentacao.create({
           data: {
             empresaId: pedido.empresaId,
@@ -356,13 +416,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         // (categoria/saldo, retirada como fallback), com hard block de saldo
         // negativo e movimentos SAIDA de decremento atômico.
         const descrs = await tx.item.findMany({
-          where: { id: { in: pedido.itens.map((i) => i.itemId) } },
+          where: { id: { in: itensAgora.map((i) => i.itemId) } },
           select: { id: true, descricao: true },
         });
         const descrDe = new Map(descrs.map((d) => [d.id, d.descricao]));
         await baixarEstoqueVenda(tx, {
           empresaId: pedido.empresaId,
-          itens: pedido.itens.map((item) => ({
+          itens: itensAgora.map((item) => ({
             itemId: item.itemId,
             quantidade: parseFloat(item.quantidade.toString()),
             pedidoVendaItemId: item.id,
@@ -374,6 +434,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           loteId: lote.id,
           permitirSaldoNegativo: parsed.data.permitirSaldoNegativo === true,
         });
+      }
+
+      // Depósito e entrega: minutas PENDENTES (sem baixa). A saída do estoque
+      // acontece na Expedição (PENDENTE → SAIU_PARA_ENTREGA), regra das minutas.
+      const minutasPendentes: { id: string; numero: string; tipo: string }[] = [];
+      for (const pm of pendentes) {
+        minutasPendentes.push(await tx.minuta.create({
+          data: {
+            numero: pm.numero, empresaId: pedido.empresaId, pedidoVendaId: pedido.id, localEstoqueId,
+            tipo: pm.tipo, status: "PENDENTE", observacoes: pm.obs,
+            itens: { create: pm.itens.map((it) => ({ empresaId: pedido.empresaId, pedidoVendaItemId: it.id, itemId: it.itemId, quantidade: it.quantidade })) },
+          },
+          select: { id: true, numero: true, tipo: true },
+        }));
       }
 
       // Recebimento à vista: o dinheiro entra na conta indicada. Se o pedido JÁ
@@ -512,7 +586,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         // entrada de dinheiro). Roda mesmo quando a venda foi 100% coberta pelo
         // vale (sem CR de caixa): senão o cliente manteria o crédito intacto.
         if (creditoUsado > 0) {
-          await consumirCreditoCliente(tx, pedido.empresaId, pedido.clienteId, creditoUsado);
+          await consumirCreditoCliente(tx, pedido.empresaId, pedido.clienteId, creditoUsado, pedido.id);
           await tx.pedidoVendaPagamento.create({
             data: { pedidoVendaId: pedido.id, forma: "Crédito do cliente", valor: creditoUsado, ordem: linhasReais.length },
           });
@@ -520,7 +594,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       }
 
       await recomputarStatusPedido(tx, pedido.id);
-      return { minuta, conta };
+      return { minuta, conta, minutasPendentes };
     });
 
     // Venda à ordem: cria o Pedido de Entrega na origem (Tramontin) — a baixa e
@@ -553,6 +627,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         contaNumero: resultado.conta?.numero ?? null,
         triangular,
         print: pedidoImpresso ? pedidoPrintData(pedidoImpresso) : null,
+        // Vale-retirada: o cliente apresenta no depósito (itens DEPOSITO).
+        vale: (() => {
+          const m = resultado.minutasPendentes.find((x) => x.tipo === "RETIRADA");
+          if (!m || !pedidoImpresso) return null;
+          const p = pedidoPrintData({ ...pedidoImpresso, itens: pedidoImpresso.itens.filter((i) => i.pdvSaida === "DEPOSITO") });
+          return { minutaNumero: m.numero, print: { ...p, observacoes: [`VALE-RETIRADA ${m.numero} — apresente no depósito`, p.observacoes].filter(Boolean).join("\n") } };
+        })(),
+        entregaMinuta: resultado.minutasPendentes.find((x) => x.tipo === "ENTREGA")?.numero ?? null,
       },
     }, { status: 201 });
   } catch (err) {

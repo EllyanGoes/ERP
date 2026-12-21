@@ -22,7 +22,7 @@ export type OrigemIn =
   | "DEPRECIACAO" | "ENCERRAMENTO" | "RECEITA_ENTREGA"
   | "FOLHA_PAGAMENTO" | "COMPENSACAO_AJUSTE" | "BAIXA_IMOBILIZADO" | "DIARIA"
   | "DEVOLUCAO" | "TRANSFERENCIA_CAIXA" | "MANUAL" | "ESTORNO"
-  | "PROCESSO_DEPOSITO";
+  | "PROCESSO_DEPOSITO" | "CREDITO_CLIENTE";
 
 export type PartidaIn = {
   contaId: string;
@@ -857,6 +857,67 @@ export async function contabilizarPedidoVenda(pedidoVendaId: string) {
   // quando há pedido (já contabilizada acima).
   const crs = await prismaSemEscopo.contaReceber.findMany({ where: { pedidoVendaId }, select: { id: true } });
   for (const cr of crs) await contabilizarTituloReceber(cr.id).catch(() => null);
+  await contabilizarUsoCredito(pedidoVendaId).catch((e) => console.error(`[contabilidade] uso de crédito do pedido ${pedidoVendaId}:`, e));
+}
+
+/**
+ * Dinheiro deixado pelo cliente como crédito (adiantamento/conta corrente no
+ * PDV): D Caixa/Banco / C Créditos de Clientes a Utilizar. Não é receita — só
+ * vira receita quando a mercadoria da venda que o usar for entregue.
+ */
+export async function contabilizarDepositoCredito(creditoId: string) {
+  const c = await prismaSemEscopo.creditoCliente.findUnique({ where: { id: creditoId } });
+  if (!c || c.status === "CANCELADO") return;
+  const lfs = await prismaSemEscopo.lancamentoFinanceiro.findMany({
+    where: { creditoClienteId: c.id, tipo: "RECEITA" }, select: { contaBancariaId: true, valor: true, dataLancamento: true },
+  });
+  const contaCred = await garantirContaCreditosClientes(c.empresaId);
+  if (lfs.length === 0 || !contaCred) return;
+  const partidas: PartidaIn[] = [];
+  for (const lf of lfs) {
+    const cb = (await contaDoBanco(c.empresaId, lf.contaBancariaId))
+      ?? (await contaDoBanco(c.empresaId, contaCaixaIdDaEmpresa(c.empresaId)))
+      ?? (await contaPorCodigo(c.empresaId, "1.1.1"));
+    if (!cb) return;
+    partidas.push({ contaId: cb.id, tipo: "DEBITO", valor: decimalToNumber(lf.valor) });
+  }
+  partidas.push({ contaId: contaCred.id, tipo: "CREDITO", valor: r2(lfs.reduce((s, l) => s + decimalToNumber(l.valor), 0)), clienteId: c.clienteId });
+  await registrarLancamento({
+    empresaId: c.empresaId, data: lfs[0].dataLancamento,
+    historico: `Crédito recebido de cliente — ${c.numero}`,
+    origemTipo: "CREDITO_CLIENTE", origemId: c.id, criadoPor: c.criadoPor, partidas,
+  });
+}
+
+/**
+ * Crédito abatido numa venda: quita o cliente sem entrada de caixa —
+ * D Créditos de Clientes a Utilizar / C Clientes a Receber. Só para usos com o
+ * vale identificado (os anteriores a este registro não foram contabilizados).
+ */
+export async function contabilizarUsoCredito(pedidoVendaId: string) {
+  const pedido = await prismaSemEscopo.pedidoVenda.findUnique({
+    where: { id: pedidoVendaId },
+    select: {
+      empresaId: true, clienteId: true, numero: true, status: true,
+      creditosUsados: { where: { creditoId: { not: null } }, orderBy: { createdAt: "asc" }, select: { valor: true, createdAt: true } },
+    },
+  });
+  if (!pedido || pedido.status === "CANCELADO" || pedido.creditosUsados.length === 0) return;
+  const valor = r2(pedido.creditosUsados.reduce((s, u) => s + decimalToNumber(u.valor), 0));
+  const [contaCred, contaCli] = await Promise.all([
+    garantirContaCreditosClientes(pedido.empresaId),
+    garantirContaClienteReceber(pedido.empresaId, pedido.clienteId),
+  ]);
+  if (!contaCred || !contaCli || valor <= 0) return;
+  await registrarLancamento({
+    empresaId: pedido.empresaId, data: pedido.creditosUsados[0].createdAt,
+    historico: `Crédito do cliente usado no pedido ${pedido.numero}`,
+    origemTipo: "CREDITO_CLIENTE", origemId: `uso:${pedidoVendaId}`,
+    partidas: [
+      { contaId: contaCred.id, tipo: "DEBITO", valor, clienteId: pedido.clienteId },
+      { contaId: contaCli.id, tipo: "CREDITO", valor, clienteId: pedido.clienteId },
+    ],
+  });
 }
 
 /**
@@ -1241,8 +1302,8 @@ export async function contabilizarReceitaMinuta(minutaId: string) {
   const minuta = await prismaSemEscopo.minuta.findUnique({
     where: { id: minutaId },
     select: {
-      id: true, empresaId: true, numero: true, status: true, dataEntrega: true, dataEmissao: true, createdAt: true, pedidoVendaId: true,
-      pedidoVenda: { select: { numero: true, clienteId: true, cliente: { select: { razaoSocial: true } }, contasReceber: { select: { numero: true } } } },
+      id: true, empresaId: true, numero: true, status: true, dataEntrega: true, dataEmissao: true, createdAt: true, pedidoVendaId: true, tipo: true,
+      pedidoVenda: { select: { numero: true, clienteId: true, valorFrete: true, pdvChave: true, cliente: { select: { razaoSocial: true } }, contasReceber: { select: { numero: true } } } },
       itens: { select: { quantidade: true, item: { select: { descricao: true } }, pedidoVendaItem: { select: { quantidade: true, precoUnitario: true, valorTotal: true, valorDesconto: true } } } },
     },
   });
@@ -1258,6 +1319,16 @@ export async function contabilizarReceitaMinuta(minutaId: string) {
     const frac = decimalToNumber(it.quantidade) / qPed;
     liquido += decimalToNumber(pvi.valorTotal) * frac;
     desconto += decimalToNumber(pvi.valorDesconto) * frac;
+  }
+  // Frete de pedido do PDV: receita junto com a 1ª minuta de entrega (senão
+  // ficaria parado em Material a Entregar, que recebeu o título inteiro).
+  const fretePdv = decimalToNumber(minuta.pedidoVenda?.valorFrete ?? 0);
+  if (minuta.tipo === "ENTREGA" && minuta.pedidoVenda?.pdvChave && fretePdv > 0.005) {
+    const primeira = await prismaSemEscopo.minuta.findFirst({
+      where: { pedidoVendaId: minuta.pedidoVendaId, tipo: "ENTREGA", status: { not: "CANCELADA" } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true },
+    });
+    if (primeira?.id === minuta.id) liquido += fretePdv;
   }
   liquido = Math.round(liquido * 100) / 100;
   desconto = Math.round(desconto * 100) / 100;

@@ -28,10 +28,15 @@ export type SessionPayload = {
   // Sessão/dispositivo (gestão de dispositivos). id da UsuarioSessao. Opcional —
   // tokens legados sem jti continuam válidos até expirar.
   jti?: string;
+  // Acesso só dos apps de campo (estoquista/motorista): o middleware libera /campo e
+  // as rotas do app em /api/pdv, e barra o resto do ERP.
+  soCampo?: boolean;
   // NOTE: os módulos NÃO entram aqui de propósito — embutir a lista de permissões
   // estourava o limite de ~4KB do cookie. Use getUserModulos()/hasModulo() de
   // "@/lib/permissions" para carregar e checar acesso a partir do banco.
 };
+
+export const ehSoCampo = (modulos: string[]) => modulos.length > 0 && modulos.every((m) => /^pdv\.(estoquista|motorista)(\.|$)/.test(m));
 
 export async function hashPassword(password: string) {
   return bcrypt.hash(password, 12);

@@ -2,7 +2,8 @@
 // pelo WhatsApp. No celular/tablet usa a Web Share API (abre o compartilhar
 // nativo com o PDF anexado → o vendedor escolhe o WhatsApp); no desktop sem
 // suporte, baixa o PDF e abre o WhatsApp com a mensagem (anexo manual).
-import { buildPedidoWhatsAppText, telWhatsApp, type PedidoPrintData } from "@/lib/print-pedido";
+import { buildPedidoWhatsAppText, ehCelular, linkWhatsApp, telWhatsApp, type PedidoPrintData } from "@/lib/print-pedido";
+import { logoDataUrl, marcaDaEmpresa } from "@/lib/marca-empresa";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qtde = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
@@ -32,11 +33,13 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
   const { default: jsPDF } = await import("jspdf");
   const autoTable = (await import("jspdf-autotable")).default;
 
-  // Paleta (mesma do A4 colorido)
-  const AZUL: [number, number, number] = [37, 99, 235];
-  const AZUL_ESC: [number, number, number] = [30, 58, 138];
-  const AZUL_CLR: [number, number, number] = [239, 246, 255];
-  const AZUL_BORDA: [number, number, number] = [191, 219, 254];
+  // Paleta da empresa (Tramontin = verde da marca; sem marca = azul do ERP)
+  const marca = marcaDaEmpresa(p.empresa);
+  const logo = await logoDataUrl(marca.logo);
+  const AZUL = marca.cor;
+  const AZUL_ESC = marca.corEscura;
+  const AZUL_CLR = marca.corClara;
+  const AZUL_BORDA = marca.corBorda;
   const CINZA_CLR: [number, number, number] = [248, 250, 252];
   const VERM_FUNDO: [number, number, number] = [254, 242, 242];
   const VERM_TXT: [number, number, number] = [185, 28, 28];
@@ -51,11 +54,23 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
   let y = yTop;
 
   // ── Cabeçalho (faixas dentro da moldura) ──────────────────────────────────
-  // Título — faixa azul
-  doc.setFillColor(...AZUL); doc.rect(x0, y, W, 9, "F");
-  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
-  doc.text(tituloPedido(p), x0 + W / 2, y + 6, { align: "center" });
-  y += 9;
+  // Título — faixa na cor da empresa; com logo, a logo à esquerda e o título/número à direita
+  if (logo) {
+    const h = 22;
+    doc.setFillColor(...AZUL); doc.rect(x0, y, W, h, "F");
+    const lh = h - 4, lw = Math.min(lh * logo.proporcao, W / 2);
+    doc.addImage(logo.url, x0 + 3, y + 2, lw, lw / logo.proporcao);
+    doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(15);
+    doc.text(tituloPedido(p), x0 + W - 4, y + 10, { align: "right" });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+    doc.text(`Nº ${p.numero}  ·  ${fmtData(p.dataEmissao)}`, x0 + W - 4, y + 16, { align: "right" });
+    y += h;
+  } else {
+    doc.setFillColor(...AZUL); doc.rect(x0, y, W, 9, "F");
+    doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+    doc.text(tituloPedido(p), x0 + W / 2, y + 6, { align: "center" });
+    y += 9;
+  }
 
   // Aviso — faixa vermelha clara
   doc.setFillColor(...VERM_FUNDO); doc.rect(x0, y, W, 7, "F");
@@ -132,7 +147,7 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
     ]),
     theme: "grid",
     styles: { fontSize: 8, cellPadding: 1.4, lineColor: [226, 232, 240], lineWidth: 0.1, textColor: TINTA },
-    headStyles: { fillColor: AZUL, textColor: 255, fontStyle: "bold", lineColor: [29, 78, 216], halign: "center" },
+    headStyles: { fillColor: AZUL, textColor: 255, fontStyle: "bold", lineColor: AZUL_ESC, halign: "center" },
     alternateRowStyles: { fillColor: CINZA_CLR },
     columnStyles: {
       0: { cellWidth: 18 },
@@ -196,35 +211,112 @@ export async function gerarPedidoPDFBlob(p: PedidoPrintData): Promise<{ blob: Bl
 }
 
 /**
- * Envia o orçamento em PDF pelo WhatsApp. Mobile: Web Share API com o arquivo
- * (anexa o PDF de verdade). Desktop/sem suporte: baixa o PDF e abre o WhatsApp
- * com a mensagem para o vendedor anexar.
+ * Envia o orçamento/pedido em PDF pelo WhatsApp.
+ * Celular/tablet: compartilhar nativo com o PDF anexado (escolhe o WhatsApp).
+ * Computador com a extensão "PDV no WhatsApp" (1.2+): ENCAMINHAR — a extensão
+ * abre o WhatsApp Web na lista de contatos; a conversa que o vendedor escolher
+ * recebe o PDF anexado com a mensagem na legenda, e ele confere e envia. Sem a extensão: abre o WhatsApp Web com a mensagem
+ * e baixa o PDF para arrastar na conversa. A aba abre já no clique (antes de
+ * gerar o PDF), senão o bloqueador de pop-up do navegador a barra.
  */
-export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<void> {
-  const { blob, nome } = await gerarPedidoPDFBlob(p);
-  const file = new File([blob], nome, { type: "application/pdf" });
+/** Devolve "" quando deu certo, ou o aviso para mostrar (a extensão falhou e o PDF foi baixado). */
+export async function enviarPedidoWhatsAppPDF(p: PedidoPrintData): Promise<string> {
   const texto = buildPedidoWhatsAppText(p);
+  const tel = telWhatsApp(p.cliente.telefone);
+  const computador = !ehCelular();
+  const versao = computador ? await versaoDaExtensao() : null;
+  // Computador sem a extensão: o PDF é baixado (o Windows costuma abrir no Adobe) — avisa como resolver.
+  let falhaExtensao = computador && !versao
+    ? "Este computador não tem a extensão “PDV no WhatsApp” ativa neste Chrome, por isso o PDF foi baixado em vez de anexado. Instale pela aba WhatsApp do PDV (versão 1.2.1) e tente de novo."
+    : "";
+  if (versao) {
+    const { blob, nome } = await gerarPedidoPDFBlob(p);
+    // 1.2+: sem telefone, o vendedor escolhe o contato no WhatsApp (encaminhar); o do cadastro vai como sugestão.
+    // 1.1 colaria na conversa que estiver aberta: segue abrindo a do cliente.
+    const encaminhar = versaoMaiorOuIgual(versao, "1.2.0");
+    const r = await anexarPelaExtensao({ telefone: encaminhar ? "" : tel, sugestao: tel, pedido: p.numero, texto, arquivo: nome, pdf: await emBase64(blob) });
+    if (r.ok) return "";
+    falhaExtensao = `A extensão do WhatsApp não anexou o PDF (${r.erro || "sem resposta"}). O PDF foi baixado: arraste-o para a conversa.`;
+  }
+  const janela = computador ? window.open("about:blank", "_blank") : null;
+  let gerado: { blob: Blob; nome: string };
+  try { gerado = await gerarPedidoPDFBlob(p); }
+  catch (e) { janela?.close(); throw e; }
+  const { blob, nome } = gerado;
 
-  const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
-  if (typeof navigator.share === "function" && nav.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], text: texto, title: nome });
-      return;
-    } catch (e) {
-      // usuário cancelou o compartilhamento → não cai no fallback
-      if (e instanceof DOMException && e.name === "AbortError") return;
+  if (!computador) {
+    const file = new File([blob], nome, { type: "application/pdf" });
+    const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
+    if (typeof navigator.share === "function" && nav.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: texto, title: nome });
+        return "";
+      } catch (e) {
+        // usuário cancelou o compartilhamento → não cai no fallback
+        if (e instanceof DOMException && e.name === "AbortError") return "";
+      }
     }
   }
 
-  // Fallback: baixa o PDF e abre o WhatsApp com a mensagem (anexo manual).
+  // Baixa o PDF e abre o WhatsApp com a mensagem (o PDF vai arrastado para a conversa).
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 
-  const tel = telWhatsApp(p.cliente.telefone);
-  const waUrl = tel
-    ? `https://wa.me/${tel}?text=${encodeURIComponent(texto)}`
-    : `https://wa.me/?text=${encodeURIComponent(texto)}`;
-  window.open(waUrl, "_blank");
+  const destino = linkWhatsApp(tel, texto, computador);
+  if (janela && !janela.closed) janela.location.href = destino;
+  else window.open(destino, "_blank");
+  return falhaExtensao;
 }
+
+// ── Extensão "PDV no WhatsApp" (extensao-whatsapp/ponte.js) ─────────────────
+/** Versão da extensão que responde na página do PDV (1.1+ anexa o PDF; 1.2+ encaminha), ou null. */
+function versaoDaExtensao(): Promise<string | null> {
+  return conversar({ tipo: "pdv-ext-ping" }, "pdv-ext-pong", 1200).then((r) => (r ? String((r as { versao?: string }).versao ?? "1.1.0") : null));
+}
+
+function versaoMaiorOuIgual(a: string, b: string): boolean {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d > 0; }
+  return true;
+}
+
+/** Entrega o PDF à extensão, que abre a conversa e anexa. false = não deu (cai no download). */
+function anexarPelaExtensao(d: { telefone: string; sugestao?: string; pedido?: string; texto: string; arquivo: string; pdf: string }): Promise<{ ok: boolean; erro?: string }> {
+  return conversar({ tipo: "pdv-ext-anexo", ...d }, "pdv-ext-anexo-ok", 15000).then((r) => ({ ok: !!r?.ok, erro: r ? r.erro : "a extensão não respondeu em 15 s" }));
+}
+
+function conversar(msg: Record<string, unknown>, resposta: string, ms: number): Promise<{ ok?: boolean; versao?: string; erro?: string } | null> {
+  return new Promise((pronto) => {
+    const fim = (v: { ok?: boolean; versao?: string; erro?: string } | null) => { clearTimeout(t); window.removeEventListener("message", ouvir); pronto(v); };
+    const ouvir = (e: MessageEvent) => { if (e.source === window && e.data?.tipo === resposta) fim(e.data); };
+    const t = setTimeout(() => fim(null), ms);
+    window.addEventListener("message", ouvir);
+    window.postMessage(msg, window.location.origin);
+  });
+}
+
+function emBase64(blob: Blob): Promise<string> {
+  return new Promise((ok, falha) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => falha(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Painel da extensão › "PDF" de um pedido: a extensão pede à aba do PDV, que
+ * gera o mesmo PDF do botão do PDV e devolve em base64 (a extensão anexa na
+ * conversa aberta do WhatsApp Web).
+ */
+export async function pdfParaExtensao(pedidoId: string): Promise<{ pdf: string; arquivo: string; texto: string; pedido: string }> {
+  const res = await fetch(`/api/pdv/extensao/pedido-print?id=${encodeURIComponent(pedidoId)}`, { cache: "no-store" });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error ?? "Não consegui abrir o pedido.");
+  const p = j.data as PedidoPrintData;
+  const { blob, nome } = await gerarPedidoPDFBlob(p);
+  return { pdf: await emBase64(blob), arquivo: nome, texto: buildPedidoWhatsAppText(p), pedido: p.numero };
+}
+

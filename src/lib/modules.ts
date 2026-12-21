@@ -59,7 +59,31 @@ export const MODULOS: ModuloDef[] = [
       { key: "campanhas",    label: "Campanhas",                  acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "leads",        label: "Leads",                      acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "sites",        label: "Sites Rastreados",           acoes: ["ver", "inserir", "editar", "excluir"] },
+      { key: "canais",       label: "Canais da empresa",          acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "precos-mercado", label: "Preço de Mercado (IC)",    acoes: ["ver"] },
+    ],
+  },
+  {
+    // Balcão (funciona sem internet) + Caixa — docs/pdv-prd.md. Não depende do
+    // módulo Faturamento.
+    key: "pdv",
+    label: "PDV",
+    group: "PDV",
+    recursos: [
+      { key: "vendas",       label: "Balcão (emitir pedido)",      acoes: ["inserir"] },
+      { key: "caixa",        label: "Caixa (receber pagamento)",   acoes: ["ver", "inserir"] },
+      { key: "expedicao",    label: "Expedição (dar saída no depósito/entrega)", acoes: ["ver", "editar"] },
+      { key: "estoquista",   label: "App do estoquista (carregar, retirada, entrada, inventário)", acoes: ["inserir"] },
+      { key: "motorista",    label: "App do motorista (as cargas dele)", acoes: ["inserir"] },
+      { key: "gerente",      label: "Gerente (alterar ou cancelar depois da nota ou da entrega, aprovar inventário)", acoes: ["editar"] },
+      { key: "estorno",      label: "Estornar venda do caixa",     acoes: ["inserir"] },
+      { key: "fechamentos",  label: "Resumo da loja e fechamentos", acoes: ["ver"] },
+      { key: "clientes",     label: "Clientes (ficha e cadastro rápido)", acoes: ["ver", "inserir"] },
+      { key: "estoque",      label: "Consulta de estoque",         acoes: ["ver"] },
+      { key: "desconto",     label: "Desconto acima do limite",    acoes: ["inserir"] },
+      { key: "creditos",     label: "Crédito de clientes",         acoes: ["ver", "inserir", "excluir"] },
+      { key: "configuracao", label: "Padrões e aparelhos",         acoes: ["ver", "editar"] },
+      { key: "whatsapp",     label: "WhatsApp (espelho)",          acoes: ["ver", "editar"] },
     ],
   },
   {
@@ -68,7 +92,6 @@ export const MODULOS: ModuloDef[] = [
     group: "Faturamento",
     recursos: [
       { key: "pedidos-venda",   label: "Pedidos de Venda",    acoes: ["ver", "inserir", "editar", "excluir"] },
-      { key: "pdv",             label: "Caixa (PDV)",         acoes: ["ver", "inserir"] },
       { key: "minutas",         label: "Minutas",             acoes: ["ver", "inserir", "editar", "excluir"] },
       { key: "saldo-clientes",  label: "Saldos de Clientes",  acoes: ["ver"] },
       { key: "agenda-entregas", label: "Agenda de Entregas",  acoes: ["ver", "editar"] },

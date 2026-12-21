@@ -1,13 +1,11 @@
 // Casca do app do mecânico ("Minhas OS", sem login do ERP): valida o link uma
-// vez para todas as telas e exige o celular conectado com o PIN (sem isso, só a
-// tela do PIN — as telas filhas não são enviadas). Deixa o app instalável
+// vez para todas as telas (PIN desligado em 14/12: o link basta). Deixa o app instalável
 // (manifest do link). Sem barra de abas: a lista de OS é a tela principal.
 // As telas ficam no escopo /minhas-os/ do service worker (avisos e sem internet).
 import type { Metadata, Viewport } from "next";
 import { ClipboardList } from "lucide-react";
-import { aparelhoConectado, linkDoMecanico } from "@/lib/manutencao/minhas-os-acesso";
+import { linkDoMecanico } from "@/lib/manutencao/minhas-os-acesso";
 import BarraMecanico from "./BarraMecanico";
-import EntrarPin from "./EntrarPin";
 
 export const dynamic = "force-dynamic";
 
@@ -39,9 +37,6 @@ export default async function LayoutMecanico({ params, children }: { params: { t
         </div>
       </main>
     );
-  }
-  if (!(await aparelhoConectado(c.id))) {
-    return <EntrarPin token={params.token} nome={c.nome} criar={!c.temPin} bloqueadoAte={c.bloqueadoAte?.toISOString() ?? null} />;
   }
   return (
     <div className="min-h-[100dvh] bg-background pb-[env(safe-area-inset-bottom)]">

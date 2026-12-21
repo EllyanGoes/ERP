@@ -4,13 +4,13 @@ import { prismaSemEscopo } from "@/lib/prisma";
 import { chavePublicaPush, enviarPushColaborador } from "@/lib/push";
 import { colaboradorDoLink } from "@/lib/manutencao/minhas-os-acesso";
 
-// Push do "Minhas OS" (app do mecânico, sem login do ERP: link + celular
-// conectado com PIN). Espelha /api/push/inscricao, mas a inscrição fica no
+// Push do "Minhas OS" (app do mecânico, sem login do ERP: só o link pessoal).
+// Espelha /api/push/inscricao, mas a inscrição fica no
 // colaborador e no celular (desconectar o celular apaga a inscrição).
 // POST ?teste=1 manda uma notificação de teste.
 type Ctx = { params: { token: string } };
 
-const invalido = () => NextResponse.json({ error: "Entre no app com seu PIN." }, { status: 401 });
+const invalido = () => NextResponse.json({ error: "Link inválido." }, { status: 401 });
 
 export async function GET(_req: NextRequest, { params }: Ctx) {
   if (!(await colaboradorDoLink(params.token))) return invalido();

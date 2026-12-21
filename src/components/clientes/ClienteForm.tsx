@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCreateFlow } from "@/components/shared/useCreateFlow";
 import { useTabTitle, useTabsContext } from "@/lib/tabs-context";
 import { lookupParceiro, type ParceiroLookup } from "@/lib/parceiro-lookup";
+import { useCepAuto } from "@/lib/cep";
 
 type ClienteData = { id: string } & ClienteFormData;
 
@@ -38,6 +39,13 @@ export default function ClienteForm({ cliente }: { cliente?: ClienteData }) {
       status: "ATIVO",
       ...(initialNome ? { razaoSocial: initialNome, nomeFantasia: initialNome } : {}),
     },
+  });
+  // CEP completo preenche rua, bairro, cidade e UF.
+  const cepBusca = useCepAuto(form.watch("cep"), (e) => {
+    if (e.logradouro) form.setValue("logradouro", e.logradouro, { shouldDirty: true });
+    if (e.bairro) form.setValue("bairro", e.bairro, { shouldDirty: true });
+    if (e.cidade) form.setValue("cidade", e.cidade, { shouldDirty: true });
+    if (e.estado) form.setValue("estado", e.estado, { shouldDirty: true });
   });
 
   const tipoPessoa = form.watch("tipoPessoa");
@@ -133,8 +141,8 @@ export default function ClienteForm({ cliente }: { cliente?: ClienteData }) {
             <SectionTitle>Dados Cadastrais</SectionTitle>
             <div className="p-5 space-y-4">
 
-              {/* Tipo + Status */}
-              <div className="grid grid-cols-2 gap-4">
+              {/* Tipo + Status + Tipo de cliente */}
+              <div className="grid grid-cols-3 gap-4">
                 <FormField control={form.control} name="tipoPessoa" render={({ field }) => (
                   <FormItem>
                     <FormLabel className="text-xs font-semibold text-foreground uppercase tracking-wide">Tipo de Pessoa</FormLabel>
@@ -157,6 +165,19 @@ export default function ClienteForm({ cliente }: { cliente?: ClienteData }) {
                         <SelectItem value="ATIVO">Ativo</SelectItem>
                         <SelectItem value="INATIVO">Inativo</SelectItem>
                         <SelectItem value="PROSPECTO">Prospecto</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="tipoCliente" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold text-foreground uppercase tracking-wide">Tipo de cliente</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value ?? "CONSUMIDOR"}>
+                      <FormControl><SelectTrigger className="h-10 border-border" title="Escolhe a tabela de preço no PDV, junto com o frete (CIF/FOB)"><SelectValue /></SelectTrigger></FormControl>
+                      <SelectContent>
+                        <SelectItem value="CONSUMIDOR">Consumidor</SelectItem>
+                        <SelectItem value="REVENDEDOR">Revendedor</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormMessage />
@@ -250,7 +271,8 @@ export default function ClienteForm({ cliente }: { cliente?: ClienteData }) {
                   <FormField control={form.control} name="cep" render={({ field }) => (
                     <FormItem className="col-span-2">
                       <FormLabel className="text-xs font-semibold text-foreground uppercase tracking-wide">CEP</FormLabel>
-                      <FormControl><Input {...field} value={field.value ?? ""} placeholder="00000-000" className="h-10 border-border" /></FormControl>
+                      <FormControl><Input {...field} value={field.value ?? ""} placeholder="00000-000" inputMode="numeric" className="h-10 border-border" /></FormControl>
+                      {cepBusca && <p className="text-xs text-muted-foreground">{cepBusca === "buscando" ? "Buscando o endereço do CEP…" : cepBusca === "nao-achou" ? "CEP não encontrado: preencha o endereço." : ""}</p>}
                       <FormMessage />
                     </FormItem>
                   )} />

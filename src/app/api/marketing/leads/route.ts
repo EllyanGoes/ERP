@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
-import { prisma } from "@/lib/prisma";
+import { prisma, prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { leadSchema } from "@/lib/validations/marketing-lead";
 
 export async function GET(req: NextRequest) {
@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
     ...(etapaId ? { etapaId } : {}),
     ...(campanhaId ? { campanhaId } : {}),
     ...(funilId ? { funilId } : {}),
+    ...(searchParams.get("linkCanalId") ? { linkCanalId: searchParams.get("linkCanalId") } : {}),
   };
   const where: any = { ...baseWhere, ...(status ? { status } : {}) };
 
@@ -44,6 +45,7 @@ export async function GET(req: NextRequest) {
       take: limit,
       include: {
         campanha: { select: { id: true, nome: true, plataforma: true } },
+        linkCanal: { select: { id: true, nome: true, tipo: true, codigo: true } },
         etapa: true,
         cliente: { select: { id: true, razaoSocial: true } },
       },
@@ -78,6 +80,11 @@ export async function POST(req: NextRequest) {
   }
 
   const d = parsed.data;
+  // Canal tem de ser da empresa ativa (o combobox só lista esses).
+  if (d.linkCanalId) {
+    const ok = await prismaSemEscopo.linkCanal.count({ where: { id: d.linkCanalId, pagina: { empresaId: auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID } } });
+    if (!ok) d.linkCanalId = null;
+  }
   const lead = await prisma.lead.create({
     data: {
       ...d,

@@ -5,12 +5,12 @@ import dynamic from "next/dynamic";
 import { useTabTitle } from "@/lib/tabs-context";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import StatusBadge from "@/components/shared/StatusBadge";
 import { Autoria } from "@/components/shared/Autoria";
 import { formatCPFCNPJ, formatDate, formatBRL, decimalToNumber } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { ExternalLink, MapPin, Crosshair, Loader2 } from "lucide-react";
 import ClienteNotasFiscais, { useNotasDoCliente } from "@/components/clientes/ClienteNotasFiscais";
+import ClienteEnderecos from "@/components/clientes/ClienteEnderecos";
 
 // Leaflet depende de `window` — carrega só no cliente.
 const LocalizacaoMapa = dynamic(() => import("@/components/shared/LocalizacaoMapa"), {
@@ -227,6 +227,11 @@ export default function ClienteDetail({ cliente, comodato, contaContabil, contas
             <Field label="CEP" value={cliente.cep} />
             <Field label="Cidade / Estado" value={[cliente.cidade, cliente.estado].filter(Boolean).join(" / ") || null} />
           </div>
+
+          <div className="px-5 py-3 border-t border-b border-border bg-muted">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Endereços de entrega</p>
+          </div>
+          <ClienteEnderecos clienteId={cliente.id} />
 
           {cliente.observacoes && (
             <>

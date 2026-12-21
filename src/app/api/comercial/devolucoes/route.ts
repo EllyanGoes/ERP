@@ -10,12 +10,13 @@ export const dynamic = "force-dynamic";
 // A validação de quantidade roda DENTRO da transação e compara com o ENTREGUE
 // (minutas ENTREGUE) — não se devolve o que nunca saiu.
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { getUserModulos, hasModulo, requireModuloOuPermissao } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { proximaSequenciaDaEmpresa, contaCaixaIdDaEmpresa } from "@/lib/empresa";
 import { generateDocNumber } from "@/lib/utils";
 import { recomputarStatusPedido } from "@/lib/pedido-totais";
 import { reverterMovimentosTriangulares } from "@/lib/venda-ordem";
+import { resolverLocaisSaida } from "@/lib/local-saida";
 import { valoresEstoqueDaEmpresa } from "@/lib/valor-estoque";
 import { contabilizarDevolucao, recontabilizarTituloReceber } from "@/lib/contabilidade";
 import { z } from "zod";
@@ -37,8 +38,13 @@ class ValidacaoError extends Error {}
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function POST(req: NextRequest) {
-  const auth = await requireModulo("comercial");
+  // PDV: crédito/troca (pdv.creditos.inserir) ou estorno em dinheiro do caixa (pdv.estorno.inserir).
+  let auth = await requireModuloOuPermissao("comercial", "pdv.creditos.inserir");
+  if (!auth.ok) auth = await requireModuloOuPermissao(null, "pdv.estorno.inserir");
   if (!auth.ok) return auth.response;
+  const modulosUsuario = auth.session.perfil === "ADMIN" ? ["*"] : await getUserModulos(auth.session.sub);
+  const soPdv = auth.session.perfil !== "ADMIN" && !hasModulo(modulosUsuario, "comercial");
+  const podeEstornarPdv = modulosUsuario.some((m) => m === "*" || m === "pdv.estorno.inserir" || "pdv.estorno.inserir".startsWith(m + "."));
 
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Dados inválidos" }, { status: 400 });
@@ -50,6 +56,14 @@ export async function POST(req: NextRequest) {
     include: { itens: true },
   });
   if (!pedido) return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 });
+  // Quem só tem o PDV gera crédito/troca de venda já paga; dinheiro de volta é com o gerente.
+  // Venda ainda não paga: a devolução só abate o que o cliente deve, sem mexer em dinheiro.
+  const jaPago = Number((await prisma.contaReceber.aggregate({ where: { pedidoVendaId: pedido.id, status: { not: "CANCELADA" } }, _sum: { valorPago: true } }))._sum.valorPago ?? 0);
+  if (soPdv && isEstorno && !podeEstornarPdv && jaPago > 0.005) return NextResponse.json({ error: "Devolver dinheiro exige a permissão de estorno do PDV. Sem ela, a devolução vira crédito." }, { status: 403 });
+  if (soPdv && !isEstorno && !modulosUsuario.some((m) => m === "pdv.creditos.inserir" || "pdv.creditos.inserir".startsWith(m + "."))) {
+    return NextResponse.json({ error: "Sem permissão para gerar crédito do cliente." }, { status: 403 });
+  }
+  if (soPdv && !isEstorno && pedido.statusFinanceiro !== "RECEBIDO") return NextResponse.json({ error: "Esta venda ainda não foi paga: a devolução abate do que o cliente deve." }, { status: 422 });
   if (pedido.status === "CANCELADO") return NextResponse.json({ error: "Pedido cancelado não pode ter devolução." }, { status: 422 });
 
   const empresaId = pedido.empresaId;
@@ -62,10 +76,11 @@ export async function POST(req: NextRequest) {
   for (const it of f.itens) {
     const pvi = itemById.get(it.pedidoVendaItemId);
     if (!pvi) return NextResponse.json({ error: "Item não pertence ao pedido." }, { status: 400 });
-    const precoUnit = Number(pvi.precoUnitario);
+    // Pelo que o cliente PAGOU (líquido do desconto da linha), não pelo preço cheio.
+    const precoUnit = Number(pvi.quantidade) > 0 ? Number(pvi.valorTotal) / Number(pvi.quantidade) : Number(pvi.precoUnitario);
     linhas.push({
       pedidoVendaItemId: pvi.id, itemId: pvi.itemId, quantidade: it.quantidade,
-      valorUnitario: precoUnit, valorTotal: r2(it.quantidade * precoUnit),
+      valorUnitario: r2(precoUnit), valorTotal: r2(it.quantidade * precoUnit),
     });
   }
   const valorTotal = r2(linhas.reduce((s, l) => s + l.valorTotal, 0));
@@ -133,10 +148,14 @@ export async function POST(req: NextRequest) {
         const lote = await tx.loteMovimentacao.create({
           data: { empresaId, numero: `MOV-${ano}-${String(seq).padStart(4, "0")}`, tipo: "ENTRADA", documento: numero, observacoes: `Devolução ${numero} — PV ${pedido.numero}` },
         });
+        // Pedido do PDV: volta para o local de onde o produto sai, não para o primeiro da empresa.
+        const doItem = pedido.pdvChave ? await resolverLocaisSaida(tx, empresaId, linhas.map((l) => l.itemId), local.id) : new Map<string, string>();
+        const padrao = local.id;
         for (const l of linhas) {
-          let estoque = await tx.estoqueItem.findFirst({ where: { empresaId, itemId: l.itemId, localEstoqueId: local.id, clienteDonoId: null } });
+          const localId = doItem.get(l.itemId) ?? padrao;
+          let estoque = await tx.estoqueItem.findFirst({ where: { empresaId, itemId: l.itemId, localEstoqueId: localId, clienteDonoId: null } });
           if (!estoque) {
-            estoque = await tx.estoqueItem.create({ data: { empresaId, itemId: l.itemId, localEstoqueId: local.id, quantidadeAtual: 0, quantidadeMin: 0, clienteDonoId: null } });
+            estoque = await tx.estoqueItem.create({ data: { empresaId, itemId: l.itemId, localEstoqueId: localId, quantidadeAtual: 0, quantidadeMin: 0, clienteDonoId: null } });
           }
           const atualizado = await tx.estoqueItem.update({ where: { id: estoque.id }, data: { quantidadeAtual: { increment: l.quantidade } } });
           const saldoDepois = Number(atualizado.quantidadeAtual);
@@ -145,7 +164,7 @@ export async function POST(req: NextRequest) {
           const custoUnit = custos.get(l.itemId)?.valorUnitario ?? 0;
           await tx.movimentacaoEstoque.create({
             data: {
-              empresaId, itemId: l.itemId, localEstoqueId: local.id, loteId: lote.id, tipo: "ENTRADA",
+              empresaId, itemId: l.itemId, localEstoqueId: localId, loteId: lote.id, tipo: "ENTRADA",
               quantidade: l.quantidade, saldoAntes: saldoDepois - l.quantidade, saldoDepois,
               documento: numero, observacoes: `Devolução ${numero} — retorno do cliente`,
               valorUnitario: custoUnit, devolucaoId: dev.id, pedidoVendaItemId: l.pedidoVendaItemId,

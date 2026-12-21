@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
-import { requireModulo } from "@/lib/permissions";
+import { requireModulo, requireModuloOuPermissao } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { pedidoVendaSchema } from "@/lib/validations/pedido-venda";
 import { generateSimpleDocNumber } from "@/lib/utils";
@@ -10,10 +10,13 @@ import { EMPRESA_PADRAO_ID, proximaSequenciaDaEmpresa, empresasDoGrupo } from "@
 import { getSession } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
-  const auth = await requireModulo("comercial");
+  const { searchParams } = new URL(req.url);
+  // A fila do caixa (?pdv=1) também abre para quem só tem o módulo PDV.
+  const auth = searchParams.get("pdv") === "1"
+    ? await requireModuloOuPermissao("comercial", "pdv.caixa.ver")
+    : await requireModulo("comercial");
   if (!auth.ok) return auth.response;
 
-  const { searchParams } = new URL(req.url);
   const q = searchParams.get("q") || "";
   const status = searchParams.get("status") || undefined;
   const pdv = searchParams.get("pdv") === "1";
@@ -35,6 +38,7 @@ export async function GET(req: NextRequest) {
         OR: [
           { numero: { contains: q, mode: "insensitive" } },
           { numeroOrcamento: { contains: q, mode: "insensitive" } },
+          { pdvNumero: { contains: q, mode: "insensitive" } },
           { cliente: { razaoSocial: { contains: q, mode: "insensitive" } } },
           { cliente: { nomeFantasia: { contains: q, mode: "insensitive" } } },
           { minutas: { some: { numeroFisico: { contains: q, mode: "insensitive" } } } },
@@ -55,6 +59,7 @@ export async function GET(req: NextRequest) {
         intragrupo: false,
         minutas: { none: { status: { not: "CANCELADA" } } },
         contasReceber: { none: { status: "PAGA" } },
+        creditosUsados: { none: {} }, // pago só com crédito do cliente: sem título
       } : {},
     ],
   };

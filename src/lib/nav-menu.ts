@@ -17,6 +17,7 @@ import {
   Gavel,
   Building2,
   Truck,
+  Lock,
   ClipboardList,
   ClipboardCheck,
   PackageSearch,
@@ -75,6 +76,7 @@ import {
   Filter,
   UserPlus,
   Globe,
+  Link2,
   Globe2,
   FolderKanban,
   Kanban,
@@ -92,6 +94,7 @@ import {
   Briefcase,
   ListChecks as ListChecksIcon,
 
+  MessageCircle,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -105,10 +108,14 @@ export interface NavItem {
   /** Quando true, só fica ativo na rota exata (não em sub-rotas). Usado quando
    *  o href é prefixo de outros itens do menu (ex.: /marketing). */
   exact?: boolean;
+  /** Abre fora do ERP, em outra aba (ex.: o Balcão). */
+  novaAba?: boolean;
+  /** Só aparece para quem tem uma destas permissões. Sem isto, vale o módulo. */
+  permissoes?: string[];
 }
 
 export interface SubSection {
-  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads" | "Asaas" | "Pagamentos" | "Contratação e desligamento";
+  kind: "Gerencial (ERP)" | "Contador (Dexion)" | "Conciliação" | "Cadastros" | "Processos" | "Estoque" | "Fluxo de Compras" | "Almoxarifado" | "Relatórios" | "Sistema" | "Comercial" | "Compras" | "Financeiro" | "Configurações" | "Aprovações" | "Manutenção" | "Geral" | "Produção" | "Estrutura" | "Planejamento/Apontamento" | "Outros" | "Inteligência Comercial" | "Funis & Leads" | "Asaas" | "Pagamentos" | "Contratação e desligamento" | "Venda no balcão" | "Consultas";
   items: NavItem[];
 }
 
@@ -118,6 +125,15 @@ export interface Module {
   icon: LucideIcon;
   sections: SubSection[];
 }
+
+type UsuarioDoMenu = { perfil: string; modulos: string[] } | null | undefined;
+
+/** Permissão exata ou por nível ("pdv" libera "pdv.caixa.ver"), como no servidor. */
+export function temChave(user: UsuarioDoMenu, chave: string): boolean {
+  return !!user && (user.perfil === "ADMIN" || user.modulos.some((m) => m === "*" || m === chave || chave.startsWith(m + ".")));
+}
+
+export const itemVisivel = (item: NavItem, user: UsuarioDoMenu) => !item.permissoes || item.permissoes.some((p) => temChave(user, p));
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 
@@ -179,6 +195,7 @@ export const mainModules: Module[] = [
           { href: "/marketing/campanhas", label: "Campanhas",        icon: Megaphone },
           { href: "/marketing/leads",     label: "Leads",            icon: UserPlus },
           { href: "/marketing/sites",     label: "Sites Rastreados", icon: Globe },
+          { href: "/marketing/canais",    label: "Canais",           icon: Link2 },
         ],
       },
       {
@@ -189,6 +206,31 @@ export const mainModules: Module[] = [
           { href: "/marketing/inteligencia-comercial/mapa",            label: "Geomarketing",     icon: MapIcon },
         ],
       },
+    ],
+  },
+  {
+    id: "pdv",
+    label: "PDV",
+    icon: Monitor,
+    sections: [
+      // As 4 etapas da venda de balcão, na ordem em que o pedido anda (docs/pdv-prd.md).
+      { kind: "Venda no balcão", items: [
+        { href: "/balcao", label: "Pedido de Venda (PDV)", icon: Monitor, novaAba: true, permissoes: ["pdv.vendas.inserir"] },
+        { href: "/pdv", label: "Frente de caixa", icon: Receipt, exact: true, permissoes: ["pdv.caixa.ver"] },
+        { href: "/pdv/expedicao", label: "Expedição", icon: Truck, permissoes: ["pdv.expedicao.ver"] },
+        { href: "/pdv/fechamento", label: "Fechamento", icon: Lock, permissoes: ["pdv.caixa.inserir", "pdv.fechamentos.ver"] },
+      ]},
+      { kind: "Consultas", items: [
+        { href: "/pdv/clientes", label: "Clientes", icon: Users, permissoes: ["pdv.clientes.ver"] },
+        { href: "/pdv/estoque", label: "Estoque", icon: PackageSearch, permissoes: ["pdv.estoque.ver"] },
+        { href: "/pdv/whatsapp", label: "WhatsApp", icon: MessageCircle, permissoes: ["pdv.whatsapp.ver"] },
+      ]},
+      { kind: "Relatórios", items: [
+        { href: "/pdv/resumo", label: "Resumo da loja", icon: BarChart3, permissoes: ["pdv.fechamentos.ver"] },
+      ]},
+      { kind: "Configurações", items: [
+        { href: "/pdv/balcao", label: "Configuração do PDV", icon: Settings, permissoes: ["pdv.configuracao.ver"] },
+      ]},
     ],
   },
   {
@@ -205,7 +247,6 @@ export const mainModules: Module[] = [
       ]},
       { kind: "Processos", items: [
         { href: "/pedidos-venda",          label: "Pedidos de Venda", icon: ShoppingCart },
-        { href: "/pdv",                    label: "Caixa",            icon: Monitor },
         { href: "/comercial/saldo-clientes", label: "Saldos", icon: PackageSearch },
         { href: "/comercial/minutas",      label: "Minutas",          icon: Truck },
         { href: "/comercial/agenda-entregas", label: "Agenda de Entregas", icon: Route },

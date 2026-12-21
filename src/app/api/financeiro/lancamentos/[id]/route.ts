@@ -11,12 +11,13 @@ import { apagarLancamentosContabeis, PeriodoFechadoError } from "@/lib/contabili
 async function carregar(id: string) {
   return prisma.lancamentoFinanceiro.findUnique({
     where: { id },
-    select: { id: true, tipo: true, valor: true, transferenciaParId: true, contaReceberId: true, contaPagarId: true },
+    select: { id: true, tipo: true, valor: true, transferenciaParId: true, contaReceberId: true, contaPagarId: true, creditoClienteId: true },
   });
 }
 
-function vinculadoAtitulo(l: { contaReceberId: string | null; contaPagarId: string | null }) {
-  return !!(l.contaReceberId || l.contaPagarId);
+// Crédito de cliente (PDV) também: apagar só o caixa deixaria o saldo do cliente.
+function vinculadoAtitulo(l: { contaReceberId: string | null; contaPagarId: string | null; creditoClienteId: string | null }) {
+  return !!(l.contaReceberId || l.contaPagarId || l.creditoClienteId);
 }
 
 function ehTransferencia(l: { tipo: string; transferenciaParId: string | null }) {
@@ -31,7 +32,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!atual) return NextResponse.json({ error: "Lançamento não encontrado" }, { status: 404 });
   if (vinculadoAtitulo(atual)) {
     return NextResponse.json(
-      { error: "Este lançamento veio de um recebimento/pagamento — edite pelo título (conta a receber/pagar)." },
+      { error: "Este lançamento veio de um recebimento/pagamento — edite pelo título (conta a receber/pagar) ou pelo crédito do cliente (PDV)." },
       { status: 422 },
     );
   }
@@ -73,7 +74,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
   if (!atual) return NextResponse.json({ error: "Lançamento não encontrado" }, { status: 404 });
   if (vinculadoAtitulo(atual)) {
     return NextResponse.json(
-      { error: "Este lançamento veio de um recebimento/pagamento — exclua pelo título (conta a receber/pagar)." },
+      { error: "Este lançamento veio de um recebimento/pagamento — exclua pelo título (conta a receber/pagar) ou pelo crédito do cliente (PDV)." },
       { status: 422 },
     );
   }

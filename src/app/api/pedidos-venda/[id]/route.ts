@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
 import { salvarNaLixeira } from "@/lib/lixeira";
 import { recalcularSaldos } from "@/lib/estoque-saldos";
-import { requireModulo } from "@/lib/permissions";
+import { restaurarCreditoDosPedidos } from "@/lib/credito-cliente";
+import { requireModulo, requireModuloOuPermissao } from "@/lib/permissions";
 import { getSession } from "@/lib/auth";
 import { pedidoVendaSchema } from "@/lib/validations/pedido-venda";
 import { recalcPedidoValorTotal, recomputarStatusPedido } from "@/lib/pedido-totais";
@@ -13,13 +14,14 @@ import { formaEletronicaNoCaixa } from "@/lib/roteamento-conta";
 import { recontabilizarClientePedido, apagarLancamentosContabeis } from "@/lib/contabilidade";
 
 export async function GET(_: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireModulo("comercial");
+  const auth = await requireModuloOuPermissao("comercial", "pdv.caixa.ver");
   if (!auth.ok) return auth.response;
 
   const pedido = await prisma.pedidoVenda.findUnique({
     where: { id: params.id },
     include: {
       cliente: true,
+      vendedor: { select: { id: true, nome: true } },
       // Venda à ordem (triangular): empresa que entrega/baixa e o link entre a
       // venda comercial e o pedido de entrega gerado.
       estoqueOrigemEmpresa: { select: { id: true, razaoSocial: true, nomeFantasia: true } },
@@ -626,6 +628,9 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
         await tx.devolucao.deleteMany({ where: { id: { in: devIds } } });
       }
 
+      // Crédito do cliente usado nestes pedidos volta para o saldo dele.
+      await restaurarCreditoDosPedidos(tx, pedidoIds);
+
       // Movimentos de comodato amarrados aos pedidos (sem FK; remove p/ não orfanar).
       await tx.movimentacaoComodato.deleteMany({ where: { pedidoVendaId: { in: pedidoIds } } });
 
@@ -639,7 +644,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
       // Ids de origem dos lançamentos contábeis da cadeia (VENDA por pedido/CR,
       // RECEBIMENTO por CR, CMV/RECEITA por minuta, DEVOLUCAO por devolução e
       // o lançamento de custo `<devId>#custo`).
-      const origemIds = [...pedidoIds, ...crIds, ...minutaIds, ...devIds, ...devIds.map((d) => `${d}#custo`)];
+      const origemIds = [...pedidoIds, ...crIds, ...minutaIds, ...devIds, ...devIds.map((d) => `${d}#custo`), ...pedidoIds.map((p) => `uso:${p}`)];
 
       // CONTÁBIL da empresa da venda DENTRO da transação (atômico): se falhar
       // (ex.: exercício fechado), a exclusão inteira faz rollback — sem órfão.

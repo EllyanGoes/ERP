@@ -97,6 +97,24 @@ const faturamentoFluxo: BpmnGrafo = {
   ],
 };
 
+// ── PDV (balcão offline + caixa) ──────────────────────────────────────────────
+const pdvFluxo: BpmnGrafo = {
+  nodes: [
+    { id: "a", tipo: "inicio", x: 0,   y: 60, label: "Cliente no balcão" },
+    { id: "b", tipo: "tarefa", x: 110, y: 44, label: "Balcão", sub: "pedido salvo no aparelho", cor: "azul" },
+    { id: "g", tipo: "gateway",x: 320, y: 48, label: "Tem internet?" },
+    { id: "w", tipo: "tarefa", x: 450, y: -30,label: "Espera no aparelho", sub: "nº provisório B1-0042", cor: "cinza" },
+    { id: "c", tipo: "tarefa", x: 660, y: 44, label: "Caixa", sub: "recebe; abate crédito", cor: "azul" },
+    { id: "e", tipo: "tarefa", x: 880, y: 44, label: "Estoque e financeiro", cor: "verde" },
+    { id: "z", tipo: "fim",    x: 1080,y: 60, label: "Concluído" },
+  ],
+  edges: [
+    { from: "a", to: "b" }, { from: "b", to: "g" },
+    { from: "g", to: "c", label: "Sim" }, { from: "g", to: "w", label: "Não" }, { from: "w", to: "c", label: "voltou" },
+    { from: "c", to: "e" }, { from: "e", to: "z" },
+  ],
+};
+
 // ── Estoque ───────────────────────────────────────────────────────────────────
 const requisicaoFluxo: BpmnGrafo = {
   nodes: [
@@ -495,11 +513,26 @@ export const MODULOS: ModuloDoc[] = [
     }],
   },
   {
+    id: "pdv", label: "PDV", icon: ShoppingCart,
+    resumo: "Venda de balcão em dois passos. O Balcão emite o pedido (funciona sem internet, instalado no computador ou celular) e o Caixa recebe o pagamento, baixa o estoque e imprime o cupom.",
+    telas: [
+      { label: "Caixa", href: "/pdv", descricao: "Receber pagamento e concluir as vendas do balcão." },
+      { label: "Configuração do PDV", href: "/pdv/balcao", descricao: "Padrões dos pedidos (natureza, tabela, condições, desconto, crédito), aparelhos e instalação." },
+      { label: "Clientes", href: "/pdv/clientes", descricao: "Cadastro rápido, histórico de compras e crédito (adiantamento, conta corrente, troca ou devolução)." },
+      { label: "Estoque", href: "/pdv/estoque", descricao: "Consultar saldo e preço. Entradas e ajustes são feitos em Suprimentos." },
+      { label: "Resumo da loja", href: "/pdv/resumo", descricao: "Vendas, recebimentos por forma e fechamentos de caixa do período." },
+    ],
+    processos: [{
+      titulo: "Sem internet",
+      texto: "O pedido fica salvo no aparelho com um número provisório (ex.: B1-0042) e vai sozinho para o ERP quando a conexão volta, onde recebe o número PV. Quem tem permissão de caixa também recebe o pagamento no próprio balcão, sem internet; o estoque e o financeiro são registrados no envio. Clientes, estoque, pedidos e resumo também abrem sem internet, com os dados da última atualização. A tela Caixa do ERP precisa de internet; a do programa, não.",
+      grafo: pdvFluxo,
+    }],
+  },
+  {
     id: "faturamento", label: "Faturamento", icon: ShoppingCart,
     resumo: "Pedidos de venda do início ao fim. Duas modalidades: Balcão (retirada na hora, o Caixa recebe e baixa o estoque numa ação) e Agendada (confirma, entrega via minutas e a conta a receber nasce na entrega). Vendas à ordem deixam o estoque sair de outra empresa do grupo.",
     telas: [
       { label: "Pedidos de Venda", href: "/pedidos-venda", descricao: "Criar, editar e acompanhar os pedidos." },
-      { label: "Caixa (PDV)", href: "/pdv", descricao: "Receber pagamento e concluir vendas de balcão." },
       { label: "Minutas", href: "/comercial/minutas", descricao: "Entrega das vendas agendadas (baixa de estoque)." },
     ],
     processos: [{

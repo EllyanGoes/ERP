@@ -13,6 +13,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
     include: {
       eventos: { orderBy: { createdAt: "desc" } },
       campanha: true,
+      linkCanal: { select: { id: true, nome: true, tipo: true, codigo: true } },
       etapa: true,
       funil: { select: { id: true, nome: true } },
       cliente: { select: { id: true, razaoSocial: true } },

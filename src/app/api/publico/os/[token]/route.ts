@@ -4,6 +4,7 @@ import { prismaSemEscopo } from "@/lib/prisma";
 import { STATUS_PREENCHIVEL, dadosOSPublica, executantesDaOrdem, ordemPorLinkToken } from "@/lib/manutencao/os-publica";
 import { ErroOS, pendenciasEncerramento, recalcularCustoOrdem, transicionarOrdem } from "@/lib/manutencao/ordem";
 import { avisarValidadoresOS } from "@/lib/manutencao/avisos-os";
+import { normalizarDecimal } from "@/lib/utils";
 
 // GET /api/publico/os/[token] — dados da página pública da OS (link enviado por
 // WhatsApp). SEM sessão de propósito (liberado no middleware): o token aleatório
@@ -120,7 +121,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
           conforme = resposta === "OK";
         }
         if (resposta && linha.tipoResposta === "NUMERO") {
-          const v = Number(resposta.replace(",", "."));
+          const v = Number(normalizarDecimal(resposta));
           if (!Number.isFinite(v)) return NextResponse.json({ error: "Informe um número." }, { status: 400 });
           resposta = String(v);
           const min = linha.faixaMin != null ? Number(linha.faixaMin) : -Infinity;

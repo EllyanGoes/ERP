@@ -31,7 +31,7 @@ import {
 import { AvatarUsuario } from "@/components/projetos/comum";
 import EnviarOsWhatsappDialog from "@/components/manutencao/EnviarOsWhatsappDialog";
 import { useTabTitle } from "@/lib/tabs-context";
-import { cn } from "@/lib/utils";
+import { cn, normalizarDecimal } from "@/lib/utils";
 import {
   AlertTriangle, CalendarClock, Check, CheckCircle2, ExternalLink, Info, Loader2, LockOpen, MessageCircle, MoreVertical, Package, Pause, PauseCircle,
   Pencil, Play, PlayCircle, Plus, Printer, RotateCcw, Square, Timer, Trash2, Undo2, Wrench, X, XCircle,
@@ -163,7 +163,7 @@ const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:
 /** Jornada de vários dias → turnos (ISO, hora local): manhã até 12:00 e tarde após o almoço. */
 function periodosDaJornada(m: ManualHoras): { inicio: string; fim: string }[] {
   if (!m.de || !m.ate || m.ate < m.de) return [];
-  const ent = minutos(m.entrada), sai = minutos(m.saida), alm = Math.max(0, Math.round((Number(m.almoco.replace(",", ".")) || 0) * 60));
+  const ent = minutos(m.entrada), sai = minutos(m.saida), alm = Math.max(0, Math.round((Number(normalizarDecimal(m.almoco)) || 0) * 60));
   if (sai <= ent) return [];
   const out: { inicio: string; fim: string }[] = [];
   const dia = new Date(`${m.de}T12:00:00`), fim = new Date(`${m.ate}T12:00:00`);
@@ -357,7 +357,7 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
   async function salvarTerceiro() {
     if (!terc) return;
     setExecutando(true); setErroAcao("");
-    const r = await api(`/api/pcm/os/${id}/terceiros`, "POST", { ...terc, valor: Number(terc.valor.replace(",", ".")) });
+    const r = await api(`/api/pcm/os/${id}/terceiros`, "POST", { ...terc, valor: Number(normalizarDecimal(terc.valor)) });
     setExecutando(false);
     if (!r.ok) { setErroAcao(r.error!); return; }
     setTerc(null); load();
@@ -938,7 +938,7 @@ export default function OrdemServicoDetalhe({ id, modo, onFechar, onMudou }: Pro
                           {editavel ? (
                             <Input key={m.quantidade} defaultValue={String(Number(m.quantidade))} inputMode="decimal" className="h-7 w-20 text-xs text-right ml-auto" title="Quantidade prevista — Enter ou sair do campo salva"
                               onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                              onBlur={(e) => { const v = e.target.value.trim(); if (v && Number(v.replace(",", ".")) !== Number(m.quantidade)) patchMaterial(m.id, { quantidade: v }); }} />
+                              onBlur={(e) => { const v = e.target.value.trim(); if (v && Number(normalizarDecimal(v)) !== Number(m.quantidade)) patchMaterial(m.id, { quantidade: v }); }} />
                           ) : <span className="text-xs">{Number(m.quantidade)}{m.unidade ? ` ${m.unidade}` : ""}</span>}
                         </td>
                         <td className="py-1.5 pl-3">
@@ -1281,7 +1281,7 @@ function LinhaItem({ m, editavel, situacao, onQtd, onRemover }: {
       {editavel ? (
         <Input key={m.quantidade} defaultValue={String(Number(m.quantidade))} inputMode="decimal" className="h-7 w-20 text-xs text-right" title="Quantidade — Enter ou sair do campo salva"
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-          onBlur={(e) => { const v = e.target.value.trim(); if (v && Number(v.replace(",", ".")) !== Number(m.quantidade)) onQtd(v); }} />
+          onBlur={(e) => { const v = e.target.value.trim(); if (v && Number(normalizarDecimal(v)) !== Number(m.quantidade)) onQtd(v); }} />
       ) : <span className="text-xs tabular-nums">{Number(m.quantidade)}</span>}
       <span className="text-[11px] text-muted-foreground w-8">{m.unidade ?? ""}</span>
       {situacao && <SeloReserva s={situacao} />}

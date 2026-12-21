@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { prisma, prismaSemEscopo } from "@/lib/prisma";
+import { normalizarDecimal } from "@/lib/utils";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -29,7 +30,7 @@ async function resolverAtividade(ordemId: string, servicoId: unknown): Promise<{
 }
 
 const parseQtd = (v: unknown) => {
-  const n = typeof v === "string" ? Number(v.replace(",", ".")) : Number(v);
+  const n = typeof v === "string" ? Number(normalizarDecimal(v)) : Number(v);
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 

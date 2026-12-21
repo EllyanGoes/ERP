@@ -9,7 +9,7 @@ import { CANAIS_AQUISICAO, labelCanal, ehCanalLocal } from "@/lib/canais-aquisic
 import EscClose from "@/components/shared/EscClose";
 import {
   Plus, Trash2, Loader2, X, Share2, Pencil, ExternalLink, CheckCircle2,
-  MessageCircle, Send, Camera, ThumbsUp, Globe, Mail, Phone, Store, MapPin, ShoppingBag, Users, Link2,
+  MessageCircle, Send, Camera, ThumbsUp, Globe, Mail, Phone, Store, MapPin, ShoppingBag, Users, Link2, Megaphone, QrCode,
 } from "lucide-react";
 
 const LocalizacaoMapa = dynamic(() => import("@/components/shared/LocalizacaoMapa"), { ssr: false });
@@ -47,6 +47,8 @@ const ICONES: Record<string, { Icon: React.ComponentType<{ className?: string }>
   GOOGLE:      { Icon: MapPin, cor: "text-red-600 dark:text-red-400" },
   MARKETPLACE: { Icon: ShoppingBag, cor: "text-orange-600 dark:text-orange-400" },
   INDICACAO:   { Icon: Users, cor: "text-violet-600 dark:text-violet-400" },
+  ANUNCIO:     { Icon: Megaphone, cor: "text-rose-600 dark:text-rose-400" },
+  IMPRESSO:    { Icon: QrCode, cor: "text-slate-600 dark:text-slate-400" },
   OUTRO:       { Icon: Link2, cor: "text-muted-foreground" },
 };
 export function IconeCanal({ tipo, className }: { tipo: string; className?: string }) {
@@ -67,7 +69,7 @@ function placeholderValor(tipo: string): string {
 }
 
 // Extrai o @usuario de um link/handle do Instagram.
-function instaHandle(v?: string | null): string | null {
+export function instaHandle(v?: string | null): string | null {
   const s = (v ?? "").trim();
   if (!s) return null;
   const m = s.match(/instagram\.com\/([A-Za-z0-9._]+)/i);
@@ -77,7 +79,7 @@ function instaHandle(v?: string | null): string | null {
 }
 
 // Normaliza a URL de um site (aceita "exemplo.com", "www...", "https://...").
-function siteUrl(v?: string | null): string | null {
+export function siteUrl(v?: string | null): string | null {
   const s = (v ?? "").trim();
   if (!s) return null;
   const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
@@ -175,7 +177,6 @@ export default function ConcorrenteCanais({
   const igHandle = ehInsta ? instaHandle(editando?.valor) : null;
   const ehSite = editando?.tipo === "SITE";
   const sUrl = ehSite ? siteUrl(editando?.valor) : null;
-  const sHost = sUrl ? new URL(sUrl).hostname.replace(/^www\./, "") : null;
   const temCol3 = ehLocal || ehInsta || ehSite; // 3ª coluna: mapa (loja física) ou prévia (Instagram/Site)
 
   return (
@@ -311,28 +312,7 @@ export default function ConcorrenteCanais({
               {ehInsta && (
                 <div className="p-4 overflow-y-auto bg-muted/20 flex flex-col">
                   <p className="text-[11px] font-semibold text-muted-foreground uppercase mb-2">Prévia do Instagram</p>
-                  {igHandle ? (
-                    <>
-                      <div className="flex-1 min-h-[360px] rounded-lg border border-border overflow-hidden bg-white">
-                        <iframe
-                          key={igHandle}
-                          src={`https://www.instagram.com/${igHandle}/embed`}
-                          title={`Instagram @${igHandle}`}
-                          className="w-full h-full"
-                          loading="lazy"
-                          referrerPolicy="no-referrer-when-downgrade"
-                          sandbox="allow-scripts allow-same-origin allow-popups"
-                        />
-                      </div>
-                      <a href={`https://www.instagram.com/${igHandle}/`} target="_blank" rel="noreferrer"
-                        className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted">
-                        <Camera className="h-4 w-4 text-pink-600" /> Abrir @{igHandle} no Instagram <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                      <p className="text-[10px] text-muted-foreground mt-1 text-center">A prévia depende do Instagram permitir o embed; o botão sempre abre o perfil.</p>
-                    </>
-                  ) : (
-                    <p className="text-sm text-muted-foreground py-8 text-center px-3">Informe o link ou @ do Instagram (na coluna do meio) para ver a prévia do perfil.</p>
-                  )}
+                  <PreviaInstagram handle={igHandle} />
                 </div>
               )}
 
@@ -340,28 +320,7 @@ export default function ConcorrenteCanais({
               {ehSite && (
                 <div className="p-4 overflow-y-auto bg-muted/20 flex flex-col">
                   <p className="text-[11px] font-semibold text-muted-foreground uppercase mb-2">Prévia do site</p>
-                  {sUrl ? (
-                    <>
-                      <div className="flex-1 min-h-[360px] rounded-lg border border-border overflow-hidden bg-white">
-                        <iframe
-                          key={sUrl}
-                          src={sUrl}
-                          title={`Site ${sHost}`}
-                          className="w-full h-full"
-                          loading="lazy"
-                          referrerPolicy="no-referrer-when-downgrade"
-                          sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
-                        />
-                      </div>
-                      <a href={sUrl} target="_blank" rel="noreferrer"
-                        className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted">
-                        <Globe className="h-4 w-4 text-indigo-600" /> Abrir {sHost} <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                      <p className="text-[10px] text-muted-foreground mt-1 text-center">A prévia depende do site permitir o embed; o botão sempre abre o site.</p>
-                    </>
-                  ) : (
-                    <p className="text-sm text-muted-foreground py-8 text-center px-3">Informe o link do site (na coluna do meio) para ver a prévia.</p>
-                  )}
+                  <PreviaSite url={sUrl} />
                 </div>
               )}
             </div>
@@ -378,5 +337,66 @@ export default function ConcorrenteCanais({
         </div>
       )}
     </div>
+  );
+}
+
+/** Prévia (embed) usada nos canais dos Competidores e nos canais da empresa. */
+export function PreviaInstagram({ handle }: { handle: string | null }) {
+  return (
+    <>
+  {handle ? (
+    <>
+      <div className="flex-1 min-h-[360px] rounded-lg border border-border overflow-hidden bg-white">
+        <iframe
+          key={handle}
+          src={`https://www.instagram.com/${handle}/embed`}
+          title={`Instagram @${handle}`}
+          className="w-full h-full"
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+          sandbox="allow-scripts allow-same-origin allow-popups"
+        />
+      </div>
+      <a href={`https://www.instagram.com/${handle}/`} target="_blank" rel="noreferrer"
+        className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted">
+        <Camera className="h-4 w-4 text-pink-600" /> Abrir @{handle} no Instagram <ExternalLink className="h-3.5 w-3.5" />
+      </a>
+      <p className="text-[10px] text-muted-foreground mt-1 text-center">A prévia depende do Instagram permitir o embed; o botão sempre abre o perfil.</p>
+    </>
+  ) : (
+    <p className="text-sm text-muted-foreground py-8 text-center px-3">Informe o link ou @ do Instagram para ver a prévia do perfil.</p>
+  )}
+    </>
+  );
+}
+
+/** Prévia (embed) usada nos canais dos Competidores e nos canais da empresa. */
+export function PreviaSite({ url }: { url: string | null }) {
+  const sHost = url ? new URL(url).hostname.replace(/^www\./, "") : null;
+  return (
+    <>
+  {url ? (
+    <>
+      <div className="flex-1 min-h-[360px] rounded-lg border border-border overflow-hidden bg-white">
+        <iframe
+          key={url}
+          src={url}
+          title={`Site ${sHost}`}
+          className="w-full h-full"
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+        />
+      </div>
+      <a href={url} target="_blank" rel="noreferrer"
+        className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted">
+        <Globe className="h-4 w-4 text-indigo-600" /> Abrir {sHost} <ExternalLink className="h-3.5 w-3.5" />
+      </a>
+      <p className="text-[10px] text-muted-foreground mt-1 text-center">A prévia depende do site permitir o embed; o botão sempre abre o site.</p>
+    </>
+  ) : (
+    <p className="text-sm text-muted-foreground py-8 text-center px-3">Informe o link do site para ver a prévia.</p>
+  )}
+    </>
   );
 }

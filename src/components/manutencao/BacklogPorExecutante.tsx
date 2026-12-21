@@ -25,7 +25,7 @@ export default function BacklogPorExecutante() {
   const mensagem = (e: BacklogExecutante) => {
     const nome = e.nome.split(/\s+/)[0];
     const primeiro = nome.charAt(0) + nome.slice(1).toLowerCase();
-    return `Olá, ${primeiro}! Suas ordens de serviço da Manutenção ficam neste app. No primeiro acesso, crie um PIN de 4 a 6 números (é a sua senha, não conte para ninguém). Por ele você aponta as horas, responde o checklist e encerra a OS:\n${urlDe(e)}`;
+    return `Olá, ${primeiro}! Suas ordens de serviço da Manutenção ficam neste app. O link é pessoal, não repasse. Por ele você aponta as horas, responde o checklist e encerra a OS:\n${urlDe(e)}`;
   };
   async function copiar(e: BacklogExecutante) {
     await navigator.clipboard.writeText(urlDe(e)).catch(() => null);

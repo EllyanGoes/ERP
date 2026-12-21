@@ -22,11 +22,13 @@ export type LeadKanban = {
 export default function LeadsKanban({
   q,
   campanhaId,
+  canalId = "",
   reloadKey,
   onOpenLead,
 }: {
   q: string;
   campanhaId: string;
+  canalId?: string;
   /** Incremente para forçar a recarga (ex.: após mudanças no drawer/criação). */
   reloadKey: number;
   onOpenLead: (id: string) => void;
@@ -48,13 +50,14 @@ export default function LeadsKanban({
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (campanhaId) params.set("campanhaId", campanhaId);
+    if (canalId) params.set("linkCanalId", canalId);
     params.set("limit", "500");
     const res = await fetch(`/api/marketing/leads?${params.toString()}`);
     const json = await res.json();
     // O kanban mostra abertos (+ ganhos na coluna de ganho); perdidos ficam na tabela
     setLeads(((json.data ?? []) as LeadKanban[]).filter((l) => l.status !== "PERDIDO"));
     setLoading(false);
-  }, [q, campanhaId]);
+  }, [q, campanhaId, canalId]);
 
   useEffect(() => {
     const t = setTimeout(carregar, 250);

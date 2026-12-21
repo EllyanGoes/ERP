@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { AtivoCombobox, DataHora, OPCOES_PRIORIDADE, api, fmtData, juntarDataHora, useManutLookups } from "@/components/manutencao/comum";
+import { normalizarDecimal } from "@/lib/utils";
 
 export type TarefaParaOS = {
   id: string;
@@ -74,7 +75,7 @@ export default function CriarOsDaTarefaDialog({ tarefa, onFechar, onCriada }: {
 
   const ativo = useMemo(() => lk.ativos.find((a) => a.id === f.ativoId), [lk.ativos, f.ativoId]);
   const tipo = useMemo(() => lk.tipos.find((t) => t.id === f.tipoId), [lk.tipos, f.tipoId]);
-  const materiaisValidos = materiais.filter((m) => m.itemId && Number(m.quantidade.replace(",", ".")) > 0);
+  const materiaisValidos = materiais.filter((m) => m.itemId && Number(normalizarDecimal(m.quantidade)) > 0);
   const materiaisIncompletos = materiais.length !== materiaisValidos.length;
   const pronto = !!f.ativoId && !!f.tipoId && !!f.descricao.trim() && !materiaisIncompletos;
 

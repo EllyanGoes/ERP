@@ -37,10 +37,24 @@ const COOKIE_NAME = "erp_session";
 //                     (ManutOrdem.linkToken) é a chave
 //   /minhas-os/*    → link PESSOAL do mecânico (backlog "A fazer"/"Feitas"): token
 //                     = colaboradorId + HMAC do JWT_SECRET; só leitura, cada OS abre /os/*
+//   /l/*            → página PÚBLICA de links do Marketing (estilo Linktree, rastreio por canal)
+//   /legal/*        → política de privacidade, termos e exclusão de dados do Dyflow
+//                     ERP (exigidas pela Meta para o app de Provedor de Tecnologia)
 //   /vagas/*        → página PÚBLICA de vagas (RH): só vagas publicadas; a candidatura
 //                     grava por POST /api/publico/vagas/<slug> (honeypot + limite por IP)
+//   /campo          → app do estoquista e do motorista: a casca não tem dado nenhum e
+//                     abre sem internet; o login (CPF e senha) é dela, e tudo vem de /api/pdv
 // Qualquer OUTRA rota /api/* agora exige um JWT de sessão válido.
-const PUBLIC_PREFIXES = ["/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico"];
+const PUBLIC_PREFIXES = ["/legal", "/vagas", "/login", "/api/auth", "/api/cron", "/api/webhooks", "/api/t", "/api/projetos/agenda/ics", "/api/processos/agenda/ics", "/ativo", "/externo", "/os", "/minhas-os", "/api/publico", "/l", "/campo"];
+
+// Domínio próprio da página de links (ex.: link.ceramica.com.br): tudo nele
+// vira /l/d.<host>/<canal> (página resolvida por LinkPagina.dominio). Só
+// hosts "link.*" ou listados em LINKS_HOSTS — o ERP nunca é servido ali.
+const LINKS_HOSTS = (process.env.LINKS_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+function hostDeLinks(request: NextRequest): string | null {
+  const host = (request.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
+  return host.startsWith("link.") || LINKS_HOSTS.includes(host) ? host : null;
+}
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"));
@@ -48,6 +62,15 @@ function isPublicPath(pathname: string): boolean {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  const hostLinks = hostDeLinks(request);
+  if (hostLinks) {
+    if (pathname.startsWith("/l/")) return NextResponse.next(); // botões (/l/<slug>/ir/…)
+    const canal = pathname.split("/").filter(Boolean)[0];
+    const url = request.nextUrl.clone();
+    url.pathname = `/l/d.${hostLinks}${canal ? `/${canal}` : ""}`;
+    return NextResponse.rewrite(url);
+  }
 
   // Caminhos públicos / que cuidam da própria auth (internos do Next já saem pelo matcher)
   if (isPublicPath(pathname)) {
@@ -57,7 +80,11 @@ export async function middleware(request: NextRequest) {
   const token = request.cookies.get(COOKIE_NAME)?.value;
   if (token) {
     try {
-      await jwtVerify(token, SECRET);
+      const { payload } = await jwtVerify(token, SECRET);
+      // Estoquista e motorista só usam o app de campo.
+      if (payload.soCampo && !/^\/api\/pdv\/(app|cargas|entregas|retiradas|retornos|fotos)(\/|$)/.test(pathname)) {
+        return pathname.startsWith("/api/") ? NextResponse.json({ error: "Sem permissão" }, { status: 403 }) : NextResponse.redirect(new URL("/campo", request.url));
+      }
       // App mobile (docs/mobile-web-prd.md): no celular, as entradas com
       // equivalente no app (/, /inicio, /aprovacoes) vão para /m — a menos que
       // o usuário tenha pedido a versão completa (cookie erp_ui=desktop).
@@ -103,6 +130,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     // manifest/ícones/service worker do PWA precisam abrir sem sessão
-    "/((?!_next/static|_next/image|favicon.ico|fonts|logos|globals.css|manifest.webmanifest|sw.js|icons/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|fonts|logos|globals.css|manifest.webmanifest|sw.js|sw-balcao.js|balcao.webmanifest|sw-campo.js|campo.webmanifest|icons/).*)",
   ],
 };

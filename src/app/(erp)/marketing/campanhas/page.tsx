@@ -18,6 +18,7 @@ import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn, formatBRL, formatDate } from "@/lib/utils";
 import { PLATAFORMAS_CAMPANHA } from "@/lib/validations/marketing-campanha";
 import { Plus, Search, Loader2, Megaphone, MoreVertical, Link2, Trash2, Copy, Check } from "lucide-react";
+import { buscarComCache } from "@/lib/use-relatorio-cache";
 
 type Campanha = {
   id: string;
@@ -118,14 +119,14 @@ export default function CampanhasPage() {
   const [linkCamp, setLinkCamp] = useState<Campanha | null>(null);
 
   const carregar = useCallback(async () => {
-    setLoading(true);
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (plataforma) params.set("plataforma", plataforma);
-    const res = await fetch(`/api/marketing/campanhas?${params.toString()}`);
-    const json = await res.json();
-    setLista(json.data ?? []);
-    setContadores(json.contadores ?? { todos: 0, porPlataforma: {} });
+    await buscarComCache<{ data?: Campanha[]; contadores?: typeof contadores }>(`/api/marketing/campanhas?${params.toString()}`, (json) => {
+      setLista(json.data ?? []);
+      setContadores(json.contadores ?? { todos: 0, porPlataforma: {} });
+      setLoading(false);
+    }, () => setLoading(true));
     setLoading(false);
   }, [q, plataforma]);
 

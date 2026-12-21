@@ -339,6 +339,8 @@ model Cliente {
   telefone               String?
   celular                String?
   status                 StatusCliente          @default(ATIVO)
+  // CONSUMIDOR | REVENDEDOR: escolhe a tabela de preço do PDV (com CIF/FOB). null = consumidor.
+  tipoCliente            String?
   observacoes            String?
   cep                    String?
   logradouro             String?
@@ -377,6 +379,8 @@ model Cliente {
 
   contratos Contrato[]
   asaas     ClienteAsaas[]
+  /// Endereços de entrega além do principal (obras, filiais): o PDV escolhe um no CIF.
+  enderecos ClienteEndereco[]
 
   @@index([cpfCnpj])
   @@index([status])
@@ -1575,6 +1579,7 @@ enum OrigemLancamento {
   DEVOLUCAO // devolução de venda: estorno de receita + retorno do estoque ao custo
   TRANSFERENCIA_CAIXA // transferência entre contas (D conta destino / C conta origem)
   PROCESSO_DEPOSITO // depósito judicial convertido em pagamento: D despesa / C Depósitos Judiciais (origemId = ProcessoDepositoDestino)
+  CREDITO_CLIENTE // crédito do cliente: depósito (D Caixa / C Créditos) e uso em venda (D Créditos / C Clientes; origemId "uso:<pedidoId>")
   MANUAL
   ESTORNO
 }
@@ -1999,6 +2004,8 @@ model Empresa {
   funis                         Funil[]
   campanhas                     Campanha[]
   leadsMarketing                Lead[]
+  linkPaginas                   LinkPagina[]
+  waNumeros                     WaNumero[]
   lancamentosMetrica            LancamentoManualMetrica[]
   empresaDrive                  EmpresaDrive?
   contratos                     Contrato[]
@@ -2011,6 +2018,11 @@ model Empresa {
   manutSolicitacoes             ManutSolicitacao[]
   manutOrdens                   ManutOrdem[]
   manutPlanos                   ManutPlano[]
+  pdvConfig                     PdvConfig?
+  pdvTerminais                  PdvTerminal[]
+  pdvCentral                    PdvCentral?
+  pdvCargas PdvCarga[]
+  pdvTurnos                     PdvTurno[]
 }
 
 model EnderecoEstoque {
@@ -2336,6 +2348,7 @@ model LancamentoFinanceiro {
   contaReceberId       String?
   contaPagarId         String?
   devolucaoId          String? // devolução de venda que gerou o estorno em dinheiro (sem FK — origem)
+  creditoClienteId     String? // entrada de dinheiro como crédito do cliente (sem FK — origem)
   maquinetaId          String? // venda no cartão: maquineta usada (rastro venda→repasse; sem FK — origem)
   conciliado           Boolean               @default(false)
   transferenciaParId   String?               @unique
@@ -2718,6 +2731,15 @@ model PedidoVenda {
   statusFinanceiro        StatusFinanceiroPedido @default(NAO_FATURADO)
   dataEmissao             DateTime               @default(now())
   dataEntrega             DateTime?
+  // Endereço de entrega do pedido (aba Endereço no PDV). Vazio = o do cadastro do cliente.
+  entregaCep              String?
+  entregaLogradouro       String?
+  entregaNumero           String?
+  entregaComplemento      String?
+  entregaBairro           String?
+  entregaCidade           String?
+  entregaEstado           String?
+  entregaReferencia       String?
   dataConclusao           DateTime?
   // Venda à ordem (triangular): estoque sai de OUTRA empresa do grupo. null =
   // normal (estoque da própria empresa). precoTransferencia é informativo na v1.
@@ -2729,6 +2751,9 @@ model PedidoVenda {
   valorProdutos           Decimal                @default(0) @db.Decimal(15, 2)
   valorDesconto           Decimal                @default(0) @db.Decimal(15, 2)
   valorFrete              Decimal                @default(0) @db.Decimal(15, 2)
+  // PDV › Transporte: SEM (sem frete), CIF (frete por nossa conta) ou FOB (por conta do cliente).
+  tipoFrete               String?
+  transportadora          String?
   valorTotal              Decimal                @default(0) @db.Decimal(15, 2)
   condicaoPagamento       String?
   condicaoPagamentoId     String?
@@ -2750,6 +2775,7 @@ model PedidoVenda {
   minutas                 Minuta[]
   movimentacoesVendaOrdem MovimentacaoEstoque[]  @relation("MovimentacoesVendaOrdem")
   leads                   Lead[]
+  creditosUsados          CreditoClienteUso[]
 
   empresa              Empresa       @relation("PedidoVendaEmpresa", fields: [empresaId], references: [id])
   estoqueOrigemEmpresa Empresa?      @relation("PedidoVendaEstoqueOrigem", fields: [estoqueOrigemEmpresaId], references: [id])
@@ -2757,8 +2783,28 @@ model PedidoVenda {
   entregasTriangular   PedidoVenda[] @relation("EntregaTriangular")
   criadoPor            String? // autoria: carimbado automaticamente pelo proxy de sessão
   atualizadoPor        String? // autoria: última edição manual (proxy de sessão)
+  // Balcão offline (docs/pdv-prd.md): chave gerada no aparelho (reenvio não
+  // duplica a venda) e o número provisório impresso no comprovante (B1-0042).
+  pdvChave             String?       @unique
+  pdvNumero            String?
+  // Pagamento recebido no aparelho sem internet, como veio de lá. Se o registro
+  // no caixa falhou, traz `motivo` e o pedido fica na fila para conferência.
+  pdvRecebimento       Json?
+  // Caixa (PdvTurno) aberto quando o pagamento foi recebido. Sem FK: a venda
+  // offline pode chegar antes do caixa dela.
+  pdvTurnoId           String?
+  // Conversa do WhatsApp de onde o pedido saiu (PDV › WhatsApp › Fazer pedido no Balcão).
+  waConversaId         String?
+  // PDV: CPF informado só para a nota (consumidor final, sem cadastro) e o
+  // documento escolhido no caixa (NFCE | NFE). A emissão é do módulo Fiscal.
+  cpfNota              String?
+  comprador            String? // PDV: quem está comprando/retirando pelo cliente (texto livre)
+  // Motorista recebe do cliente na entrega (condição "Receber na entrega").
+  cobrarNaEntrega      Boolean       @default(false)
+  documentoFiscal      String?
 
   @@unique([empresaId, numero])
+  @@index([pdvTurnoId])
   @@index([clienteId])
   @@index([clienteFinalId])
   @@index([dataEmissao])
@@ -2769,6 +2815,7 @@ model PedidoVenda {
   @@index([empresaId, dataEmissao])
   @@index([empresaId])
   @@index([estoqueOrigemEmpresaId])
+  @@index([waConversaId])
 }
 
 // Formas de pagamento previstas do pedido (pagamento misto: PIX + dinheiro
@@ -2805,7 +2852,14 @@ model PedidoVendaItem {
   descontoPct            Decimal               @default(0) @db.Decimal(15, 4)
   desconto               Decimal               @default(0) @db.Decimal(15, 2)
   valorDesconto          Decimal               @default(0) @db.Decimal(15, 2)
+  // Parte do valorDesconto que veio do desconto do PDV no pedido (rateado entre
+  // as linhas). Guardada à parte para o caixa poder trocar ou tirar o desconto.
+  descontoPdv            Decimal               @default(0) @db.Decimal(15, 2)
+  // Idem, para o desconto dado só neste produto.
+  descontoPdvItem        Decimal               @default(0) @db.Decimal(15, 2)
   valorTotal             Decimal               @db.Decimal(15, 2)
+  // Observação só deste item (PDV); sai na impressão.
+  observacao             String?
   movimentacoes          MovimentacaoEstoque[]
   minutaItens            MinutaItem[]
   item                   Item                  @relation(fields: [itemId], references: [id])
@@ -2814,6 +2868,9 @@ model PedidoVendaItem {
 
   empresa Empresa @relation(fields: [empresaId], references: [id])
 
+  // PDV: como o item sai (AGORA = leva na hora; DEPOSITO = retira no depósito;
+  // ENTREGA = entrega). null = pedido de fora do PDV (segue necessidadeEntrega).
+  pdvSaida            String?
   @@index([itemId])
   @@index([pedidoVendaId])
   @@index([empresaId])
@@ -2886,16 +2943,41 @@ model CreditoCliente {
   numero            String
   clienteId         String
   origemDevolucaoId String?
+  // DEVOLUCAO (troca/devolução, sem dinheiro) | ADIANTAMENTO | CONTA_CORRENTE
+  // (dinheiro deixado pelo cliente no PDV) | ESTORNO_USO (venda cancelada).
+  origem            String               @default("DEVOLUCAO")
+  forma             String?
   valor             Decimal              @db.Decimal(15, 2)
   valorUsado        Decimal              @default(0) @db.Decimal(15, 2)
   status            StatusCreditoCliente @default(ATIVO)
   observacoes       String?
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
+  criadoPor         String?
+  pdvTurnoId        String? // caixa do PDV em que o dinheiro entrou (sem FK)
+  usos              CreditoClienteUso[]
 
   @@unique([empresaId, numero])
+  @@index([pdvTurnoId])
   @@index([clienteId])
   @@index([status])
+}
+
+// Cada abatimento de crédito em uma venda: base do extrato do cliente, do
+// faturamento (o crédito quita parte do pedido) e da devolução do saldo quando
+// a venda é cancelada. creditoId null = uso anterior a este registro.
+model CreditoClienteUso {
+  id            String          @id @default(cuid())
+  empresaId     String
+  creditoId     String?
+  pedidoVendaId String
+  valor         Decimal         @db.Decimal(15, 2)
+  createdAt     DateTime        @default(now())
+  credito       CreditoCliente? @relation(fields: [creditoId], references: [id])
+  pedidoVenda   PedidoVenda     @relation(fields: [pedidoVendaId], references: [id], onDelete: Cascade)
+
+  @@index([creditoId])
+  @@index([pedidoVendaId])
 }
 
 model PerfilAcesso {
@@ -2952,7 +3034,11 @@ model Motorista {
   cnh           String?
   telefone      String?
   ativo         Boolean  @default(true)
+  // Usuário que entra no app do motorista.
+  usuarioId     String?  @unique
+  usuario       Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
   minutas       Minuta[]
+  cargas        PdvCarga[]
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   criadoPor     String? // autoria: carimbado automaticamente pelo proxy de sessão
@@ -2994,12 +3080,15 @@ model Minuta {
   ordemEntrega   Int?
   placa          String?
   observacoes    String?
+  // Romaneio (PdvCarga) em que a entrega viaja; null = fora de carga.
+  cargaId        String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
   pedidoVenda  PedidoVenda   @relation(fields: [pedidoVendaId], references: [id])
   localEstoque LocalEstoque? @relation(fields: [localEstoqueId], references: [id])
   motorista    Motorista?    @relation(fields: [motoristaId], references: [id])
+  carga        PdvCarga?     @relation(fields: [cargaId], references: [id], onDelete: SetNull)
   itens        MinutaItem[]
 
   empresa       Empresa @relation(fields: [empresaId], references: [id])
@@ -3011,6 +3100,7 @@ model Minuta {
   @@index([status])
   @@index([motoristaId])
   @@index([motoristaId, dataEntrega])
+  @@index([cargaId])
   @@index([empresaId])
 }
 
@@ -3023,6 +3113,8 @@ model MinutaItem {
   quantidade           Decimal  @db.Decimal(15, 3)
   quantidadeConvertida Decimal? @db.Decimal(15, 3)
   unidadeId            String?
+  // Confirmado pelo estoquista no carregamento.
+  carregado            Boolean  @default(false)
 
   minuta          Minuta          @relation(fields: [minutaId], references: [id], onDelete: Cascade)
   pedidoVendaItem PedidoVendaItem @relation(fields: [pedidoVendaItemId], references: [id])
@@ -3145,6 +3237,8 @@ model Usuario {
   id                       String                 @id @default(cuid())
   nome                     String
   email                    String                 @unique
+  // Login dos apps do estoquista e do motorista (só dígitos).
+  cpf                      String?                @unique
   senha                    String
   perfil                   PerfilUsuario          @default(USUARIO)
   ativo                    Boolean                @default(true)
@@ -3165,6 +3259,7 @@ model Usuario {
   perfilAcesso             PerfilAcesso?          @relation(fields: [perfilAcessoId], references: [id])
   ticketsAbertos           SupportTicket[]        @relation("TicketsAbertos")
   ticketsRespondidos       SupportTicket[]        @relation("TicketsRespondidos")
+  motorista                Motorista?
   empresas                 UsuarioEmpresa[]
   vendedor                 Vendedor?
   sessoes                  UsuarioSessao[]
@@ -4093,6 +4188,8 @@ model InventarioMaterialItem {
   diferenca     Decimal?           @db.Decimal(15, 3)
   custoUnitario Decimal?           @db.Decimal(15, 2)
   fornecedorId  String?
+  // Hora da contagem (app): o que entrou ou saiu depois é descontado no ajuste.
+  contadoEm     DateTime?
   inventario    InventarioMaterial @relation(fields: [inventarioId], references: [id], onDelete: Cascade)
   item          Item               @relation(fields: [itemId], references: [id])
   fornecedor    Fornecedor?        @relation(fields: [fornecedorId], references: [id])
@@ -4416,6 +4513,7 @@ model Campanha {
   leads         Lead[]
   sessoes       TrackingSessao[]
   metricasAds   MetricaCampanhaDiaria[]
+  linkCanais    LinkCanal[]
 
   @@index([utmCampaign])
   @@index([plataforma])
@@ -4457,6 +4555,7 @@ model Lead {
   utmMedium     String?
   utmCampaign   String?
   origemLivre   String? // "indicação do fulano", quando sem campanha
+  linkCanalId   String? // canal da empresa de onde veio (Marketing › Canais; ref do WhatsApp)
   // Pipeline
   funilId       String?
   etapaId       String?
@@ -4475,11 +4574,13 @@ model Lead {
   atualizadoPor String?
   empresa       Empresa      @relation(fields: [empresaId], references: [id])
   campanha      Campanha?    @relation(fields: [campanhaId], references: [id])
+  linkCanal     LinkCanal?   @relation(fields: [linkCanalId], references: [id], onDelete: SetNull)
   funil         Funil?       @relation(fields: [funilId], references: [id])
   etapa         EtapaLead?   @relation(fields: [etapaId], references: [id])
   cliente       Cliente?     @relation(fields: [clienteId], references: [id])
   pedidoVenda   PedidoVenda? @relation(fields: [pedidoVendaId], references: [id])
   eventos       LeadEvento[]
+  waContatos    WaContato[]
 
   @@index([status])
   @@index([etapaId])
@@ -4488,6 +4589,7 @@ model Lead {
   @@index([clienteId])
   @@index([email])
   @@index([visitanteId])
+  @@index([linkCanalId])
 }
 
 // Timeline do lead (criação, mudança de etapa, notas, conversões).
@@ -4502,6 +4604,95 @@ model LeadEvento {
   lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@index([leadId, createdAt])
+}
+
+// ── Página de links (estilo Linktree) com rastreio por canal ──────────────
+// Uma página pública por empresa (/l/<slug>); cada canal (bio do Instagram,
+// stories, anúncio, QR…) tem a sua variação (?c=<codigo>). Visitas e cliques
+// ficam em LinkEvento; o botão de WhatsApp leva o código do canal na mensagem.
+model LinkPagina {
+  id            String       @id @default(cuid())
+  empresaId     String
+  slug          String       @unique
+  dominio       String?      @unique // domínio próprio (link.empresa.com.br) → abre esta página sem /l/<slug>
+  titulo        String
+  descricao     String?
+  whatsapp      String? // só dígitos, com DDI (5596…)
+  mensagem      String? // texto pré-preenchido do WhatsApp
+  cor           String? // hex do botão principal
+  ativo         Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  criadoPor     String?
+  atualizadoPor String?
+  empresa       Empresa      @relation(fields: [empresaId], references: [id])
+  botoes        LinkBotao[]
+  canais        LinkCanal[]
+  eventos       LinkEvento[]
+
+  @@index([empresaId])
+}
+
+// tipo: WHATSAPP | URL | INSTAGRAM | MAPA | TELEFONE
+model LinkBotao {
+  id       String       @id @default(cuid())
+  paginaId String
+  tipo     String
+  rotulo   String
+  url      String? // URL / @instagram / telefone / endereço do mapa
+  mensagem String? // WHATSAPP: sobrepõe a mensagem da página
+  ordem    Int          @default(0)
+  ativo    Boolean      @default(true)
+  pagina   LinkPagina   @relation(fields: [paginaId], references: [id], onDelete: Cascade)
+  eventos  LinkEvento[]
+
+  @@index([paginaId])
+}
+
+// Canal da empresa (gestão de canais, como os canais dos Competidores): onde a
+// empresa está (Instagram, Google, site, anúncio, QR…) e o WhatsApp de destino.
+// Cada canal tem o seu link rastreado (/l/<slug>/<codigo>); naPagina = vira
+// botão da página de links (WhatsApp primeiro, botão principal).
+model LinkCanal {
+  id          String       @id @default(cuid())
+  paginaId    String
+  tipo        String       @default("OUTRO") // TIPOS_CANAL em lib/marketing/links.ts
+  codigo      String // curto, na URL e na mensagem do WhatsApp (ig-bio)
+  nome        String // "Instagram — bio"
+  valor       String? // @perfil / URL / número / endereço
+  rotulo      String? // texto do botão na página (vazio = nome)
+  naPagina    Boolean      @default(false)
+  ordem       Int          @default(0)
+  campanhaId  String?
+  ativo       Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  leads       Lead[]
+  waConversas WaConversa[]
+  pagina      LinkPagina   @relation(fields: [paginaId], references: [id], onDelete: Cascade)
+  campanha    Campanha?    @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
+  eventos     LinkEvento[]
+
+  @@unique([paginaId, codigo])
+}
+
+// tipo: VISITA | CLIQUE. visitante = hash do dia (IP+navegador+segredo), sem IP cru.
+model LinkEvento {
+  id        String     @id @default(cuid())
+  paginaId  String
+  canalId   String?
+  botaoId   String?
+  destinoId String? // CLIQUE: canal-botão clicado (canalId = canal de origem)
+  tipo      String
+  visitante String
+  origem    String? // host do referrer (instagram.com, l.facebook.com…)
+  aparelho  String? // MOBILE | DESKTOP
+  createdAt DateTime   @default(now())
+  pagina    LinkPagina @relation(fields: [paginaId], references: [id], onDelete: Cascade)
+  canal     LinkCanal? @relation(fields: [canalId], references: [id], onDelete: SetNull)
+  botao     LinkBotao? @relation(fields: [botaoId], references: [id], onDelete: SetNull)
+
+  @@index([paginaId, createdAt])
+  @@index([canalId, createdAt])
 }
 
 // ── Tracking web (Fase 3 — tabelas criadas desde já; volume alto → mínimo de colunas) ──
@@ -7649,21 +7840,44 @@ model AsaasEvento {
 // sem empresaId — o acesso é por usuariosIds (escolhidos na configuração).
 // A senha fica CIFRADA (processos-cofre, PROCESSOS_CRED_KEY) e nunca volta à tela.
 model CaixaEmail {
-  id          String   @id @default(cuid())
-  nome        String
-  email       String   @unique
-  usuario     String // login IMAP/SMTP (normalmente o próprio e-mail)
-  senha       String? // cifrada; null = ainda não informada
-  imapHost    String
-  imapPorta   Int      @default(993)
-  smtpHost    String
-  smtpPorta   Int      @default(465)
-  assinatura  String?
-  usuariosIds String[] @default([])
-  ativo       Boolean  @default(true)
-  criadoPorId String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String             @id @default(cuid())
+  nome         String
+  email        String             @unique
+  usuario      String // login IMAP/SMTP (normalmente o próprio e-mail)
+  senha        String? // cifrada; null = ainda não informada
+  imapHost     String
+  imapPorta    Int                @default(993)
+  smtpHost     String
+  smtpPorta    Int                @default(465)
+  assinatura   String?
+  usuariosIds  String[]           @default([])
+  ativo        Boolean            @default(true)
+  criadoPorId  String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  descadastros EmailDescadastro[]
+}
+
+// Cancelamento de inscrição (List-Unsubscribe) feito pelo leitor do ERP.
+// metodo: UM_CLIQUE (POST RFC 8058) | EMAIL (mailto) | LINK (aberto no navegador).
+// status: OK | FALHA | LINK_ABERTO (o usuário termina no site do remetente).
+model EmailDescadastro {
+  id            String     @id @default(cuid())
+  caixaId       String
+  remetente     String
+  remetenteNome String?
+  assunto       String?
+  metodo        String
+  destino       String
+  status        String
+  erro          String?
+  usuarioId     String?
+  usuarioNome   String?
+  createdAt     DateTime   @default(now())
+  caixa         CaixaEmail @relation(fields: [caixaId], references: [id], onDelete: Cascade)
+
+  @@index([caixaId, createdAt])
+  @@index([remetente])
 }
 
 // ── RH: ciclo de vida do colaborador (docs/rh-ciclo-vida-prd.md) ─────────────
@@ -8074,4 +8288,337 @@ model RhCandidaturaEvento {
   candidatura     RhCandidatura @relation(fields: [candidaturaId], references: [id], onDelete: Cascade)
 
   @@index([candidaturaId, data])
+}
+
+// ─── WhatsApp (espelho somente leitura via Cloud API + coexistência) ─────────
+// docs/whatsapp-inbox-prd.md fase 2a. O ERP só LÊ: mensagens do cliente e ecos
+// do que o atendente respondeu pelo app. Lead nasce sozinho com o canal (ref).
+model WaNumero {
+  id             String       @id @default(cuid())
+  empresaId      String       @unique
+  phoneNumberId  String       @unique // id do número na Meta (metadata.phone_number_id)
+  wabaId         String?
+  numeroExibicao String? // "+55 96 99110-1397"
+  tokenCifrado   String? // System User token (cofre); só p/ baixar mídia
+  ativo          Boolean      @default(true)
+  ultimoEventoEm DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @default(now()) @updatedAt
+  criadoPor      String?
+  atualizadoPor  String?
+  empresa        Empresa      @relation(fields: [empresaId], references: [id])
+  conversas      WaConversa[]
+}
+
+model WaContato {
+  id         String       @id @default(cuid())
+  empresaId  String
+  telefone   String // wa_id (só dígitos, com DDI)
+  nomePerfil String?
+  leadId     String?
+  clienteId  String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @default(now()) @updatedAt
+  lead       Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  conversas  WaConversa[]
+
+  @@unique([empresaId, telefone])
+  @@index([clienteId])
+}
+
+model WaConversa {
+  id                 String       @id @default(cuid())
+  empresaId          String
+  numeroId           String
+  contatoId          String       @unique // uma conversa por contato (por empresa)
+  canalOrigemId      String? // LinkCanal do 1º ref
+  ultimaMensagemEm   DateTime?
+  ultimaDoClienteEm  DateTime?
+  primeiraRespostaEm DateTime? // 1º eco do atendente depois da 1ª msg do cliente
+  naoLidas           Int          @default(0)
+  createdAt          DateTime     @default(now())
+  numero             WaNumero     @relation(fields: [numeroId], references: [id], onDelete: Cascade)
+  contato            WaContato    @relation(fields: [contatoId], references: [id], onDelete: Cascade)
+  canalOrigem        LinkCanal?   @relation(fields: [canalOrigemId], references: [id], onDelete: SetNull)
+  mensagens          WaMensagem[]
+
+  @@index([empresaId, ultimaMensagemEm])
+}
+
+model WaMensagem {
+  id         String     @id @default(cuid())
+  conversaId String
+  metaId     String     @unique // id da Meta (idempotência)
+  direcao    String // IN (cliente) | OUT (empresa, eco do app)
+  tipo       String // text | image | document | audio | video | sticker | location | button | interactive | outro
+  texto      String?
+  midiaId    String? // id da mídia na Meta (baixada sob demanda)
+  midiaPath  String? // /api/arquivos/... depois de baixada
+  midiaMime  String?
+  midiaNome  String?
+  enviadaEm  DateTime
+  historico  Boolean    @default(false) // veio da sincronização de histórico
+  createdAt  DateTime   @default(now())
+  conversa   WaConversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+
+  @@index([conversaId, enviadaEm])
+}
+
+// PDV — padrões do balcão por empresa (o vendedor não vê estes campos).
+model PdvConfig {
+  empresaId            String   @id
+  naturezaFinanceiraId String?
+  // Pedido de revenda (categoria de estoque MERCADORIA): cimento, areia, brita…
+  naturezaRevendaId    String?
+  // Saída padrão do item na Venda balcão: DEPOSITO (retira no depósito) ou AGORA (leva na hora).
+  saidaPadrao          String   @default("DEPOSITO")
+  tabelaPrecoId        String?
+  condicaoVistaId      String?
+  condicaoPrazoId      String?
+  permitePrazo         Boolean  @default(false)
+  permiteCredito       Boolean  @default(true)
+  modoPadrao           String   @default("CAIXA") // CAIXA = pagar agora; FATURAR = a prazo, direto p/ expedição
+  // Desconto que vendedor e caixa dão sozinhos (% do pedido); 0 = não dá.
+  descontoMaxPct       Decimal  @default(5) @db.Decimal(5, 2)
+  // Apps do estoquista e do motorista (/estoquista, /motorista). Desligado = a loja
+  // confirma tudo no computador (Expedição). Ligado não impede a loja de confirmar.
+  appEstoquista        Boolean  @default(true)
+  appMotorista         Boolean  @default(true)
+  // Nos apps, não confirma sem foto.
+  fotoObrigatoria      Boolean  @default(true)
+  // Condição que o pedido abre ("A combinar", sem vencimento) e a "Receber na entrega".
+  condicaoCombinarId   String?
+  condicaoEntregaId    String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  atualizadoPor        String?
+  empresa              Empresa  @relation(fields: [empresaId], references: [id])
+}
+
+// PDV — aparelho que vende offline. O `numero` é o prefixo do pedido (B1, B2…):
+// cada aparelho numera sozinho sem colidir com os outros.
+// Orçamento do PDV compartilhado entre os aparelhos da empresa (cada aparelho
+// guarda uma cópia e envia/recebe por aqui). "dados" é o PdvOrcamentoLocal.
+model PdvOrcamento {
+  chave        String    @id
+  empresaId    String
+  numero       String
+  terminalId   String?
+  criadoPor    String?
+  atualizadoPor String?
+  dados        Json
+  criadoEm     DateTime
+  atualizadoEm DateTime
+  convertidoEm DateTime?
+  excluidoEm   DateTime?
+
+  @@index([empresaId, criadoEm])
+}
+
+model PdvTerminal {
+  id             String    @id @default(cuid())
+  empresaId      String
+  numero         Int
+  nome           String
+  ativo          Boolean   @default(true)
+  ultimoAcessoEm DateTime?
+  createdAt      DateTime  @default(now())
+  criadoPor      String?
+  empresa        Empresa   @relation(fields: [empresaId], references: [id])
+
+  @@unique([empresaId, numero])
+}
+
+// PDV: computador que liga os aparelhos da loja pela rede local quando a
+// internet cai (central/). `chave` vai para os aparelhos: assina e cifra o que
+// eles trocam; a central só recebe a parte que assina.
+model PdvCentral {
+  empresaId  String   @id
+  chave      String
+  computador String
+  enderecos  String[]
+  criadoPor  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  empresa    Empresa  @relation(fields: [empresaId], references: [id])
+}
+
+// PDV: um caixa aberto, da abertura ao fechamento. Nasce no aparelho (o id é a
+// chave gerada lá) e pode chegar aqui horas depois. `esperado` é a conta feita
+// no aparelho no fechamento; a diferença é contado - esperado.
+model PdvTurno {
+  id         String              @id
+  empresaId  String
+  aparelho   String
+  contaId    String // conta tipo CAIXA que representa a gaveta
+  usuarioId  String
+  operador   String
+  abertoEm   DateTime
+  inicial    Decimal             @db.Decimal(15, 2)
+  fechadoEm  DateTime?
+  fechadoPor String?
+  esperado   Decimal?            @db.Decimal(15, 2)
+  contado    Decimal?            @db.Decimal(15, 2)
+  formas     Json? // recebido por forma: [{ forma, valor }]
+  observacao String?
+  createdAt  DateTime            @default(now())
+  empresa    Empresa             @relation(fields: [empresaId], references: [id])
+  movimentos PdvTurnoMovimento[]
+
+  @@index([empresaId, abertoEm])
+}
+
+// Sangria (tira da gaveta) ou suprimento (põe). Com `contaId`, é transferência
+// entre contas; sem, o dinheiro não mudou de conta (cofre, troco).
+model PdvTurnoMovimento {
+  id           String   @id
+  turnoId      String
+  tipo         String // SANGRIA | SUPRIMENTO
+  valor        Decimal  @db.Decimal(15, 2)
+  motivo       String
+  contaId      String?
+  operador     String
+  feitoEm      DateTime
+  lancamentoId String? // perna de origem da transferência
+  pendencia    String? // por que a transferência não foi lançada
+  turno        PdvTurno @relation(fields: [turnoId], references: [id], onDelete: Cascade)
+
+  @@index([turnoId])
+}
+
+/// Endereço de entrega do cliente (além do principal do cadastro). Compartilhado
+/// no grupo, como o cliente. Excluir só inativa (pedidos antigos guardam o texto).
+model ClienteEndereco {
+  id          String   @id @default(cuid())
+  clienteId   String
+  cliente     Cliente  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  apelido     String?
+  cep         String?
+  logradouro  String
+  numero      String?
+  complemento String?
+  bairro      String?
+  cidade      String?
+  estado      String?
+  referencia  String?
+  ativo       Boolean  @default(true)
+  criadoPor   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([clienteId])
+}
+
+// Romaneio do PDV: as entregas que viajam juntas. MONTADA → CARREGADA (estoquista)
+// → NA_RUA (baixa do estoque) → ENCERRADA (todas entregues ou devolvidas).
+model PdvCarga {
+  id           String    @id @default(cuid())
+  empresaId    String
+  numero       String
+  motoristaId  String
+  placa        String?
+  veiculo      String?
+  pesoMax      Decimal?  @db.Decimal(12, 2)
+  dataSaida    DateTime
+  horaPrevista String?
+  status       String    @default("MONTADA")
+  carregadaEm  DateTime?
+  carregadaPor String?
+  saiuEm       DateTime?
+  saiuPor      String?
+  encerradaEm  DateTime?
+  encerradaPor String?
+  // Dinheiro/Pix recebido pelo motorista, conferido no caixa.
+  dinheiroEm   DateTime?
+  dinheiroPor  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  criadoPor    String?
+  empresa      Empresa   @relation(fields: [empresaId], references: [id])
+  motorista    Motorista @relation(fields: [motoristaId], references: [id])
+  minutas      Minuta[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, status])
+  @@index([motoristaId, status])
+}
+
+// O que aconteceu com o pedido na rua e no pátio (comprovação). `chave` vem do
+// aparelho: reenvio sem internet não repete. Sem FK nas referências, como PdvTurno:
+// o histórico sobrevive à minuta excluída.
+model PdvEvento {
+  id            String   @id @default(cuid())
+  chave         String   @unique
+  empresaId     String
+  tipo          String // CARREGADO | SAIDA | ENTREGUE | RETIRADO | NAO_ENTREGUE | ALTERACAO | CANCELAMENTO | ENTRADA | CORRECAO_ENTRADA
+  pedidoVendaId String?
+  minutaId      String?
+  cargaId       String?
+  feitoEm       DateTime
+  responsavel   String
+  usuarioId     String?
+  pessoa        String? // quem recebeu ou retirou
+  placa         String?
+  motivo        String?
+  itens         Json?
+  recebido      Json? // { DINHEIRO, PIX, CARTAO }
+  detalhe       Json?
+  createdAt     DateTime @default(now())
+
+  @@index([empresaId, pedidoVendaId])
+  @@index([cargaId])
+  @@index([empresaId, tipo, feitoEm])
+}
+
+model PdvFoto {
+  id          String   @id @default(cuid())
+  chave       String   @unique
+  empresaId   String
+  eventoChave String // PdvEvento.chave (a foto pode chegar antes do evento)
+  tipo        String // rótulo: "Material no local", "Canhoto assinado"…
+  url         String
+  contentType String
+  tiradaEm    DateTime
+  autor       String
+  createdAt   DateTime @default(now())
+
+  @@index([eventoChave])
+}
+
+// Material que voltou no caminhão e espera a conferência do estoquista.
+model PdvRetorno {
+  id            String    @id @default(cuid())
+  empresaId     String
+  eventoChave   String
+  cargaId       String?
+  pedidoVendaId String?
+  itemId        String
+  quantidade    Decimal   @db.Decimal(15, 3)
+  motivo        String?
+  status        String    @default("PENDENTE") // PENDENTE | CONFERIDO
+  estado        String? // BOM | QUEBRADO
+  conferido     Decimal?  @db.Decimal(15, 3)
+  conferidoEm   DateTime?
+  conferidoPor  String?
+  createdAt     DateTime  @default(now())
+
+  @@index([empresaId, status])
+  @@index([eventoChave])
+}
+
+// Acerto por cliente: títulos "a combinar" que passam a ter data e forma juntos.
+model PdvAcerto {
+  id         String   @id @default(cuid())
+  empresaId  String
+  numero     String
+  clienteId  String
+  vencimento DateTime
+  forma      String?
+  valor      Decimal  @db.Decimal(15, 2)
+  titulos    Json // [{ id, numero, pedido, valor }]
+  createdAt  DateTime @default(now())
+  criadoPor  String?
+
+  @@unique([empresaId, numero])
+  @@index([clienteId])
 }

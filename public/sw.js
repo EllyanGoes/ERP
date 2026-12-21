@@ -23,7 +23,7 @@ button{margin-top:16px;height:48px;padding:0 24px;border-radius:12px;border:0;ba
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
   const validos = [CACHE_TELAS, CACHE_ESTATICOS];
-  for (const k of await caches.keys()) if (!validos.includes(k)) await caches.delete(k);
+  for (const k of await caches.keys()) if (!validos.includes(k) && !k.startsWith("balcao-")) await caches.delete(k);
   await self.clients.claim();
 })()));
 

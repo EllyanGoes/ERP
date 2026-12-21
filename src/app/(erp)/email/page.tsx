@@ -9,6 +9,7 @@ import { useSearchParams } from "next/navigation";
 import ArquivoViewer, { type ArquivoVisualizavel } from "@/components/shared/ArquivoViewer";
 import ConfigurarCaixas from "@/components/email/ConfigurarCaixas";
 import Composer, { type Rascunho } from "@/components/email/Composer";
+import Descadastrados from "@/components/email/Descadastrados";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePersistedState } from "@/lib/use-persisted-state";
@@ -16,7 +17,7 @@ import { useTabTitle } from "@/lib/tabs-context";
 import { cn, formatDateTime } from "@/lib/utils";
 import {
   Inbox, Send, FileText, Trash2, ShieldAlert, Archive, Folder, Search, RefreshCw, Settings, PenSquare,
-  Reply, ReplyAll, Forward, Paperclip, Star, MailOpen, Mail, Image as ImageIcon, Download, Eye, Loader2, Check, CheckCheck, Inbox as InboxAll,
+  Reply, ReplyAll, Forward, Paperclip, Star, MailOpen, Mail, Image as ImageIcon, Download, Eye, Loader2, Check, CheckCheck, Inbox as InboxAll, BellOff, MailX,
 } from "lucide-react";
 
 type Caixa = { id: string; nome: string; email: string; temSenha: boolean; acesso: boolean; ativo: boolean };
@@ -27,6 +28,7 @@ type Anexo = { idx: number; nome: string; tipo: string; tamanho: number };
 type Mensagem = {
   caixaId?: string; uid: number; pasta: string; assunto: string; de: Pessoa[]; para: Pessoa[]; cc: Pessoa[]; responderPara: Pessoa[];
   data: string | null; messageId: string | null; references: string[]; html: string | null; texto: string; estrela: boolean; anexos: Anexo[];
+  descadastro: { metodo: "UM_CLIQUE" | "EMAIL" | "LINK" } | null;
 };
 
 const TODAS = "__todas__";
@@ -83,6 +85,9 @@ export default function EmailPage() {
   const [imagens, setImagens] = useState(false);
   const [viewer, setViewer] = useState<ArquivoVisualizavel | null>(null);
   const [config, setConfig] = useState(false);
+  const [verDescadastros, setVerDescadastros] = useState(false);
+  const [descadastrando, setDescadastrando] = useState(false);
+  const [avisoDesc, setAvisoDesc] = useState<{ ok: boolean; txt: string } | null>(null);
   const [rascunho, setRascunho] = useState<Rascunho | null>(null);
   const sp = useSearchParams();
   const pedidoUid = useRef<number | null>(null);
@@ -162,6 +167,7 @@ export default function EmailPage() {
   }
 
   async function abrir(it: Item) {
+    setAvisoDesc(null);
     const id = cxId(it);
     if (!id) return;
     setAbrindo(it.uid); setImagens(false);
@@ -204,6 +210,25 @@ export default function EmailPage() {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ todas: true }),
     })));
     carregarLista(); carregarPastas(); avisarTopo();
+  }
+
+  // Cancelar inscrição pelo List-Unsubscribe (o servidor relê o cabeçalho).
+  async function descadastrar(m: Mensagem) {
+    const quem = m.de[0]?.email || "este remetente";
+    const msg = m.descadastro?.metodo === "LINK"
+      ? `Abrir a página de descadastro de ${quem}? Lá o remetente pede para você confirmar.`
+      : `Cancelar a inscrição de ${quem}? Você deixa de receber os e-mails dessa lista nesta caixa.`;
+    if (!confirm(msg)) return;
+    setDescadastrando(true); setAvisoDesc(null);
+    try {
+      const r = await fetch(`${urlMsg(m).replace("?", "/descadastrar?")}`, { method: "POST" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Não foi possível cancelar a inscrição.");
+      if (j.abrir) { window.open(j.abrir, "_blank", "noopener,noreferrer"); setAvisoDesc({ ok: true, txt: "Página do remetente aberta em outra aba — confirme o descadastro lá." }); }
+      else setAvisoDesc({ ok: true, txt: j.metodo === "EMAIL" ? `Pedido de descadastro enviado a ${quem}. Pode levar alguns dias.` : `Inscrição cancelada. ${quem} pode levar alguns dias para parar de enviar.` });
+    } catch (e) {
+      setAvisoDesc({ ok: false, txt: e instanceof Error ? e.message : "Erro de conexão." });
+    } finally { setDescadastrando(false); }
   }
 
   function citacao(m: Mensagem) {
@@ -251,7 +276,8 @@ export default function EmailPage() {
           </p>
           {admin && <Button className="mt-4" onClick={() => setConfig(true)}><Settings className="mr-1.5 h-4 w-4" />Configurar caixas</Button>}
         </div>
-        {config && <ConfigurarCaixas onClose={() => { setConfig(false); carregarCaixas(); }} />}
+        {verDescadastros && <Descadastrados onClose={() => setVerDescadastros(false)} />}
+      {config && <ConfigurarCaixas onClose={() => { setConfig(false); carregarCaixas(); }} />}
       </div>
     );
   }
@@ -310,6 +336,9 @@ export default function EmailPage() {
             </div>
           ))}
         </div>
+        <button onClick={() => setVerDescadastros(true)} className="flex items-center gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground hover:text-foreground">
+          <MailX className="h-3.5 w-3.5" />Descadastrados
+        </button>
         {admin && (
           <button onClick={() => setConfig(true)} className="flex items-center gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground hover:text-foreground">
             <Settings className="h-3.5 w-3.5" />Configurar caixas
@@ -387,6 +416,12 @@ export default function EmailPage() {
               <Button size="sm" variant="outline" onClick={() => responder(aberta, false)}><Reply className="mr-1 h-4 w-4" />Responder</Button>
               <Button size="sm" variant="outline" onClick={() => responder(aberta, true)}><ReplyAll className="mr-1 h-4 w-4" />Responder a todos</Button>
               <Button size="sm" variant="outline" onClick={() => encaminhar(aberta)}><Forward className="mr-1 h-4 w-4" />Encaminhar</Button>
+              {aberta.descadastro && (
+                <Button size="sm" variant="outline" disabled={descadastrando} onClick={() => descadastrar(aberta)}
+                  title={aberta.descadastro.metodo === "LINK" ? "Abre a página de descadastro do remetente" : "Cancela a inscrição nesta lista de e-mails"}>
+                  {descadastrando ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <BellOff className="mr-1 h-4 w-4" />}Cancelar inscrição
+                </Button>
+              )}
               <span className="flex-1" />
               <Button size="sm" variant="ghost" title="Estrela" onClick={() => marcar(aberta, { estrela: !aberta.estrela })}>
                 <Star className={cn("h-4 w-4", aberta.estrela && "fill-warning text-warning")} />
@@ -394,6 +429,9 @@ export default function EmailPage() {
               <Button size="sm" variant="ghost" title="Marcar como não lida" onClick={() => { marcar(aberta, { lida: false }); setAberta(null); }}><Mail className="h-4 w-4" /></Button>
               <Button size="sm" variant="ghost" title="Mover para a Lixeira" onClick={() => excluir(aberta)}><Trash2 className="h-4 w-4" /></Button>
             </div>
+            {avisoDesc && (
+              <div className={cn("mb-3 rounded-md px-3 py-2 text-xs", avisoDesc.ok ? "bg-success/10 text-success" : "bg-danger/10 text-danger")}>{avisoDesc.txt}</div>
+            )}
             {minhas.length > 1 && caixaDe(aberta.caixaId) && (
               <span className={cn("mb-1.5 inline-block rounded px-1.5 py-px text-[11px] font-medium", CORES[idxCaixa(aberta.caixaId) % CORES.length])}>
                 Recebido em {caixaDe(aberta.caixaId)!.email}

@@ -1,14 +1,25 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireModulo } from "@/lib/permissions";
+import { getUserModulos, hasModulo, requireModulo, requireModuloOuPermissao } from "@/lib/permissions";
 import { contaBancariaSchema } from "@/lib/validations/financeiro";
 import { saldosTodasContas } from "@/lib/financeiro";
 import { garantirContaContabilBanco } from "@/lib/conta-contabil";
 
 export async function GET() {
-  const auth = await requireModulo("financeiro");
+  const auth = await requireModuloOuPermissao("financeiro", "pdv.caixa.ver");
   if (!auth.ok) return auth.response;
+
+  // Operador do Caixa (PDV) sem o módulo Financeiro: só o necessário para
+  // escolher o destino do recebimento, sem saldos nem dados bancários.
+  if (auth.session.perfil !== "ADMIN" && !hasModulo(await getUserModulos(auth.session.sub), "financeiro")) {
+    const data = await prisma.contaBancaria.findMany({
+      where: { ativo: true, compensacao: false },
+      orderBy: { nome: "asc" },
+      select: { id: true, nome: true, tipo: true, ativo: true },
+    });
+    return NextResponse.json({ data });
+  }
 
   const [contas, saldos] = await Promise.all([
     prisma.contaBancaria.findMany({

@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireModulo, temPermissao } from "@/lib/permissions";
+import { getUserModulos, hasModulo, requireModulo, requireModuloOuPermissao, temPermissao } from "@/lib/permissions";
 import { minutaItensSchema } from "@/lib/validations/minuta";
 import { recalcularSaldos } from "@/lib/estoque-saldos";
 import { proximaSequenciaDaEmpresa } from "@/lib/empresa";
@@ -11,14 +11,10 @@ import { espelharEntregaMinuta } from "@/lib/intragrupo";
 import { gerarCompraVirtualVendaOrdem } from "@/lib/venda-ordem";
 import { recontabilizarMinuta, apagarLancamentosContabeis, contabilizarPedidoVenda } from "@/lib/contabilidade";
 import { resolverLocaisSaida } from "@/lib/local-saida";
-import { baixarEstoqueVenda } from "@/lib/baixa-estoque";
+import { checkAndConcludePedido, concluirEntregaMinuta, ConflictError, darSaidaMinuta } from "@/lib/minuta-mover";
 import { assertSaldoNaoNegativo, SaldoNegativoError, respostaSaldoNegativo } from "@/lib/estoque-guard";
 import { faturarPedido } from "@/lib/contas-receber";
 import { salvarNaLixeira } from "@/lib/lixeira";
-
-// Lançado dentro das transações quando outra requisição mexeu na minuta no meio
-// do caminho (duplo clique, duas abas). Aborta a transação e vira HTTP 409.
-class ConflictError extends Error {}
 
 const MINUTA_INCLUDE = {
   pedidoVenda: {
@@ -58,69 +54,6 @@ const MINUTA_INCLUDE = {
   },
 } as const;
 
-// ── Auto-conclusão do PedidoVenda ────────────────────────────────────────────
-// Reavalia a conclusão do pedido a partir das minutas ENTREGUE. É BIDIRECIONAL:
-//  • se TODOS os itens têm saldo zero (pedido ≤ entregue) → CONCLUIDO;
-//  • se NÃO está mais tudo entregue e o pedido estava CONCLUIDO (conclusão
-//    automática) → reverte para EM_AGENDAMENTO (ainda há saldo a entregar).
-// Sempre recomputa statusEntrega/statusFinanceiro. Aceita tx ou prisma global —
-// chamar quando uma minuta é entregue, EDITADA ou EXCLUÍDA (o saldo muda).
-async function checkAndConcludePedido(
-  client: Prisma.TransactionClient | typeof prisma,
-  pedidoVendaId: string,
-) {
-  try {
-    const pedido = await client.pedidoVenda.findUnique({
-      where: { id: pedidoVendaId },
-      select: {
-        id: true,
-        status: true,
-        estoqueOrigemEmpresaId: true,
-        itens: {
-          select: {
-            id: true,
-            quantidade: true,
-            minutaItens: {
-              where: { minuta: { status: "ENTREGUE" } },
-              select: { quantidade: true },
-            },
-          },
-        },
-      },
-    });
-
-    if (!pedido) return;
-    // Cancelado/orçamento não mexem; venda à ordem conclui pela compra virtual.
-    if (pedido.status === "CANCELADO" || pedido.status === "ORCAMENTO") return;
-    if (pedido.estoqueOrigemEmpresaId) { await recomputarStatusPedido(client, pedidoVendaId); return; }
-
-    const todosEntregues = pedido.itens.length > 0 && pedido.itens.every((item) => {
-      const qtdPedida   = parseFloat(item.quantidade.toString());
-      const qtdEntregue = item.minutaItens.reduce((sum, mi) => sum + parseFloat(mi.quantidade.toString()), 0);
-      return qtdEntregue >= qtdPedida;
-    });
-
-    if (todosEntregues) {
-      if (pedido.status !== "CONCLUIDO") {
-        const hojeSP = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-        const hoje = new Date(`${hojeSP}T00:00:00.000Z`);
-        await client.pedidoVenda.update({ where: { id: pedidoVendaId }, data: { status: "CONCLUIDO", dataConclusao: hoje } });
-        console.log(`[Minutas] PedidoVenda ${pedidoVendaId} concluído automaticamente.`);
-      }
-    } else if (pedido.status === "CONCLUIDO") {
-      // Reverte a conclusão automática: editaram/excluíram minuta e há saldo a entregar.
-      await client.pedidoVenda.update({ where: { id: pedidoVendaId }, data: { status: "EM_AGENDAMENTO", dataConclusao: null } });
-      console.log(`[Minutas] PedidoVenda ${pedidoVendaId} reaberto (não está mais tudo entregue).`);
-    }
-
-    // Recomputa statusEntrega (PENDENTE/PARCIAL/ENTREGUE) e statusFinanceiro.
-    await recomputarStatusPedido(client, pedidoVendaId);
-  } catch (err) {
-    // Não propaga — a conclusão do pedido é secundária, não deve derrubar o PATCH da minuta
-    console.error("[checkAndConcludePedido]", err);
-  }
-}
-
 // ── GET /api/comercial/minutas/[id] ──────────────────────────────────────────
 export async function GET(_: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireModulo("comercial");
@@ -141,21 +74,30 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
 
 // ── PATCH /api/comercial/minutas/[id] ────────────────────────────────────────
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireModulo("comercial");
+  // Expedição do PDV (pdv.expedicao.editar) só dá saída: muda o status de
+  // minuta de pedido do PDV. Editar itens, motorista etc. continua no Faturamento.
+  const auth = await requireModuloOuPermissao("comercial", "pdv.expedicao.editar");
   if (!auth.ok) return auth.response;
+  const soExpedicao = auth.session.perfil !== "ADMIN" && !hasModulo(await getUserModulos(auth.session.sub), "comercial");
 
   try {
     const body = await req.json();
+    if (soExpedicao && (Object.keys(body ?? {}).some((k) => k !== "status") || !["SAIU_PARA_ENTREGA", "ENTREGUE"].includes(body?.status))) {
+      return NextResponse.json({ error: "A Expedição do PDV só dá saída e confirma a entrega." }, { status: 403 });
+    }
 
     const minuta = await prisma.minuta.findUnique({
       where: { id: params.id },
       include: {
         itens: true,
         localEstoque: { select: { id: true, nome: true } },
-        pedidoVenda: { select: { estoqueOrigemEmpresaId: true, pedidoVendaOrigemId: true } },
+        pedidoVenda: { select: { estoqueOrigemEmpresaId: true, pedidoVendaOrigemId: true, pdvChave: true } },
       },
     });
     if (!minuta) return NextResponse.json({ error: "Minuta não encontrada" }, { status: 404 });
+    if (soExpedicao && !minuta.pedidoVenda?.pdvChave) {
+      return NextResponse.json({ error: "Esta minuta não é de um pedido do PDV." }, { status: 403 });
+    }
 
     // Minuta de um PEDIDO DE ENTREGA de venda à ordem (Tramontin): faz a baixa
     // normal (real) e, ao ENTREGUE, dispara a compra virtual + financeiro na
@@ -212,83 +154,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     // Apenas a ação rápida do detalhe (só `status`). Pela tela de edição (com `itens`)
     // a saída é tratada na reconciliação abaixo, evitando baixa em dobro.
     if (newStatus === "SAIU_PARA_ENTREGA" && !Array.isArray(body.itens)) {
-      // Local agora é resolvido por item (categoria/saldo); o local da minuta é só
-      // fallback. Pode ser null — só falha se algum item não tiver local resolvível.
-      const localEstoqueId = body.localEstoqueId || minuta.localEstoqueId || null;
-
-      await prisma.$transaction(async (tx) => {
-        // Trava a transição: só UMA requisição move PENDENTE→SAIU_PARA_ENTREGA.
-        // Sem isso, duplo clique no "Marcar saída" baixava o estoque duas vezes.
-        const claimed = await tx.minuta.updateMany({
-          where: { id: params.id, status: "PENDENTE" },
-          data:  { status: "SAIU_PARA_ENTREGA" },
-        });
-        if (claimed.count === 0) {
-          throw new ConflictError("A minuta já saiu para entrega (ação duplicada?) — recarregue a página.");
-        }
-
-        // Multiempresa: o estoque movimentado é o da empresa DONA da minuta
-        // (modo grupo permite operar minutas de outra empresa) — lote, número
-        // e movimentações carimbados nela.
-        const year = new Date().getFullYear();
-        const seqMov = await proximaSequenciaDaEmpresa(minuta.empresaId, "MOV");
-        const movNumero = `MOV-${year}-${String(seqMov).padStart(4, "0")}`;
-
-        const lote = await tx.loteMovimentacao.create({
-          data: {
-            empresaId:   minuta.empresaId,
-            numero:      movNumero,
-            tipo:        "SAIDA",
-            documento:   minuta.numero,
-            observacoes: `Saída por minuta ${minuta.numero}`,
-          },
-        });
-
-        // Pré-check do local de saída (mensagem amigável): cada item sai do SEU
-        // local (categoria/saldo); o local da minuta é só fallback.
-        const locaisPorItem = await resolverLocaisSaida(
-          tx, minuta.empresaId, minuta.itens.map((i) => i.itemId), localEstoqueId,
-        );
-        const semLocal = minuta.itens.filter((i) => !(locaisPorItem.get(i.itemId) ?? localEstoqueId));
-        if (semLocal.length > 0) {
-          throw new ConflictError("Não foi possível determinar o local de saída de algum item (sem categoria/saldo). Cadastre o local do produto e tente de novo.");
-        }
-
-        // Baixa UNIFICADA: local por item + hard block de saldo negativo +
-        // movimentos SAIDA com decremento atômico (src/lib/baixa-estoque.ts).
-        const descrs = await tx.item.findMany({
-          where: { id: { in: minuta.itens.map((i) => i.itemId) } },
-          select: { id: true, descricao: true },
-        });
-        const descrDe = new Map(descrs.map((d) => [d.id, d.descricao]));
-        await baixarEstoqueVenda(tx, {
-          empresaId: minuta.empresaId,
-          itens: minuta.itens.map((item) => ({
-            itemId: item.itemId,
-            quantidade: parseFloat(item.quantidade.toString()),
-            pedidoVendaItemId: item.pedidoVendaItemId,
-            unidadeId: item.unidadeId ?? null,
-            descricao: descrDe.get(item.itemId) ?? null,
-          })),
-          fallbackLocalId: localEstoqueId,
-          documento: minuta.numero,
-          observacoes: `Saída por minuta ${minuta.numero}`,
-          loteId: lote.id,
-          permitirSaldoNegativo: body.permitirSaldoNegativo === true,
-        });
-
-        // Update the minuta's localEstoqueId if it was provided in body
-        await tx.minuta.update({
-          where: { id: params.id },
-          data:  { ...updateData, localEstoqueId },
-        });
-      });
+      await darSaidaMinuta(minuta, { permitirSaldoNegativo: body.permitirSaldoNegativo === true, localEstoqueId: body.localEstoqueId || null, updateData });
 
       const updated = await prisma.minuta.findUnique({
         where: { id: params.id },
         include: MINUTA_INCLUDE,
       });
-      await recontabilizarMinuta(params.id).catch(() => {});
       return NextResponse.json({ data: updated });
     }
 
@@ -551,11 +422,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     // para ENTREGUE. Sem isso, duplo clique/duas abas disparavam os gatilhos
     // pós-commit (compra virtual, intragrupo, faturamento) em dobro.
     if (newStatus === "ENTREGUE") {
-      const claimed = await prisma.minuta.updateMany({
-        where: { id: params.id, status: { not: "ENTREGUE" } },
-        data:  updateData as Prisma.MinutaUpdateManyMutationInput,
-      });
-      if (claimed.count === 0) {
+      if (!(await concluirEntregaMinuta(minuta, updateData))) {
         return NextResponse.json(
           { error: "A minuta já foi marcada como entregue (ação duplicada?) — recarregue a página." },
           { status: 409 },
@@ -569,17 +436,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       include: MINUTA_INCLUDE,
     });
 
-    // ── Auto-conclusão do PedidoVenda quando Minuta vai para ENTREGUE ─────────
-    if (newStatus === "ENTREGUE") {
-      await checkAndConcludePedido(prisma, minuta.pedidoVendaId);
-      await espelharEntregaMinuta(params.id); // intragrupo: entrada na compradora
-      if (entregaAOrdem) await gerarCompraVirtualVendaOrdem(params.id); // venda à ordem: compra virtual + financeiro na empresa da venda
-      // Rede de segurança do faturamento (o título nasce na CONFIRMAÇÃO):
-      // garante o CR de pedidos confirmados antes da regra e contabiliza.
-      await faturarPedido(minuta.pedidoVendaId).catch((e) =>
-        console.error(`[Minutas] faturarPedido(${minuta.pedidoVendaId}) falhou:`, e));
-      await contabilizarPedidoVenda(minuta.pedidoVendaId).catch(() => {});
-    } else if (minuta.status === "ENTREGUE" && newStatus) {
+    if (newStatus && newStatus !== "ENTREGUE" && minuta.status === "ENTREGUE") {
       // Saiu de ENTREGUE (ex.: cancelada) → o saldo entregue mudou: reavalia o
       // pedido (pode reverter de Concluído para Em Agendamento).
       await checkAndConcludePedido(prisma, minuta.pedidoVendaId);

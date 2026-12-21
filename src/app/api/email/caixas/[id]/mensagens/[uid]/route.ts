@@ -3,6 +3,7 @@ export const maxDuration = 30;
 import { NextRequest, NextResponse } from "next/server";
 import { requireCaixa, comImap, enderecos, pastaEspecial, erroEmail } from "@/lib/email/caixa";
 import { lerMensagem, htmlComInline } from "@/lib/email/mensagem";
+import { opcaoDescadastro } from "@/lib/email/descadastro";
 
 type Ctx = { params: { id: string; uid: string } };
 
@@ -25,6 +26,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
         messageId: p.messageId ?? null, references: refs,
         html: htmlComInline(p), texto: p.text ?? "",
         estrela: r.flags.has("\\Flagged"),
+        descadastro: (() => { const o = opcaoDescadastro(p); return o ? { metodo: o.metodo } : null; })(),
         anexos: p.attachments
           .map((a, idx) => ({ idx, nome: a.filename || `anexo-${idx + 1}`, tipo: a.contentType, tamanho: a.size, inline: !!a.cid && a.contentDisposition === "inline" }))
           .filter((a) => !a.inline),

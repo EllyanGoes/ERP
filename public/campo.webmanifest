@@ -1,0 +1,17 @@
+{
+  "id": "/campo",
+  "name": "Pátio e entregas",
+  "short_name": "Entregas",
+  "description": "Carregamento, retiradas, estoque e entregas pelo celular",
+  "lang": "pt-BR",
+  "start_url": "/campo",
+  "scope": "/campo",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

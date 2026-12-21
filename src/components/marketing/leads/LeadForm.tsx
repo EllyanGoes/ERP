@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { leadSchema, type LeadFormData } from "@/lib/validations/marketing-lead";
@@ -11,6 +11,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import ComboboxWithCreate, { type ComboboxOption } from "@/components/shared/ComboboxWithCreate";
 import { useCreateFlow } from "@/components/shared/useCreateFlow";
+import { IconeCanal } from "@/components/marketing/ConcorrenteCanais";
+import { formatarTelefone, lerMensagemWhatsapp } from "@/lib/marketing/mensagem-whatsapp";
+import { ClipboardPaste, CheckCircle2 } from "lucide-react";
 
 const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 
@@ -35,6 +38,39 @@ export default function LeadForm() {
   const [campanhas, setCampanhas] = useState<ComboboxOption[]>([]);
   const [etapas, setEtapas] = useState<Etapa[]>([]);
   const [funis, setFunis] = useState<{ id: string; nome: string }[]>([]);
+  const [canais, setCanais] = useState<{ id: string; codigo: string; nome: string; tipo: string; campanhaId: string | null }[]>([]);
+  const [colado, setColado] = useState("");
+  const [lido, setLido] = useState<string | null>(null);
+  // O que o leitor preencheu por último: campo igual a isso ainda pode ser atualizado.
+  const auto = useRef<Record<string, string>>({});
+  const preencher = (campo: "nome" | "telefone" | "observacoes", valor: string) => {
+    const atual = form.getValues(campo) ?? "";
+    if (atual && atual !== auto.current[campo]) return false; // usuário mexeu
+    auto.current[campo] = valor;
+    form.setValue(campo, valor, { shouldValidate: campo === "nome" });
+    return true;
+  };
+
+  // Mensagem copiada do WhatsApp → canal (ref), nome, telefone e observação.
+  function aplicarMensagem(texto: string) {
+    setColado(texto);
+    if (!texto.trim()) { setLido(null); return; }
+    const m = lerMensagemWhatsapp(texto);
+    const achou: string[] = [];
+    const canal = m.ref ? canais.find((c) => c.codigo === m.ref) : null;
+    if (canal) {
+      form.setValue("linkCanalId", canal.id); achou.push(`canal ${canal.nome}`);
+      if (canal.campanhaId && !form.getValues("campanhaId")) form.setValue("campanhaId", canal.campanhaId);
+    } else if (!m.ref && !form.getValues("linkCanalId")) {
+      // Sem ref = chamou direto no número (não veio por link rastreado).
+      const w = canais.find((c) => c.tipo === "WHATSAPP");
+      if (w) { form.setValue("linkCanalId", w.id); achou.push(`canal ${w.nome} (sem ref)`); }
+    }
+    if (m.nome && preencher("nome", m.nome)) achou.push("nome");
+    if (m.telefone && preencher("telefone", formatarTelefone(m.telefone))) achou.push("telefone");
+    if (m.texto) preencher("observacoes", `Primeira mensagem (WhatsApp): ${m.texto}`);
+    setLido(achou.length ? `Preenchido: ${achou.join(", ")}.` : m.ref ? `Código "${m.ref}" não é de nenhum canal desta empresa.` : "Não achei o código do canal na mensagem.");
+  }
 
   const campanhaId = form.watch("campanhaId") ?? "";
 
@@ -54,6 +90,10 @@ export default function LeadForm() {
         }
       })
       .catch(() => {});
+    fetch("/api/marketing/canais/lista")
+      .then((r) => r.json())
+      .then((j) => setCanais(j.data ?? []))
+      .catch(() => {});
     fetch("/api/marketing/funis?limit=100")
       .then((r) => r.json())
       .then((j) => setFunis(j.data ?? []))
@@ -63,7 +103,7 @@ export default function LeadForm() {
 
   const { confirmCreated, dialog } = useCreateFlow({
     entity: "lead",
-    onNew: () => form.reset({ nome: "", etapaId: etapas[0]?.id ?? null }),
+    onNew: () => { form.reset({ nome: "", etapaId: etapas[0]?.id ?? null }); setColado(""); setLido(null); auto.current = {}; },
   });
 
   async function onSubmit(data: LeadFormData) {
@@ -77,7 +117,8 @@ export default function LeadForm() {
       estado: data.estado || null,
       valorEstimado: data.valorEstimado || null,
       campanhaId: data.campanhaId || null,
-      origemLivre: data.campanhaId ? null : data.origemLivre || null,
+      origemLivre: data.campanhaId || data.linkCanalId ? null : data.origemLivre || null,
+      linkCanalId: data.linkCanalId || null,
       funilId: data.funilId || null,
       etapaId: data.etapaId || null,
       observacoes: data.observacoes || null,
@@ -103,6 +144,15 @@ export default function LeadForm() {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 gap-6">
+        {/* ── Veio pelo WhatsApp? ───────────────────────────────────────── */}
+        <div className="rounded-xl border border-dashed border-success/50 bg-success/5 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><ClipboardPaste className="h-4 w-4 text-success" />Veio pelo WhatsApp? Cole a primeira mensagem do cliente</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">O ERP lê o <b>(ref: …)</b> e escolhe o canal sozinho; nome e telefone vêm junto quando a mensagem é copiada com o cabeçalho do WhatsApp.</p>
+          <Textarea value={colado} onChange={(e) => aplicarMensagem(e.target.value)} rows={2} className="mt-2 resize-none border-border bg-card"
+            placeholder="[14:32, 15/12/2026] João: Olá! Vim pela página de vocês e quero fazer um orçamento. (ref: IG-BIO)" />
+          {lido && <p className={`mt-1.5 flex items-center gap-1.5 text-xs ${lido.startsWith("Preenchido") ? "text-success" : "text-warning"}`}>{lido.startsWith("Preenchido") && <CheckCircle2 className="h-3.5 w-3.5" />}{lido}</p>}
+        </div>
+
         {/* ── Identificação ─────────────────────────────────────────────── */}
         <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
           <SectionTitle>Identificação</SectionTitle>
@@ -181,7 +231,22 @@ export default function LeadForm() {
                   <FormMessage />
                 </FormItem>
               )} />
-              {!campanhaId && (
+              <FormField control={form.control} name="linkCanalId" render={({ field }) => (
+                <FormItem>
+                  <FormLabel className={labelCls}>Canal</FormLabel>
+                  <FormControl>
+                    <ComboboxWithCreate
+                      options={canais.map((c) => ({ value: c.id, label: c.nome, render: () => <span className="inline-flex items-center gap-2"><IconeCanal tipo={c.tipo} />{c.nome}</span> }))}
+                      value={field.value ?? ""}
+                      onChange={(v) => field.onChange(v || null)}
+                      placeholder="De onde veio (Marketing › Canais)..."
+                      noneLabel="Sem canal"
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              {!campanhaId && !form.watch("linkCanalId") && (
                 <FormField control={form.control} name="origemLivre" render={({ field }) => (
                   <FormItem>
                     <FormLabel className={labelCls}>Origem livre</FormLabel>

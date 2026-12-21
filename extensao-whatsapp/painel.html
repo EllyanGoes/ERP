@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>PDV no WhatsApp</title>
+  <link rel="stylesheet" href="painel.css">
+</head>
+<body>
+  <header class="topo">
+    <div>
+      <h1>PDV no WhatsApp</h1>
+      <p id="quem" class="mudo"></p>
+    </div>
+    <select id="ambiente" aria-label="ERP"></select>
+  </header>
+
+  <main>
+    <section class="cartao" aria-labelledby="t-contato">
+      <h2 id="t-contato">Conversa aberta</h2>
+      <p id="contato-nome" class="forte">Abra uma conversa no WhatsApp Web.</p>
+      <form id="form-tel" class="linha">
+        <label for="telefone" class="mudo">Telefone</label>
+        <input id="telefone" inputmode="tel" autocomplete="off" placeholder="Telefone com DDD">
+        <button type="submit" class="secundario">Buscar</button>
+      </form>
+      <p id="aviso-tel" class="mudo pequeno"></p>
+    </section>
+
+    <section class="cartao" aria-labelledby="t-busca">
+      <h2 id="t-busca">Buscar cliente</h2>
+      <form id="form-busca" class="linha">
+        <label for="busca" class="sr">Buscar cliente</label>
+        <input id="busca" autocomplete="off" placeholder="Nome, CPF/CNPJ ou telefone">
+        <button type="submit" class="secundario">Buscar</button>
+      </form>
+      <p class="mudo pequeno">Escolha o cadastro para abrir o pedido. Cliente novo: use o botão abaixo e cadastre no PDV.</p>
+    </section>
+
+    <section id="estado" class="cartao" aria-live="polite" hidden></section>
+
+    <section id="bloco-cliente" class="cartao" hidden aria-labelledby="t-cliente">
+      <h2 id="t-cliente">Cliente</h2>
+      <p id="cli-nome" class="forte"></p>
+      <p id="cli-dados" class="mudo pequeno"></p>
+      <p id="cli-inativo" class="alerta pequeno" hidden>Cadastro inativo: só o caixa consegue vender para ele.</p>
+      <p id="cli-aberto" class="pequeno"></p>
+    </section>
+
+    <section id="bloco-outros" class="cartao" hidden aria-labelledby="t-outros">
+      <h2 id="t-outros">É algum destes?</h2>
+      <ul id="outros" class="lista"></ul>
+    </section>
+
+    <section id="bloco-pedidos" class="cartao" hidden aria-labelledby="t-pedidos">
+      <h2 id="t-pedidos">Últimos pedidos</h2>
+      <table>
+        <thead><tr><th scope="col">Pedido</th><th scope="col">Data</th><th scope="col" class="dir">Total</th><th scope="col"><span class="sr">PDF</span></th></tr></thead>
+        <tbody id="pedidos"></tbody>
+      </table>
+    </section>
+
+    <div class="acoes">
+      <button id="fazer-pedido" class="primario" disabled>Fazer pedido ou orçamento no PDV</button>
+      <p id="aviso-pedido" class="mudo pequeno">Abre o PDV com este contato. O orçamento sai de lá, pelo botão Salvar orçamento.</p>
+    </div>
+  </main>
+  <script type="module" src="painel.js"></script>
+</body>
+</html>
