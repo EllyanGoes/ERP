@@ -4,7 +4,7 @@ import type { Metadata, Viewport } from "next";
 import Campo from "@/components/campo/Campo";
 import RecarregaVersaoNova from "@/components/shared/RecarregaVersaoNova";
 
-export const metadata: Metadata = { title: "Pátio e entregas", manifest: "/campo.webmanifest", robots: { index: false, follow: false }, appleWebApp: { capable: true, title: "Entregas" }, icons: { apple: "/icons/apple-touch-icon.png" } };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1d4ed8", viewportFit: "cover" };
+export const metadata: Metadata = { title: "Pátio e entregas", manifest: "/campo.webmanifest", robots: { index: false, follow: false }, appleWebApp: { capable: true, title: "Entregas" }, icons: { icon: "/icons/campo-192.png", apple: "/icons/campo-apple-touch.png" } };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#15803d", viewportFit: "cover" };
 
 export default function CampoPage() { return <div data-campo><RecarregaVersaoNova /><Campo /></div>; }

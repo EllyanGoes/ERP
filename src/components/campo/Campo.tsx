@@ -57,7 +57,7 @@ function Entrar({ aviso, pronto }: { aviso: string; pronto: () => Promise<void> 
   }
   return (
     <main className="flex min-h-[100dvh] flex-col items-center justify-center gap-6 bg-slate-100 p-4 dark:bg-background">
-      <div className="text-center"><div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-700 text-white"><Truck className="h-8 w-8" /></div><h1 className="mt-4 text-2xl font-bold">Pátio e entregas</h1><p className="text-muted-foreground">Estoquista e motorista</p></div>
+      <div className="text-center"><div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-green-700 text-white"><Truck className="h-8 w-8" /></div><h1 className="mt-4 text-2xl font-bold">Pátio e entregas</h1><p className="text-muted-foreground">Estoquista e motorista</p></div>
       <form onSubmit={entrar} className={cn(CARTAO, "w-full max-w-sm space-y-4")}>
         {aviso && <p className="text-sm">{aviso}</p>}
         <label className="block space-y-1 font-semibold">CPF<input inputMode="numeric" autoComplete="username" value={mascara} onChange={(e) => setCpf(e.target.value)} placeholder="000.000.000-00" className={cn(CAIXA, "text-lg font-normal")} /></label>
