@@ -982,7 +982,8 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
       if (!base) { faltou++; continue; }
       const p = tId === padrao ? base : { ...base, ...(tb?.precos[base.id] ?? { preco: base.precoCadastro ?? base.preco, descontoPct: 0 }) };
       // Preço do pedido diferente do de hoje: vale o que foi combinado.
-      const gravado = i.precoUnitario * (1 - i.descontoPct / 100);
+      // Com desconto em R$ no item, descontoPct já é esse desconto: comparar o preço cheio.
+      const gravado = i.desconto > 0 ? i.precoUnitario : i.precoUnitario * (1 - i.descontoPct / 100);
       const preco = Math.abs(gravado - p.preco * (1 - p.descontoPct / 100)) > 0.005 ? Math.round(gravado * 100) / 100 : undefined;
       novas.push({ k: crypto.randomUUID(), produto: p, qtd: virgula(i.quantidade), unidade: 0, desc: i.desconto > 0 ? virgula(i.desconto) : undefined, descPct: false, descPorUn: false, preco, saida: i.saida === "ENTREGA" ? "ENTREGA" : "DEPOSITO", obs: i.observacao || undefined });
     }
