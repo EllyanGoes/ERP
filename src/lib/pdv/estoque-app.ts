@@ -30,7 +30,7 @@ export async function vendidoAEntregar(empresaId: string): Promise<Map<string, n
 
 export async function estoqueDoApp(empresaId: string) {
   const [itens, locais, saldos, vendido] = await Promise.all([
-    db.item.findMany({ where: { ativo: true, OR: [{ vendavel: true }, { categoriaEstoque: { in: ["PRODUTO_ACABADO", "MERCADORIA"] } }] }, orderBy: { descricao: "asc" }, select: { id: true, codigo: true, descricao: true, unidadeMedida: true, categoriaEstoque: true, unidade: { select: { sigla: true } } } }),
+    db.item.findMany({ where: { ativo: true, tipo: { not: "SERVICO" }, OR: [{ vendavel: true }, { categoriaEstoque: { in: ["PRODUTO_ACABADO", "MERCADORIA"] } }] }, orderBy: { descricao: "asc" }, select: { id: true, codigo: true, descricao: true, unidadeMedida: true, categoriaEstoque: true, unidade: { select: { sigla: true } } } }),
     db.localEstoque.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, categoriasAceitas: true } }),
     db.estoqueItem.groupBy({ by: ["itemId", "localEstoqueId"], where: { empresaId, clienteDonoId: null, localEstoque: { ativo: true } }, _sum: { quantidadeAtual: true } }),
     vendidoAEntregar(empresaId),
