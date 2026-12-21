@@ -39,7 +39,13 @@ export async function baixarEstoqueVenda(
     permitirSaldoNegativo?: boolean;
   },
 ): Promise<void> {
-  const { empresaId, itens, fallbackLocalId } = opts;
+  const { empresaId, fallbackLocalId } = opts;
+  if (opts.itens.length === 0) return;
+  // Serviço (taxa de entrega etc.) não tem estoque: não baixa nem cai no hard block.
+  const servicos = new Set(
+    (await tx.item.findMany({ where: { id: { in: Array.from(new Set(opts.itens.map((i) => i.itemId))) }, tipo: "SERVICO" }, select: { id: true } })).map((i) => i.id),
+  );
+  const itens = opts.itens.filter((i) => !servicos.has(i.itemId));
   if (itens.length === 0) return;
 
   const locaisPorItem = await resolverLocaisSaida(tx, empresaId, itens.map((i) => i.itemId), fallbackLocalId);
