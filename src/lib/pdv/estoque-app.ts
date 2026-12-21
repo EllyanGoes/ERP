@@ -30,7 +30,7 @@ export async function vendidoAEntregar(empresaId: string): Promise<Map<string, n
 
 export async function estoqueDoApp(empresaId: string) {
   const [itens, locais, saldos, vendido] = await Promise.all([
-    db.item.findMany({ where: { ativo: true, tipo: { not: "SERVICO" }, OR: [{ vendavel: true }, { categoriaEstoque: { in: ["PRODUTO_ACABADO", "MERCADORIA"] } }] }, orderBy: { descricao: "asc" }, select: { id: true, codigo: true, descricao: true, unidadeMedida: true, categoriaEstoque: true, unidade: { select: { sigla: true } } } }),
+    db.item.findMany({ where: { ativo: true, tipo: { not: "SERVICO" }, OR: [{ vendavel: true }, { categoriaEstoque: { in: ["PRODUTO_ACABADO", "MERCADORIA"] } }] }, orderBy: { descricao: "asc" }, select: { id: true, codigo: true, descricao: true, unidadeMedida: true, categoriaEstoque: true, unidade: { select: { sigla: true } }, itemUnidades: { select: { fatorConversao: true, unidade: { select: { sigla: true } } } } } }),
     db.localEstoque.findMany({ where: { empresaId, ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, categoriasAceitas: true } }),
     db.estoqueItem.groupBy({ by: ["itemId", "localEstoqueId"], where: { empresaId, clienteDonoId: null, localEstoque: { ativo: true } }, _sum: { quantidadeAtual: true } }),
     vendidoAEntregar(empresaId),
@@ -40,7 +40,10 @@ export async function estoqueDoApp(empresaId: string) {
     produtos: itens.map((i) => {
       const meus = saldos.filter((s) => s.itemId === i.id && s.localEstoqueId && n(s._sum.quantidadeAtual) !== 0);
       const patio = r3(meus.reduce((s, x) => s + n(x._sum.quantidadeAtual), 0)), vend = r3(vendido.get(i.id) ?? 0);
-      return { id: i.id, codigo: i.codigo, descricao: i.descricao, un: i.unidade?.sigla ?? i.unidadeMedida, categoria: i.categoriaEstoque as string | null, patio, vendido: vend, disponivel: r3(patio - vend), locais: Object.fromEntries(meus.map((m) => [m.localEstoqueId!, n(m._sum.quantidadeAtual)])) };
+      const un = i.unidade?.sigla ?? i.unidadeMedida;
+      // Unidades para contar: a do estoque (fator 1) e as do cadastro com fator (PLT = peças por palete).
+      const outras = i.itemUnidades.map((u) => ({ sigla: u.unidade.sigla, fator: n(u.fatorConversao) })).filter((u) => u.sigla !== un && u.fator > 0).sort((a, b) => a.fator - b.fator);
+      return { id: i.id, codigo: i.codigo, descricao: i.descricao, un, unidades: [{ sigla: un, fator: 1 }, ...outras], categoria: i.categoriaEstoque as string | null, patio, vendido: vend, disponivel: r3(patio - vend), locais: Object.fromEntries(meus.map((m) => [m.localEstoqueId!, n(m._sum.quantidadeAtual)])) };
     }),
     em: new Date().toISOString(),
   };
