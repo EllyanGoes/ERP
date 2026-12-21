@@ -19,25 +19,25 @@ export const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", {
 export const diaMes = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 export const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-const B = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground disabled:border-border";
+const B = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-[15px] font-semibold transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground disabled:border-border";
 export const AZUL = cn(B, "bg-blue-700 text-white active:bg-blue-800"), VERDE = cn(B, "bg-green-700 text-white active:bg-green-800"), BRANCO = cn(B, "border border-border bg-card active:bg-muted");
-export const CAIXA = "h-12 w-full rounded-xl border border-slate-400 bg-card px-3 text-base focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/30 dark:border-slate-600";
-export const CARTAO = "rounded-2xl border border-border bg-card p-4";
-export const Nota = ({ children }: { children: React.ReactNode }) => <p className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-100">{children}</p>;
-export const Erro = ({ children }: { children: React.ReactNode }) => (children ? <p role="alert" className="rounded-xl bg-red-100 px-4 py-3 text-sm font-semibold text-red-900 dark:bg-red-500/20 dark:text-red-100">{children}</p> : null);
-export const Vazio = ({ children }: { children: React.ReactNode }) => <p className="px-4 py-16 text-center text-muted-foreground">{children}</p>;
-export const Barra = ({ feitos, total }: { feitos: number; total: number }) => <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><div className="h-full bg-green-700 transition-[width]" style={{ width: `${total ? (feitos / total) * 100 : 0}%` }} /></div>;
+export const CAIXA = "h-11 w-full rounded-lg border border-slate-400 bg-card px-3 text-base focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/30 dark:border-slate-600";
+export const CARTAO = "rounded-xl border border-border bg-card p-3";
+export const Nota = ({ children }: { children: React.ReactNode }) => <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-100">{children}</p>;
+export const Erro = ({ children }: { children: React.ReactNode }) => (children ? <p role="alert" className="rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-900 dark:bg-red-500/20 dark:text-red-100">{children}</p> : null);
+export const Vazio = ({ children }: { children: React.ReactNode }) => <p className="px-4 py-10 text-center text-muted-foreground">{children}</p>;
+export const Barra = ({ feitos, total }: { feitos: number; total: number }) => <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><div className="h-full bg-green-700 transition-[width]" style={{ width: `${total ? (feitos / total) * 100 : 0}%` }} /></div>;
 
 /** Uma tela: cabeçalho fixo, conteúdo que rola e o botão principal no polegar. */
 export function Tela({ titulo, sub, voltar, acao, rodape, children }: { titulo: string; sub?: string; voltar?: () => void; acao?: React.ReactNode; rodape?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex min-h-16 items-center gap-1 border-b border-border bg-card px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-        {voltar && <button type="button" aria-label="Voltar" onClick={voltar} className="-ml-3 flex h-12 w-12 items-center justify-center rounded-xl active:bg-muted"><ChevronLeft className="h-6 w-6" /></button>}
-        <div className="min-w-0 flex-1"><h1 className="truncate text-xl font-bold leading-tight">{titulo}</h1>{sub && <p className="truncate text-sm text-muted-foreground">{sub}</p>}</div>{acao}
+      <header className="flex min-h-14 items-center gap-1 border-b border-border bg-card px-3 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]">
+        {voltar && <button type="button" aria-label="Voltar" onClick={voltar} className="-ml-2 flex h-11 w-11 items-center justify-center rounded-xl active:bg-muted"><ChevronLeft className="h-6 w-6" /></button>}
+        <div className="min-w-0 flex-1"><h1 className="truncate text-lg font-bold leading-tight">{titulo}</h1>{sub && <p className="truncate text-sm text-muted-foreground">{sub}</p>}</div>{acao}
       </header>
-      <main className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">{children}</main>
-      {rodape && <div className="flex gap-3 border-t border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] [&>button]:flex-1">{rodape}</div>}
+      <main className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">{children}</main>
+      {rodape && <div className="flex gap-2 border-t border-border bg-card px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [&>button]:flex-1">{rodape}</div>}
     </div>
   );
 }
@@ -49,10 +49,10 @@ export function Quantidade({ valor, mudar, un, maximo, rotulo }: { valor: number
   const por = (v: number) => { const x = r3(Math.max(0, maximo === undefined ? v : Math.min(maximo, v))); ult.current = x; setT(String(x).replace(".", ",")); mudar(x); };
   return (
     <div className="flex items-center gap-2">
-      <button type="button" aria-label={`Menos, ${rotulo}`} onClick={() => por(valor - 1)} className={cn(BRANCO, "w-12 px-0")}><Minus className="h-5 w-5" /></button>
+      <button type="button" aria-label={`Menos, ${rotulo}`} onClick={() => por(valor - 1)} className={cn(BRANCO, "w-11 px-0")}><Minus className="h-5 w-5" /></button>
       <input inputMode="decimal" aria-label={rotulo} value={t} onFocus={(e) => e.target.select()} onBlur={() => por(valor)} onChange={(e) => { const s = e.target.value.replace(/[^0-9.,]/g, ""); setT(s); const v = parseDecimal(s) || 0; const x = maximo === undefined ? v : Math.min(maximo, v); ult.current = x; mudar(x); }}
-        className="h-12 w-28 rounded-xl border-2 border-blue-700 bg-card text-center text-xl font-bold tabular-nums focus:outline-none focus:ring-4 focus:ring-blue-700/30" />
-      <button type="button" aria-label={`Mais, ${rotulo}`} onClick={() => por(valor + 1)} className={cn(BRANCO, "w-12 px-0")}><Plus className="h-5 w-5" /></button>
+        className="h-11 w-24 rounded-lg border-2 border-blue-700 bg-card text-center text-xl font-bold tabular-nums focus:outline-none focus:ring-4 focus:ring-blue-700/30" />
+      <button type="button" aria-label={`Mais, ${rotulo}`} onClick={() => por(valor + 1)} className={cn(BRANCO, "w-11 px-0")}><Plus className="h-5 w-5" /></button>
       <span className="font-semibold">{maximo === undefined ? un : `de ${num(maximo)} ${un}`}</span>
     </div>
   );
@@ -60,7 +60,7 @@ export function Quantidade({ valor, mudar, un, maximo, rotulo }: { valor: number
 
 export function Escolha<T extends string>({ opcoes, valor, mudar, lado = false }: { opcoes: { v: T; t: string; d?: string }[]; valor: T | ""; mudar: (v: T) => void; lado?: boolean }) {
   return <div role="radiogroup" className={lado ? "grid auto-cols-fr grid-flow-col gap-2" : "space-y-2"}>{opcoes.map((o) => (
-    <button key={o.v} type="button" role="radio" aria-checked={valor === o.v} onClick={() => mudar(o.v)} className={cn("flex min-h-12 w-full items-center gap-3 rounded-xl border-2 px-3 py-2 text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-ring", lado && "justify-center text-center", valor === o.v ? "border-blue-700 bg-blue-50 dark:bg-blue-500/20" : "border-border bg-card")}>
+    <button key={o.v} type="button" role="radio" aria-checked={valor === o.v} onClick={() => mudar(o.v)} className={cn("flex min-h-11 w-full items-center gap-3 rounded-lg border-2 px-3 py-1.5 text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-ring", lado && "justify-center text-center", valor === o.v ? "border-blue-700 bg-blue-50 dark:bg-blue-500/20" : "border-border bg-card")}>
       {!lado && <span aria-hidden className={cn("h-5 w-5 shrink-0 rounded-full border-2", valor === o.v ? "border-[6px] border-blue-700" : "border-slate-400")} />}<span className="font-semibold">{o.t}{o.d && <span className="block text-sm font-normal text-muted-foreground">{o.d}</span>}</span></button>))}</div>;
 }
 
@@ -68,7 +68,7 @@ function Mini({ f }: { f: FotoPronta }) {
   const [url, setUrl] = useState("");
   useEffect(() => { const u = URL.createObjectURL(f.blob); setUrl(u); return () => URL.revokeObjectURL(u); }, [f.blob]);
   // eslint-disable-next-line @next/next/no-img-element
-  return url ? <img src={url} alt={f.tipo} className="h-24 w-full rounded-xl object-cover" /> : <div className="h-24 rounded-xl bg-muted" />;
+  return url ? <img src={url} alt={f.tipo} className="h-20 w-full rounded-lg object-cover" /> : <div className="h-20 rounded-lg bg-muted" />;
 }
 /** Fotos só pela câmera, já diminuídas. `tipos` sugere o que fotografar, na ordem. */
 export function Fotografar({ titulo, tipos, fotos, mudar, obrigatoria }: { titulo: string; tipos: string[]; fotos: FotoPronta[]; mudar: (f: FotoPronta[]) => void; obrigatoria: boolean }) {
@@ -77,7 +77,7 @@ export function Fotografar({ titulo, tipos, fotos, mudar, obrigatoria }: { titul
   const [indo, setIndo] = useState(false);
   const prox = tipos.find((t) => !fotos.some((f) => f.tipo === t)) ?? "Outra foto";
   return (
-    <section className={cn(CARTAO, "space-y-3")}>
+    <section className={cn(CARTAO, "space-y-2")}>
       <p className="font-semibold">{titulo}{obrigatoria && <span className="font-normal text-muted-foreground"> (ao menos uma)</span>}</p>
       <input ref={ref} type="file" accept="image/*" capture="environment" className="hidden" onChange={async (e) => {
         const a = e.target.files?.[0]; e.target.value = ""; if (!a) return;
@@ -85,9 +85,9 @@ export function Fotografar({ titulo, tipos, fotos, mudar, obrigatoria }: { titul
         try { mudar([...fotos, { chave: crypto.randomUUID(), tipo: prox, tiradaEm: new Date().toISOString(), blob: await comprimirFoto(a) }]); } catch { setErro("Não consegui usar esta foto. Tire de novo."); }
         setIndo(false);
       }} />
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-2">
         {fotos.map((f) => <figure key={f.chave} className="relative"><Mini f={f} /><figcaption className="mt-1 text-xs text-muted-foreground">{f.tipo}, {hora(f.tiradaEm)}</figcaption><button type="button" aria-label={`Apagar foto: ${f.tipo}`} onClick={() => mudar(fotos.filter((x) => x !== f))} className="absolute right-1 top-1 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white"><Trash2 className="h-4 w-4" /></button></figure>)}
-        {fotos.length < 6 && <button type="button" disabled={indo} onClick={() => ref.current?.click()} className="flex h-24 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-blue-700 bg-blue-50 px-2 text-center text-sm font-semibold text-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-ring dark:bg-blue-500/10 dark:text-blue-200"><Camera className="h-6 w-6" />{indo ? "Guardando…" : prox}</button>}
+        {fotos.length < 6 && <button type="button" disabled={indo} onClick={() => ref.current?.click()} className="flex h-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-blue-700 bg-blue-50 px-2 text-center text-sm font-semibold text-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-ring dark:bg-blue-500/10 dark:text-blue-200"><Camera className="h-6 w-6" />{indo ? "Guardando…" : prox}</button>}
       </div>
       {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
     </section>

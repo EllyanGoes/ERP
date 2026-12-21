@@ -31,11 +31,10 @@ export function CargasParaCarregar({ abrir, acao }: Nav & { acao: React.ReactNod
       <Erro>{erro}</Erro>
       {cargas && !montadas.length && !prontas.length && <Vazio>Nenhuma carga para carregar agora. Quando a loja montar um romaneio, ele aparece aqui.</Vazio>}
       {montadas.map((c) => { const p = kg(c); return (
-        <article key={c.id} className={cn(CARTAO, "space-y-3")}>
-          <div className="flex items-start justify-between gap-2"><div><h2 className="text-lg font-bold">{c.numero}</h2><p className="text-sm text-muted-foreground">{[c.motorista.nome, c.veiculo, c.placa].filter(Boolean).join(" · ")}</p></div><Pilula cor={c.data <= hojeSP() ? "amarelo" : "cinza"}>{saidaPrevista(c)}</Pilula></div>
-          <Barra feitos={c.progresso.feitos} total={c.progresso.total} />
-          <p className="text-sm text-muted-foreground">{c.progresso.feitos} de {c.progresso.total} {c.progresso.total === 1 ? "item carregado" : "itens carregados"}{p ? ` · ${Math.round(p).toLocaleString("pt-BR")} kg` : ""}</p>
-          <button type="button" className={cn(c.progresso.feitos ? AZUL : BRANCO, "w-full")} onClick={() => abrir("carregar", c.id)}>{c.progresso.feitos ? "Continuar" : "Começar"}</button>
+        <article key={c.id} className={cn(CARTAO, "space-y-2")}>
+          <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><h2 className="flex items-center gap-2 font-bold">{c.numero}<Pilula cor={c.data <= hojeSP() ? "amarelo" : "cinza"}>{saidaPrevista(c)}</Pilula></h2><p className="truncate text-sm text-muted-foreground">{[c.motorista.nome, c.placa].filter(Boolean).join(" · ")} · {c.progresso.feitos}/{c.progresso.total} itens{p ? ` · ${Math.round(p).toLocaleString("pt-BR")} kg` : ""}</p></div>
+            <button type="button" className={c.progresso.feitos ? AZUL : BRANCO} onClick={() => abrir("carregar", c.id)}>{c.progresso.feitos ? "Continuar" : "Começar"}</button></div>
+          {c.progresso.feitos > 0 && <Barra feitos={c.progresso.feitos} total={c.progresso.total} />}
         </article>); })}
       {prontas.map((c) => <article key={c.id} className={cn(CARTAO, "flex items-center justify-between gap-2")}><div><h2 className="font-bold">{c.numero}</h2><p className="text-sm text-muted-foreground">{c.motorista.nome}</p></div><Pilula cor="verde">Carregada</Pilula></article>)}
     </Tela>
@@ -84,10 +83,12 @@ export function Carregar({ id, voltar }: { id: string } & Pick<Nav, "voltar">) {
       rodape={<button type="button" disabled={indo || restam.length > 0 || semFoto || itens.every((i) => feito(i) === 0)} className={VERDE} onClick={() => void confirmar()}>{indo ? "Enviando…" : restam.length || semFoto ? `Falta ${[restam.length && `${restam.length} ${restam.length === 1 ? "item" : "itens"}`, semFoto && "1 foto"].filter(Boolean).join(" e ")}` : "Confirmar carregamento"}</button>}>
       {entregas.length > 1 && <p className="text-sm text-muted-foreground">A última entrega entra primeiro no caminhão.</p>}
       {itens.map((i) => { const f = feito(i); return (
-        <article key={i.id} className={cn(CARTAO, "space-y-3", f !== null ? "border-green-600 bg-green-50 dark:bg-green-500/10" : i === atual && "border-2 border-blue-700")}>
-          <div className="flex items-start gap-3">{f !== null && <Check className="mt-0.5 h-5 w-5 shrink-0 text-green-700" />}<div className="min-w-0 flex-1"><h2 className="font-bold">{i.descricao}</h2><p className="text-sm text-muted-foreground">{i.n}ª entrega · {i.e.cliente.nome}</p>{f !== null && f < i.quantidade && <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">Faltaram {num(r3(i.quantidade - f))}. {v.motivo[i.id]}</p>}</div>
-            <div className="text-right"><p className="whitespace-nowrap text-lg font-bold">{num(f ?? i.quantidade)} {i.un}</p>{f !== null && <button type="button" className="min-h-10 px-2 text-sm font-semibold text-blue-700 dark:text-blue-300" onClick={() => marcar(i.id, null)}>Desfazer</button>}</div></div>
-          {f === null && <div className="grid grid-cols-[1fr_2fr] gap-2"><button type="button" className={BRANCO} onClick={() => { setQ(0); setPorque(""); setFalta(i.id); }}>Faltou</button><button type="button" className={i === atual ? AZUL : BRANCO} onClick={() => marcar(i.id, i.quantidade)}>Carreguei {num(i.quantidade)} {i.un}</button></div>}
+        <article key={i.id} className={cn("rounded-xl border bg-card px-3 py-2", f !== null ? "border-green-600 bg-green-50 dark:bg-green-500/10" : i === atual ? "border-2 border-blue-700" : "border-border")}>
+          <h2 className="flex items-start gap-2 font-bold leading-snug">{f !== null && <Check className="mt-0.5 h-5 w-5 shrink-0 text-green-700" />}<span>{num(f ?? i.quantidade)} {i.un} · {i.descricao}</span></h2>
+          <div className="flex items-center gap-2"><p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{i.n}ª entrega · {i.e.cliente.nome}</p>
+            {f !== null ? <button type="button" className="min-h-11 px-2 text-sm font-semibold text-blue-700 dark:text-blue-300" onClick={() => marcar(i.id, null)}>Desfazer</button>
+              : <div className="flex shrink-0 gap-1.5"><button type="button" className={BRANCO} onClick={() => { setQ(0); setPorque(""); setFalta(i.id); }}>Faltou</button><button type="button" aria-label={`Carreguei ${num(i.quantidade)} ${i.un} de ${i.descricao}`} className={i === atual ? AZUL : BRANCO} onClick={() => marcar(i.id, i.quantidade)}>Carreguei</button></div>}</div>
+          {f !== null && f < i.quantidade && <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">Faltaram {num(r3(i.quantidade - f))}. {v.motivo[i.id]}</p>}
         </article>); })}
       <Fotografar titulo="Fotos da carga" tipos={["Material no caminhão", "Carga pronta"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={eu.fotoObrigatoria} />
       {c.faltaNota.length > 0 && <Nota><b>Falta a NF-e do {c.faltaNota.join(", ")}.</b> Pode carregar. O motorista só sai com a nota.</Nota>}
@@ -119,10 +120,11 @@ export function Retiradas({ abrir }: Nav) {
       <Erro>{msg || erro}</Erro>
       {lista && ver.length === 0 && <Vazio>{q ? "Nada encontrado." : "Nenhuma retirada esperando."}</Vazio>}
       {ver.map((p) => (
-        <article key={p.pedidoId} className={cn(CARTAO, "space-y-3")}>
-          <div className="flex items-start justify-between gap-2"><div><h2 className="text-lg font-bold">{p.cliente.nome}</h2><p className="text-sm text-muted-foreground">{p.numero} · vendido em {diaMes(p.vendidoEm)}</p></div><Pilula cor="azul">{p.itens.length} {p.itens.length === 1 ? "item" : "itens"}</Pilula></div>
-          <ul>{p.itens.map((i) => <li key={i.id}>{num(i.saldo)} {i.un} {i.descricao}{i.saldo < i.quantidade && <span className="text-muted-foreground">, de {num(i.quantidade)}</span>}</li>)}</ul>
-          {p.documento.liberado ? <button type="button" className={cn(AZUL, "w-full")} onClick={() => abrir("retirar", p.pedidoId)}>Entregar material</button> : <Nota><b>Falta a NF-e.</b> Peça à loja para emitir antes de entregar.</Nota>}
+        <article key={p.pedidoId} className={cn(CARTAO, "space-y-1.5")}>
+          <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><h2 className="truncate font-bold">{p.cliente.nome}</h2><p className="text-sm text-muted-foreground">{p.numero} · {diaMes(p.vendidoEm)}</p></div>
+            {p.documento.liberado && <button type="button" className={AZUL} onClick={() => abrir("retirar", p.pedidoId)}>Entregar</button>}</div>
+          <p className="text-sm">{p.itens.map((i) => `${num(i.saldo)} ${i.un} ${i.descricao}${i.saldo < i.quantidade ? ` (de ${num(i.quantidade)})` : ""}`).join(" · ")}</p>
+          {!p.documento.liberado && <Nota><b>Falta a NF-e.</b> Peça à loja para emitir antes de entregar.</Nota>}
         </article>))}
       {lendo && <LeitorQR titulo="Aponte para o código do vale" onLer={leu} onFechar={() => setLendo(false)} />}
     </Tela>
