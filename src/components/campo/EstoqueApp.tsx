@@ -117,26 +117,29 @@ function Corrigir({ e, voltar }: { e: Entrada; voltar: () => void }) {
 }
 
 type Conferido = { itemId: string; descricao: string; un: string; contado: number; sistema: number; diferenca: number };
-type Contagem = { q: number; em: string; u?: string; qu?: number };
+type Contagem = { q: number; em: string; u?: string; qu?: number; soltas?: number };
 const unidadesDe = (p: Produto) => (p.unidades?.length ? p.unidades : [{ sigla: p.un, fator: 1 }]);
 // Começa pelo palete quando o produto tem: é assim que se conta no pátio.
 const unidadeInicial = (p: Produto, c?: Contagem) => unidadesDe(p).find((u) => u.sigla === c?.u) ?? unidadesDe(p).find((u) => /^PLT$|palete/i.test(u.sigla)) ?? unidadesDe(p)[0];
-const comoContou = (p: Produto, c: Contagem) => (c.u && c.u !== p.un ? `${num(c.qu ?? 0)} ${c.u}` : `${num(c.q)} ${p.un}`);
+const comoContou = (p: Produto, c: Contagem) => (c.u && c.u !== p.un ? `${num(c.qu ?? 0)} ${c.u}${c.soltas ? ` + ${num(c.soltas)} ${p.un}` : ""}` : `${num(c.q)} ${p.un}`);
 
 function Contar({ p, c, salvar }: { p: Produto; c?: Contagem; salvar: (c: Contagem) => void }) {
   const us = unidadesDe(p);
   const [u, setU] = useState(() => unidadeInicial(p, c));
   const [q, setQ] = useState(() => (c ? (c.u && c.u !== p.un ? c.qu ?? 0 : c.q) : 0));
-  const base = r3(q * u.fator);
+  const [soltas, setSoltas] = useState(() => c?.soltas ?? 0);
+  const inteira = u.fator === 1, base = r3(q * u.fator + (inteira ? 0 : soltas));
   return (
     <article className={cn(CARTAO, "space-y-3 border-2 border-blue-700")}>
       <div><h2 className="font-bold">{p.descricao}</h2><p className="text-sm text-muted-foreground">Quantos você contou?</p></div>
       {us.length > 1 && <div role="group" aria-label="Unidade da contagem" className="flex gap-2">{us.map((x) => (
-        <button key={x.sigla} type="button" aria-pressed={x.sigla === u.sigla} onClick={() => { setU(x); setQ(0); }} className={cn("min-h-11 flex-1 rounded-lg border-2 px-2 font-bold", x.sigla === u.sigla ? "border-blue-700 bg-blue-50 text-blue-800 dark:bg-blue-500/15 dark:text-blue-200" : "border-border bg-card")}>
+        <button key={x.sigla} type="button" aria-pressed={x.sigla === u.sigla} onClick={() => { setU(x); setQ(0); setSoltas(0); }} className={cn("min-h-11 flex-1 rounded-lg border-2 px-2 font-bold", x.sigla === u.sigla ? "border-blue-700 bg-blue-50 text-blue-800 dark:bg-blue-500/15 dark:text-blue-200" : "border-border bg-card")}>
           {x.sigla}{x.fator !== 1 && <span className="block text-xs font-normal text-muted-foreground">{num(x.fator)} {p.un}</span>}</button>))}</div>}
       <Quantidade key={`${p.id}-${u.sigla}`} valor={q} mudar={setQ} un={u.sigla} rotulo={`Contado de ${p.descricao}`} />
-      {u.fator !== 1 && <p className="text-sm">= <b>{num(base)} {p.un}</b> <span className="text-muted-foreground">({num(q)} × {num(u.fator)})</span></p>}
-      <button type="button" className={cn(AZUL, "w-full")} onClick={() => salvar({ q: base, em: new Date().toISOString(), u: u.sigla, qu: q })}>Confirmar contagem</button>
+      {!inteira && <><p className="text-sm font-semibold">Mais as soltas <span className="font-normal text-muted-foreground">fora dos {u.sigla}</span></p>
+        <Quantidade key={`${p.id}-soltas`} valor={soltas} mudar={setSoltas} un={p.un} rotulo={`Soltas de ${p.descricao}`} />
+        <p className="text-sm">Total <b>{num(base)} {p.un}</b> <span className="text-muted-foreground">({num(q)} × {num(u.fator)}{soltas ? ` + ${num(soltas)}` : ""})</span></p></>}
+      <button type="button" className={cn(AZUL, "w-full")} onClick={() => salvar({ q: base, em: new Date().toISOString(), u: u.sigla, qu: q, soltas: inteira ? 0 : soltas })}>Confirmar contagem</button>
     </article>
   );
 }
