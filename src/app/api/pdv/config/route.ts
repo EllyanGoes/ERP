@@ -29,6 +29,8 @@ const schema = z.object({
   appEstoquista: z.boolean().default(true),
   appMotorista: z.boolean().default(true),
   fotoObrigatoria: z.boolean().default(true),
+  financeiroNoErp: z.boolean().default(false),
+  notaNoErp: z.boolean().default(false),
   tabelaPrecoId: z.string().min(1).nullable(),
   condicaoVistaId: z.string().min(1, "Escolha a condição à vista"),
   condicaoPrazoId: z.string().min(1).nullable(),

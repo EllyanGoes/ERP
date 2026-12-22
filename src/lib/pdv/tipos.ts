@@ -89,6 +89,10 @@ export type PdvDados = {
   tabelas?: { id: string; nome: string; atualizadaEm?: string; precos: Record<string, { preco: number; descontoPct: number }> }[];
   configurado: boolean;
   permitePrazo: boolean;
+  /** Caixa e títulos no ERP. Desligado: o pedido confirma direto e o pagamento é no outro sistema. */
+  financeiroNoErp?: boolean;
+  /** NF-e emitida pelo ERP. Desligado: a nota é do outro sistema e não segura a saída. */
+  notaNoErp?: boolean;
   /** Condição que o pedido abre ("A combinar", sem vencimento). */
   condicaoCombinarId?: string | null;
   /** "Receber na entrega": o motorista recebe do cliente. */

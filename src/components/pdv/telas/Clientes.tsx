@@ -24,7 +24,7 @@ type Ficha = {
 };
 const dia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "UTC" });
 
-export default function Clientes({ noPrograma = false }: { noPrograma?: boolean }) {
+export default function Clientes({ noPrograma = false, semFinanceiro = false }: { noPrograma?: boolean; /** financeiro em outro sistema: sem crédito nem em aberto */ semFinanceiro?: boolean }) {
   useTabTitle("Clientes");
   const { user } = useSession();
   const [q, setQ] = useState("");
@@ -60,10 +60,10 @@ export default function Clientes({ noPrograma = false }: { noPrograma?: boolean 
         breadcrumbs={[{ label: "PDV" }, { label: "Clientes" }]}
         action={temChave(user, "pdv.clientes.inserir") && <Button onClick={() => setNovo(true)}><UserPlus className="mr-1 h-4 w-4" />Novo cliente</Button>} />}
       <div className={cn("flex flex-wrap items-center gap-2 pb-4", noPrograma ? "px-4 pt-4 sm:px-6" : "px-8")}>
-        {([["todos", "Todos os clientes"], ["aberto", "Em aberto"]] as const).map(([v, r]) => <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)} className={cn("min-h-11 rounded-lg px-4 text-sm font-semibold", ver === v ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "hover:bg-muted")}>{r}</button>)}
+        {(semFinanceiro ? [["todos", "Todos os clientes"]] as const : [["todos", "Todos os clientes"], ["aberto", "Em aberto"]] as const).map(([v, r]) => <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)} className={cn("min-h-11 rounded-lg px-4 text-sm font-semibold", ver === v ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "hover:bg-muted")}>{r}</button>)}
         <div className="flex-1" />{noPrograma && temChave(user, "pdv.clientes.inserir") && <Button onClick={() => setNovo(true)}><UserPlus className="mr-1 h-4 w-4" />Novo cliente</Button>}
       </div>
-      {ver === "aberto" && <div className={noPrograma ? "px-4 pb-8 sm:px-6" : "px-8 pb-8"}><EmAberto podeAcertar={temChave(user, "pdv.caixa.inserir") || temChave(user, "pdv.gerente.editar")} /></div>}
+      {ver === "aberto" && !semFinanceiro && <div className={noPrograma ? "px-4 pb-8 sm:px-6" : "px-8 pb-8"}><EmAberto podeAcertar={temChave(user, "pdv.caixa.inserir") || temChave(user, "pdv.gerente.editar")} /></div>}
       {erro && <p role="alert" className="mx-8 mb-4 rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
       {guardado && ver === "todos" && <div className="mx-8 mb-4"><Guardado quando={guardado} /></div>}
       {aviso && <p role="status" className="mx-8 mb-4 rounded-lg bg-info/10 px-4 py-3 text-sm text-foreground">{aviso}</p>}
@@ -78,7 +78,7 @@ export default function Clientes({ noPrograma = false }: { noPrograma?: boolean 
             {clientes?.map((c) => (
               <button key={c.id} type="button" onClick={() => { setAviso(""); void abrir(c.id); }} className={cn("flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted", sel === c.id && "bg-info/10")}>
                 <span className="min-w-0"><span className="block truncate text-sm font-medium">{c.nome}</span>{c.doc && <span className="text-xs text-muted-foreground">{c.doc}</span>}</span>
-                {c.saldo > 0 && <span className="whitespace-nowrap text-right text-sm font-bold tabular-nums">{formatBRL(c.saldo)}<span className="block text-xs font-normal text-muted-foreground">crédito</span></span>}
+                {c.saldo > 0 && !semFinanceiro && <span className="whitespace-nowrap text-right text-sm font-bold tabular-nums">{formatBRL(c.saldo)}<span className="block text-xs font-normal text-muted-foreground">crédito</span></span>}
               </button>
             ))}
             {clientes?.length === 50 && <p className="px-4 py-3 text-xs text-muted-foreground">Mostrando 50. Busque pelo nome para achar os outros.</p>}
@@ -98,15 +98,15 @@ export default function Clientes({ noPrograma = false }: { noPrograma?: boolean 
                 <div><dt className="text-sm text-muted-foreground">Compras</dt><dd className="text-xl font-bold tabular-nums">{ficha.compras}</dd></div>
                 <div><dt className="text-sm text-muted-foreground">Total comprado</dt><dd className="text-xl font-bold tabular-nums">{formatBRL(ficha.totalComprado)}</dd></div>
                 <div><dt className="text-sm text-muted-foreground">Última compra</dt><dd className="text-xl font-bold tabular-nums">{ficha.ultimaCompra ? dia(ficha.ultimaCompra) : "Nunca"}</dd></div>
-                <div><dt className="text-sm text-muted-foreground">Deve à loja</dt><dd className="text-xl font-bold tabular-nums">{formatBRL(ficha.emAberto)}{ficha.vencido > 0 && <span className="block text-sm font-semibold text-danger">{formatBRL(ficha.vencido)} vencido</span>}</dd></div>
+                {!semFinanceiro && <div><dt className="text-sm text-muted-foreground">Deve à loja</dt><dd className="text-xl font-bold tabular-nums">{formatBRL(ficha.emAberto)}{ficha.vencido > 0 && <span className="block text-sm font-semibold text-danger">{formatBRL(ficha.vencido)} vencido</span>}</dd></div>}
               </dl>
-              {temChave(user, "pdv.creditos.ver") && (
+              {!semFinanceiro && temChave(user, "pdv.creditos.ver") && (
                 <div role="group" aria-label="Ver" className="flex gap-2">
                   <Button size="sm" variant={aba === "compras" ? "default" : "outline"} aria-pressed={aba === "compras"} onClick={() => setAba("compras")}>Compras</Button>
                   <Button size="sm" variant={aba === "credito" ? "default" : "outline"} aria-pressed={aba === "credito"} onClick={() => setAba("credito")}>Crédito</Button>
                 </div>
               )}
-              {aba === "credito" && temChave(user, "pdv.creditos.ver")
+              {aba === "credito" && !semFinanceiro && temChave(user, "pdv.creditos.ver")
                 ? <CreditoDoCliente key={ficha.id} clienteId={ficha.id} aoMudar={() => { void listar(); void abrir(ficha.id); }} />
                 : ficha.pedidos.length === 0 ? <p className="text-muted-foreground">Nenhuma compra nesta loja ainda.</p> : (
                   <ul className="divide-y divide-border border-y border-border">

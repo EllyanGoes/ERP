@@ -55,7 +55,8 @@ import Clientes from "./telas/Clientes";
 import EstoqueTela from "./telas/Estoque";
 import Fiscal from "./telas/Fiscal";
 import TabelaPrecos from "./telas/TabelaPrecos";
-import { FileText, MessageCircle, Monitor, PackageSearch, Pencil, Plus, Receipt, Settings, Tag, Trash2, Truck, Users, X, type LucideIcon } from "lucide-react";
+import Motoristas from "./telas/Motoristas";
+import { Car, FileText, MessageCircle, Monitor, PackageSearch, Pencil, Plus, Receipt, Settings, Tag, Trash2, Truck, Users, X, type LucideIcon } from "lucide-react";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 
 type Rede = "verificando" | "conectado" | "offline" | "login";
@@ -81,17 +82,19 @@ type Linha = {
 type PedidoWa = { conversaId: string; nome: string | null; telefone: string; clienteId: string | null };
 
 // "venda" é a lista de pedidos; "novo" é a inclusão (a tela do pedido).
-type Nome = "whatsapp" | "venda" | "novo" | "expedicao" | "caixa" | "fiscal" | "estoque" | "precos" | "clientes" | "aparelho";
+type Nome = "whatsapp" | "venda" | "novo" | "expedicao" | "caixa" | "fiscal" | "estoque" | "precos" | "clientes" | "motoristas" | "aparelho";
 type Tela = { t: Nome } | { t: "salvo"; pedido: PdvPedidoLocal };
-const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permissoes?: string[] }[] = [
-  { t: "whatsapp", rotulo: "WhatsApp", icone: MessageCircle, permissoes: ["pdv.whatsapp.ver"] },
-  { t: "venda", rotulo: "Pedido de venda", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"] },
-  { t: "expedicao", rotulo: "Expedição", icone: Truck, permissoes: ["pdv.expedicao.ver"] },
-  { t: "caixa", rotulo: "Caixa", icone: Receipt, tecla: "F3", permissoes: ["pdv.caixa.inserir"] },
-  { t: "fiscal", rotulo: "Fiscal", icone: FileText, permissoes: ["fiscal"] },
-  { t: "estoque", rotulo: "Estoque", icone: PackageSearch, permissoes: ["pdv.estoque.ver"] },
-  { t: "precos", rotulo: "Tabela de preços", icone: Tag, permissoes: ["pdv.vendas.inserir", "comercial"] },
-  { t: "clientes", rotulo: "Clientes", icone: Users, permissoes: ["pdv.clientes.ver"] },
+// Dois grupos: Vendas (vender e registrar) e Expedição (fazer o material sair).
+const MENU: { t: Nome; rotulo: string; icone: LucideIcon; tecla?: string; permissoes?: string[]; grupo: "Vendas" | "Expedição" | "Financeiro" }[] = [
+  { t: "whatsapp", rotulo: "WhatsApp", icone: MessageCircle, permissoes: ["pdv.whatsapp.ver"], grupo: "Vendas" },
+  { t: "venda", rotulo: "Pedido de venda", icone: Monitor, tecla: "F2", permissoes: ["pdv.vendas.inserir"], grupo: "Vendas" },
+  { t: "clientes", rotulo: "Clientes", icone: Users, permissoes: ["pdv.clientes.ver"], grupo: "Vendas" },
+  { t: "precos", rotulo: "Tabelas de preço", icone: Tag, permissoes: ["pdv.vendas.inserir", "comercial"], grupo: "Vendas" },
+  { t: "expedicao", rotulo: "Expedição", icone: Truck, permissoes: ["pdv.expedicao.ver"], grupo: "Expedição" },
+  { t: "motoristas", rotulo: "Motoristas", icone: Car, permissoes: ["pdv.expedicao.ver"], grupo: "Expedição" },
+  { t: "estoque", rotulo: "Estoque", icone: PackageSearch, permissoes: ["pdv.estoque.ver"], grupo: "Expedição" },
+  { t: "caixa", rotulo: "Caixa", icone: Receipt, tecla: "F3", permissoes: ["pdv.caixa.inserir"], grupo: "Financeiro" },
+  { t: "fiscal", rotulo: "Fiscal", icone: FileText, permissoes: ["fiscal"], grupo: "Financeiro" },
 ];
 
 const SAIDAS: { value: PdvSaida; label: string }[] = [
@@ -391,7 +394,9 @@ export default function Balcao() {
     canAccess: (m: string) => !!usuario && (usuario.perfil === "ADMIN" || usuario.modulos.some((x) => x === "*" || x === m || x.startsWith(m + "."))),
   }), [usuario]);
   // Aparelho que ainda não atualizou não sabe quem é o usuário: só vende, como antes.
-  const menu = useMemo(() => MENU.filter((m) => !m.permissoes || (usuario ? m.permissoes.some((p) => temChave(usuario, p)) : m.t === "venda" || (m.t === "caixa" && !!cx))), [usuario, cx]);
+  // Sem financeiro e sem nota no ERP: o Caixa e o Fiscal saem do menu.
+  const semFin = !!dados && !dados.financeiroNoErp, semNota = !!dados && !dados.notaNoErp;
+  const menu = useMemo(() => MENU.filter((m) => !(semFin && m.t === "caixa") && !(semNota && m.t === "fiscal") && (!m.permissoes || (usuario ? m.permissoes.some((p) => temChave(usuario, p)) : m.t === "venda" || (m.t === "caixa" && !!cx)))), [usuario, cx, semFin, semNota]);
   // Quem não vende começa no caixa; quem perdeu uma permissão sai da tela dela.
   const vende = menu.some((m) => m.t === "venda");
   const atual: Tela = tela.t === "salvo" || tela.t === "aparelho" || (tela.t === "novo" && vende) || menu.some((m) => m.t === tela.t) ? tela : { t: (menu.find((m) => m.t !== "whatsapp") ?? menu[0]).t };
@@ -523,10 +528,11 @@ export default function Balcao() {
           </div>
         )}
         {abertas.has("expedicao") && <div className={atual.t === "expedicao" ? "contents" : "hidden"}><Expedicao noPrograma /></div>}
-        {abertas.has("clientes") && <div className={atual.t === "clientes" ? "contents" : "hidden"}><Clientes noPrograma /></div>}
+        {abertas.has("clientes") && <div className={atual.t === "clientes" ? "contents" : "hidden"}><Clientes noPrograma semFinanceiro={semFin} /></div>}
         {abertas.has("estoque") && <div className={atual.t === "estoque" ? "contents" : "hidden"}><EstoqueTela noPrograma /></div>}
         {abertas.has("fiscal") && <div className={atual.t === "fiscal" ? "contents" : "hidden"}><Fiscal admin={usuario?.perfil === "ADMIN"} gerente={temChave(usuario, "pdv.gerente.editar")} /></div>}
         {abertas.has("precos") && <div className={atual.t === "precos" ? "contents" : "hidden"}><TabelaPrecos dados={dados} /></div>}
+        {atual.t === "motoristas" && <Motoristas />}
         {verErp && <AbrirPedido id={verErp} feito={() => setVerErp(null)} />}
         {atual.t === "aparelho" && <EsteAparelho dados={dados} historico={historico} pendentes={pendentes + caixaPendente} conectado={rede === "conectado"} instalacao={instalacao} atualizar={atualizarTudo} />}
         {atual.t === "salvo" && (
@@ -553,10 +559,13 @@ export default function Balcao() {
           {/* Barra de ícones (como nos ERPs de balcão): um botão por processo. */}
           {dados && pronto && (
             <nav aria-label="PDV" className="flex gap-1 overflow-x-auto border-l border-border pl-3">
-              {menu.map((m) => {
+              {menu.map((m, k) => {
                 const on = atual.t === m.t || ((atual.t === "salvo" || atual.t === "novo") && m.t === "venda");
+                const novoGrupo = k === 0 || menu[k - 1].grupo !== m.grupo;
                 return (
-                  <button key={m.t} type="button" aria-current={on ? "page" : undefined} title={m.tecla ? `${m.rotulo} (${m.tecla})` : m.rotulo}
+                  <span key={m.t} className={cn("flex shrink-0 items-stretch gap-1", novoGrupo && k > 0 && "ml-2 border-l border-border pl-3")}>
+                  {novoGrupo && <span aria-hidden className="flex items-center text-[10px] font-semibold uppercase tracking-wide text-muted-foreground [writing-mode:vertical-rl] rotate-180">{m.grupo}</span>}
+                  <button type="button" aria-current={on ? "page" : undefined} title={m.tecla ? `${m.rotulo} (${m.tecla})` : m.rotulo}
                     onClick={() => setTela({ t: m.t })}
                     className={cn("flex w-24 shrink-0 flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       on ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "text-foreground hover:bg-muted")}>
@@ -564,6 +573,7 @@ export default function Balcao() {
                     <span className="whitespace-nowrap">{m.rotulo}</span>
                     <span className="h-3 text-[10px] font-normal leading-3 text-muted-foreground">{m.tecla ?? ""}</span>
                   </button>
+                  </span>
                 );
               })}
             </nav>
@@ -851,7 +861,9 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
   // O cliente cadastrado sem internet chegou ao ERP no meio desta venda.
   const apelido = dados.apelidos?.[clienteId];
   useEffect(() => { if (apelido) setClienteId(apelido); }, [apelido]);
-  const prazo = condicao?.prazo ?? false;
+  // Financeiro em outro sistema: todo pedido é confirmado direto, sem caixa nem nota aqui.
+  const semFin = !dados.financeiroNoErp;
+  const prazo = semFin || (condicao?.prazo ?? false);
   const consumidor = clienteId === CONSUMIDOR_FINAL_ID;
   const cpfNota = consumidor ? soDigitos(cpfTxt) : "";
   const tipos = prazo ? TIPOS_PRAZO : TIPOS_VISTA;
@@ -873,14 +885,15 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
     linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos." :
     faltaTransporte ? faltaTransporte :
     avisoDesconto ? avisoDesconto :
-    prazo && consumidor ? "Para vender a prazo, escolha um cliente cadastrado." :
-    prazo && ehClienteNovo(clienteId) ? "Este cliente ainda não chegou ao ERP. A prazo, só depois que a internet voltar." :
+    !semFin && prazo && consumidor ? "Para vender a prazo, escolha um cliente cadastrado." :
+    !semFin && prazo && ehClienteNovo(clienteId) ? "Este cliente ainda não chegou ao ERP. A prazo, só depois que a internet voltar." :
     temEntrega && consumidor ? "Para entregar, escolha um cliente cadastrado (com endereço)." :
     naEntrega && !temEntrega ? "Receber na entrega só vale com item para entrega." :
     cpfNota && !documentoValido(cpfNota) ? "CPF ou CNPJ da nota inválido." :
-    nota === "NFE" && prazo && consumidor ? "NF-e exige cliente cadastrado." : "";
+    !semFin && nota === "NFE" && prazo && consumidor ? "NF-e exige cliente cadastrado." : "";
   const podeSalvar = linhas.length > 0 && !falta && !salvando;
-  const retLinhas = alterando ? [] : linhas.filter((l) => l.saida !== "ENTREGA");
+  // Quanto sai e quando sai é decidido na Expedição (Saldo pendente › Liberar).
+  const retLinhas: Linha[] = [];
   const liberarDe = (l: Linha) => (l.saida === "ENTREGA" || alterando ? undefined : retirada === "TUDO" ? qtdBase(l) : retirada === "DEPOIS" ? 0 : Math.min(qtdBase(l), Math.max(0, parseDecimal(retQtd[l.k] ?? "") || 0)));
   const faltaRetirada = !retLinhas.length ? "" : !retirada ? "Diga quanto o cliente retira agora." : retirada === "PARTE" && retLinhas.every((l) => !(liberarDe(l)! > 0)) ? "Diga quanto sai agora em algum produto, ou escolha Depois." : "";
 
@@ -1227,7 +1240,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
               <SelectMenu value={String(condicaoIdx)} title="Condição de pagamento" triggerClassName="h-12 w-full rounded-lg text-base"
                 options={condicoes.map((c, i) => ({ value: String(i), label: c.nome }))} onChange={(v) => { setCondicaoEsc(Number(v)); setForma(""); setUsaCredito(false); setCreditoTxt(""); }} />
               <p className="mt-1.5"><span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", prazo ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200" : "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200")}>
-                {!prazo ? "Vai para o caixa" : naEntrega ? "Fatura direto, o motorista recebe" : "Fatura direto, sem caixa"}</span></p>
+                {semFin ? "Só informação: o financeiro é no outro sistema" : !prazo ? "Vai para o caixa" : naEntrega ? "Fatura direto, o motorista recebe" : "Fatura direto, sem caixa"}</span></p>
             </div>
           </div>
         </div>
@@ -1296,27 +1309,28 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
               : linhas.some((l) => qtdBase(l) <= 0) ? "Informe a quantidade de todos os produtos."
               : faltaTransporte ? faltaTransporte
               : temEntrega && consumidor ? "Para entregar, escolha um cliente cadastrado (com endereço)." : "";
-            setErro(antes || (prazo && consumidor ? "Para vender a prazo, escolha um cliente cadastrado. Ou troque a condição para À vista." : ""));
-            if (antes || (prazo && consumidor)) { if (faltaTransporte) { setAbaPedido("itens"); setTimeout(() => document.getElementById("entrega")?.scrollIntoView({ block: "center" }), 0); } else if (prazo && consumidor) document.getElementById("trocar-cliente")?.focus(); else if (temEntrega && consumidor) document.getElementById("trocar-cliente")?.focus(); return; }
+            setErro(antes || (!semFin && prazo && consumidor ? "Para vender a prazo, escolha um cliente cadastrado. Ou troque a condição para À vista." : ""));
+            if (antes || (!semFin && prazo && consumidor)) { if (faltaTransporte) { setAbaPedido("itens"); setTimeout(() => document.getElementById("entrega")?.scrollIntoView({ block: "center" }), 0); } else if (prazo && consumidor) document.getElementById("trocar-cliente")?.focus(); else if (temEntrega && consumidor) document.getElementById("trocar-cliente")?.focus(); return; }
             setFinalizando(true);
           }} className={cn(PRIMARIO, "min-h-14 min-w-64 text-lg")}>
-          {alterando ? "Salvar alteração" : prazo ? "Faturar" : "Finalizar pedido"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
+          {alterando ? "Salvar alteração" : semFin ? "Confirmar pedido" : prazo ? "Faturar" : "Finalizar pedido"}<kbd className="ml-2 hidden text-sm font-normal opacity-80 lg:inline">F10</kbd>
         </button>
         {!dados.configurado && <p className="w-full text-sm text-amber-800 dark:text-amber-200">O gerente precisa configurar o PDV (ERP › PDV › Configuração do PDV).</p>}
       </div>
 
       {finalizando && (
-        <Popup titulo={alterando ? `Alterar pedido ${alterando.numero}` : `${prazo ? "Faturar" : "Finalizar"} pedido ${numeroPrevisto}`} descricao={cliente?.nome ?? "Consumidor final"} largura="max-w-2xl"
+        <Popup titulo={alterando ? `Alterar pedido ${alterando.numero}` : `${semFin ? "Confirmar" : prazo ? "Faturar" : "Finalizar"} pedido ${numeroPrevisto}`} descricao={cliente?.nome ?? "Consumidor final"} largura="max-w-2xl"
           fechar={() => { setFinalizando(false); setErro(""); if (sobra === "PERGUNTAR") setSobra(""); }}>
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-blue-50 px-5 py-4 dark:bg-blue-500/10">
               <div><p className="text-sm text-muted-foreground">Total do pedido</p><p className="text-3xl font-bold tabular-nums tracking-tight">{formatBRL(total)}</p>
                 {alterando && round2(alterando.print.valorTotal) !== total && <p className="text-sm text-muted-foreground">Antes: {formatBRL(alterando.print.valorTotal)}</p>}</div>
-              <div className="text-right"><p className="font-semibold">{condicao?.nome}</p><p className="text-sm text-muted-foreground">{!prazo ? "Vai para o caixa" : naEntrega ? "O motorista recebe do cliente" : "Fatura direto, sem caixa"}</p></div>
+              <div className="text-right"><p className="font-semibold">{condicao?.nome}</p><p className="text-sm text-muted-foreground">{semFin ? "Vai para Expedição › Saldo pendente" : !prazo ? "Vai para o caixa" : naEntrega ? "O motorista recebe do cliente" : "Fatura direto, sem caixa"}</p></div>
             </div>
 
-            {prazo && !!condicao?.id && condicao.id === dados.condicaoCombinarId && <p className="text-sm"><span className="font-semibold">Sem data de vencimento.</span> <span className="text-muted-foreground">O valor entra em Contas a Receber, em &quot;Sem vencimento&quot;, até o acerto com o cliente.</span></p>}
-            {prazo && naEntrega && <p className="text-sm text-muted-foreground">O valor entra no caixa depois que o motorista voltar e o dinheiro for conferido. Se o cliente pagar menos, o resto fica em aberto.</p>}
+            {semFin && <p className="rounded-lg bg-blue-50 px-4 py-3 text-sm text-blue-950 dark:bg-blue-500/10 dark:text-blue-100">O pedido vai para <b>Expedição › Saldo pendente</b>. Quanto sai e quando sai é decidido lá, na hora de liberar a minuta. Pagamento e nota ficam no outro sistema.</p>}
+            {!semFin && prazo && !!condicao?.id && condicao.id === dados.condicaoCombinarId && <p className="text-sm"><span className="font-semibold">Sem data de vencimento.</span> <span className="text-muted-foreground">O valor entra em Contas a Receber, em &quot;Sem vencimento&quot;, até o acerto com o cliente.</span></p>}
+            {!semFin && prazo && naEntrega && <p className="text-sm text-muted-foreground">O valor entra no caixa depois que o motorista voltar e o dinheiro for conferido. Se o cliente pagar menos, o resto fica em aberto.</p>}
 
             <div className="grid gap-4 sm:grid-cols-2">
               {limitePct > 0 && (
@@ -1329,12 +1343,12 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
                   </div>
                 </div>
               )}
-              <div className={cn("space-y-1.5", credito > 0 && resto <= 0 && "invisible")}>
+              {!semFin && <div className={cn("space-y-1.5", credito > 0 && resto <= 0 && "invisible")}>
                 <p className="text-sm font-semibold">Forma de pagamento</p>
                 <SelectMenu value={forma} placeholder={prazo ? "Definir no acerto" : "Definir no caixa"} title="Forma de pagamento" triggerClassName="h-12 w-full rounded-lg text-base"
                   options={[{ value: "", label: prazo ? "Definir no acerto" : "Definir no caixa" }, ...formasDaCondicao.map((f) => ({ value: f, label: f }))]} onChange={setForma} />
-              </div>
-              {prazo && (
+              </div>}
+              {prazo && !semFin && (
                 <div className="space-y-1.5">
                   <p className="text-sm font-semibold">Documento <span aria-hidden>*</span></p>
                   <SelectMenu value={nota} title="Documento" triggerClassName="h-12 w-full rounded-lg text-base" onChange={(v) => setNota(v as DocumentoFiscal)}
@@ -1399,7 +1413,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
               <button type="button" onClick={() => { setFinalizando(false); setErro(""); }} className={cn(SECUNDARIO, "min-h-12")}>Cancelar</button>
               {podeReceberAqui && <button type="button" disabled={!podeSalvar || !!faltaRetirada} onClick={confirmar} className={cn(SECUNDARIO, "min-h-12")}>Enviar à fila do caixa</button>}
               <button type="button" data-f10 disabled={!podeSalvar || sobra === "PERGUNTAR" || !!faltaRetirada} onClick={podeReceberAqui ? receberAqui : confirmar} className={cn(PRIMARIO, "min-h-12 min-w-44 text-base")}>
-                {salvando ? "Salvando…" : alterando ? "Salvar alteração" : prazo ? "Faturar" : podeReceberAqui ? "Receber agora" : "Enviar ao caixa"}<kbd className="ml-2 text-sm font-normal opacity-80">F10</kbd>
+                {salvando ? "Salvando…" : alterando ? "Salvar alteração" : semFin ? "Confirmar pedido" : prazo ? "Faturar" : podeReceberAqui ? "Receber agora" : "Enviar ao caixa"}<kbd className="ml-2 text-sm font-normal opacity-80">F10</kbd>
               </button>
             </div>
           </div>

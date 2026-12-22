@@ -27,14 +27,14 @@ const schema = z.discriminatedUnion("acao", [
 ]);
 
 export async function POST(req: NextRequest, { params }: Ctx) {
-  return rotaPdv(["expedicao", "estoquista", "motorista"], async (a) => {
+  return rotaPdv(["expedicao", "estoquista", "motorista", "vende", "gerente"], async (a) => {
     const d = await corpo(req, schema);
     const estoque = a.expedicao || a.estoquista;
     const so = (ok: boolean) => { if (!ok) throw new ErroPdv("Sem permissão para esta ação", 403); };
     if (d.acao === "marcar") { so(estoque); await marcarItem(a, params.id, d.itemId, d.carregado); }
     if (d.acao === "carregar") { so(estoque); await carregarCarga(a, params.id, d.itens, d); }
     if (d.acao === "sair") { so(a.expedicao || a.motorista); await sairCarga(a, params.id, d); }
-    if (d.acao === "tirar") { so(a.expedicao); await tirarDaCarga(a, params.id, d.minutaId); }
-    if (d.acao === "ordenar") { so(a.expedicao); await ordenarCarga(a, params.id, d.minutaIds); }
+    if (d.acao === "tirar") { so(a.expedicao || a.vende || a.gerente); await tirarDaCarga(a, params.id, d.minutaId); }
+    if (d.acao === "ordenar") { so(a.expedicao || a.vende || a.gerente); await ordenarCarga(a, params.id, d.minutaIds); }
   });
 }

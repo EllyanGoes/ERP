@@ -78,10 +78,12 @@ export async function faturarPedido(pedidoVendaId: string): Promise<boolean> {
     select: {
       id: true, empresaId: true, clienteId: true, numero: true, status: true, intragrupo: true,
       valorTotal: true, dataEmissao: true, naturezaFinanceiraId: true,
-      condicaoPagamentoId: true, condicaoPagamento: true,
+      condicaoPagamentoId: true, condicaoPagamento: true, pdvChave: true,
     },
   });
   if (!pedido || pedido.intragrupo) return false;
+  // PDV com o financeiro em outro sistema: não nasce título aqui.
+  if (pedido.pdvChave && !(await prismaSemEscopo.pdvConfig.findUnique({ where: { empresaId: pedido.empresaId }, select: { financeiroNoErp: true } }))?.financeiroNoErp) return false;
   if (!["CONFIRMADO", "EM_AGENDAMENTO", "CONCLUIDO"].includes(pedido.status)) return false;
   const valorTotal = decimalToNumber(pedido.valorTotal);
   if (valorTotal <= 0) return false;

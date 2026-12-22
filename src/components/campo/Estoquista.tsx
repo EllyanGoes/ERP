@@ -41,6 +41,54 @@ export function CargasParaCarregar({ abrir, acao }: Nav & { acao: React.ReactNod
   );
 }
 
+/** Para carregar: uma lista só, com as cargas (entregas) e as retiradas liberadas pela loja. */
+export function ParaCarregar({ abrir, acao }: Nav & { acao: React.ReactNode }) {
+  const { eu } = useCampo();
+  const { cargas, erro } = useCargas();
+  const { lista, erro: erroR } = useRetiradas();
+  const [q, setQ] = useState("");
+  const [lendo, setLendo] = useState(false);
+  const [msg, setMsg] = useState("");
+  const t = semAcento(q.trim());
+  const montadas = (cargas ?? []).filter((c) => c.status === "MONTADA" && semAcento([c.numero, c.placa, c.motorista.nome, ...c.entregas.map((e) => e.cliente.nome)].join(" ")).includes(t));
+  const prontas = (cargas ?? []).filter((c) => c.status === "CARREGADA");
+  const rets = (lista ?? []).filter((m) => semAcento([m.numero, m.pedido.numero, m.pedido.codigo, m.cliente.nome, ...m.itens.map((i) => i.descricao)].join(" ")).includes(t));
+  function leu(txt: string) {
+    setLendo(false);
+    const c = txt.trim().toUpperCase();
+    const r = (lista ?? []).filter((m) => daMinuta(m, c));
+    if (r.length === 1) { setMsg(""); abrir("retirar", r[0].id); return; }
+    const k = (cargas ?? []).find((x) => x.status === "MONTADA" && (x.numero.toUpperCase() === c || x.entregas.some((e) => e.numero.toUpperCase() === c || e.pedido.numero.toUpperCase() === c)));
+    if (k) { setMsg(""); abrir("carregar", k.id); return; }
+    if (r.length > 1) { setMsg(""); setQ(txt.trim()); return; }
+    setMsg(`O código ${txt.slice(0, 40)} não tem minuta liberada nem carga montada. Peça à loja para liberar.`);
+  }
+  const vazio = cargas && lista && !montadas.length && !prontas.length && !rets.length;
+  return (
+    <Tela titulo="Para carregar" sub={eu.nome} acao={<span className="flex gap-2"><button type="button" aria-label="Ler código da minuta" onClick={() => setLendo(true)} className={cn(BRANCO, "w-11 px-0")}><QrCode className="h-5 w-5" /></button>{acao}</span>}>
+      <input type="search" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente, minuta ou placa" className={CAIXA} />
+      <Erro>{msg || erro || erroR}</Erro>
+      {vazio && <Vazio>{q ? "Nada encontrado." : "Nada para carregar agora. Quando a loja montar uma carga ou liberar uma retirada, aparece aqui."}</Vazio>}
+      {montadas.map((c) => { const p = kg(c); return (
+        <article key={c.id} className={cn(CARTAO, "space-y-2")}>
+          <div className="flex items-start justify-between gap-2"><h2 className="font-bold">Caminhão {c.placa ?? c.numero}</h2><Pilula cor="cinza">Entrega</Pilula></div>
+          <p className="text-sm text-muted-foreground">{c.numero} · {c.motorista.nome} · {c.entregas.length} {c.entregas.length === 1 ? "cliente" : "clientes"} · {saidaPrevista(c)}{p ? ` · ${Math.round(p).toLocaleString("pt-BR")} kg` : ""}</p>
+          <div className="flex items-center justify-between gap-2"><Pilula cor={c.progresso.feitos ? "amarelo" : "cinza"}>{c.progresso.feitos}/{c.progresso.total} itens</Pilula><button type="button" className={c.progresso.feitos ? AZUL : BRANCO} onClick={() => abrir("carregar", c.id)}>{c.progresso.feitos ? "Continuar" : "Começar"}</button></div>
+          {c.progresso.feitos > 0 && <Barra feitos={c.progresso.feitos} total={c.progresso.total} />}
+        </article>); })}
+      {rets.map((m) => (
+        <article key={m.id} className={cn(CARTAO, "space-y-1.5")}>
+          <div className="flex items-start justify-between gap-2"><h2 className="min-w-0 truncate font-bold">{m.cliente.nome}</h2><Pilula cor="verde">Retirada</Pilula></div>
+          <p className="text-sm text-muted-foreground">{m.numero} · {m.pedido.numero} · o cliente vem buscar</p>
+          <div className="flex items-center justify-between gap-2"><p className="text-sm">{m.itens.map((i) => `${num(i.quantidade)} ${i.un} ${i.descricao}`).join(" · ")}</p>{m.documento.liberado && <button type="button" className={AZUL} onClick={() => abrir("retirar", m.id)}>Entregar</button>}</div>
+          {!m.documento.liberado && <Nota><b>Falta a NF-e.</b> Peça à loja para emitir antes de entregar.</Nota>}
+        </article>))}
+      {prontas.map((c) => <article key={c.id} className={cn(CARTAO, "flex items-center justify-between gap-2")}><div><h2 className="font-bold">Caminhão {c.placa ?? c.numero}</h2><p className="text-sm text-muted-foreground">{c.numero} · {c.motorista.nome}</p></div><Pilula cor="verde">Carregada</Pilula></article>)}
+      {lendo && <LeitorQR titulo="Aponte para o código da minuta" onLer={leu} onFechar={() => setLendo(false)} />}
+    </Tela>
+  );
+}
+
 type Carregamento = { chave: string; qtd: Record<string, number | null>; motivo: Record<string, string>; fotos: FotoPronta[] };
 export function Carregar({ id, voltar }: { id: string } & Pick<Nav, "voltar">) {
   const { eu, enviar, avisar } = useCampo();

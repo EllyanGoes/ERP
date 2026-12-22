@@ -106,6 +106,7 @@ export async function GET(req: NextRequest) {
     tabelas,
     configurado: !!config?.naturezaFinanceiraId && !!condicao(config.condicaoVistaId),
     permitePrazo: !!config?.permitePrazo && !!condicao(config.condicaoPrazoId),
+    financeiroNoErp: !!config?.financeiroNoErp, notaNoErp: !!config?.notaNoErp,
     permiteCredito,
     condicaoCombinarId: config?.permitePrazo ? config.condicaoCombinarId : null,
     condicaoEntregaId: config?.permitePrazo ? config.condicaoEntregaId : null,

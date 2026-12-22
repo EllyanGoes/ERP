@@ -6,10 +6,12 @@ import { decimalToNumber as n } from "@/lib/utils";
 import { diaSP, round2 } from "./calculo";
 import { enderecoDeEntrega, SELECT_ENTREGA } from "./endereco-entrega";
 import { documentosDosPedidos, r3 } from "./expedir";
+import { unidadesDoItem } from "./saida";
 import type { CargaPdv, MinutaRetiradaPdv, OcorrenciaPdv, PendentePdv } from "./tipos-expedicao";
 
 const CLIENTE = { select: { id: true, razaoSocial: true, nomeFantasia: true, celular: true, telefone: true, logradouro: true, numero: true, bairro: true, cidade: true, estado: true } } as const;
 const ITEM = { select: { codigo: true, descricao: true, unidadeMedida: true, pesoBruto: true, unidade: { select: { sigla: true } } } } as const;
+const ITEM_UN = { select: { ...ITEM.select, itemUnidades: { select: { fatorConversao: true, unidade: { select: { sigla: true } } } } } } as const;
 type ClienteLido = Prisma.ClienteGetPayload<typeof CLIENTE>;
 
 const un = (i: { unidadeMedida: string; unidade: { sigla: string } | null }) => i.unidade?.sigla ?? i.unidadeMedida;
@@ -21,12 +23,14 @@ const endereco = (p: Parameters<typeof enderecoDeEntrega>[0], c: ClienteLido) =>
 
 /** Pedidos com algo a sair que ainda não está em romaneio nem foi retirado. */
 export async function pendentesDaLoja(empresaId: string): Promise<PendentePdv[]> {
+  // Sem financeiro no ERP, o pedido que esperava o caixa também é saldo (o Liberar confirma).
+  const semFin = !(await db.pdvConfig.findUnique({ where: { empresaId }, select: { financeiroNoErp: true } }))?.financeiroNoErp;
   const pedidos = await db.pedidoVenda.findMany({
-    where: { empresaId, pdvChave: { not: null }, status: { in: ["CONFIRMADO", "EM_AGENDAMENTO"] }, estoqueOrigemEmpresaId: null },
+    where: { empresaId, pdvChave: { not: null }, status: { in: semFin ? ["ORCAMENTO", "CONFIRMADO", "EM_AGENDAMENTO"] : ["CONFIRMADO", "EM_AGENDAMENTO"] }, estoqueOrigemEmpresaId: null },
     orderBy: [{ dataEmissao: "asc" }, { createdAt: "asc" }], take: 800,
     select: {
       id: true, numero: true, pdvNumero: true, dataEmissao: true, createdAt: true, necessidadePagamento: true, condicaoPagamento: true, cobrarNaEntrega: true, criadoPor: true, observacoes: true, ...SELECT_ENTREGA, cliente: CLIENTE,
-      itens: { select: { id: true, itemId: true, quantidade: true, pdvSaida: true, item: ITEM, minutaItens: { where: { minuta: { status: { not: "CANCELADA" } } }, select: { quantidade: true, minuta: { select: { numero: true, status: true, cargaId: true } } } } } },
+      itens: { select: { id: true, itemId: true, quantidade: true, pdvSaida: true, item: ITEM_UN, minutaItens: { where: { minuta: { status: { not: "CANCELADA" } } }, select: { quantidade: true, minuta: { select: { numero: true, status: true, cargaId: true } } } } } },
     },
   });
   const docs = await documentosDosPedidos(pedidos.map((p) => p.id));
@@ -36,13 +40,11 @@ export async function pendentesDaLoja(empresaId: string): Promise<PendentePdv[]>
       const vales = new Set<string>();
       const itens = p.itens.filter((i) => (i.pdvSaida === "ENTREGA") === (tipo === "ENTREGA")).map((i) => {
         const saiu = i.minutaItens.filter((m) => m.minuta.status === "ENTREGUE").reduce((s, m) => s + n(m.quantidade), 0);
-        // Entrega: minuta pendente fora de romaneio é só reserva, continua na fila.
-        // Retirada: a minuta liberada já é do estoquista; o saldo é o que falta liberar.
-        const livre = (m: (typeof i.minutaItens)[number]) => tipo === "ENTREGA" && m.minuta.status === "PENDENTE" && !m.minuta.cargaId;
-        for (const m of i.minutaItens) if (m.minuta.status === "PENDENTE" && !m.minuta.cargaId && (tipo === "RETIRADA" || livre(m))) vales.add(m.minuta.numero);
-        const preso = i.minutaItens.filter((m) => !livre(m)).reduce((s, m) => s + n(m.quantidade), 0);
+        // Toda minuta liberada (entrega ou retirada) já saiu do saldo: o saldo é o que falta liberar.
+        for (const m of i.minutaItens) if (m.minuta.status === "PENDENTE" && !m.minuta.cargaId) vales.add(m.minuta.numero);
+        const preso = i.minutaItens.reduce((s, m) => s + n(m.quantidade), 0);
         const peso = n(i.item.pesoBruto);
-        return { id: i.id, itemId: i.itemId, codigo: i.item.codigo, descricao: i.item.descricao, un: un(i.item), quantidade: n(i.quantidade), saiu: r3(saiu), emCarga: r3(preso - saiu), saldo: r3(n(i.quantidade) - preso), peso: peso > 0 ? peso : null };
+        return { id: i.id, itemId: i.itemId, codigo: i.item.codigo, descricao: i.item.descricao, un: un(i.item), quantidade: n(i.quantidade), saiu: r3(saiu), emCarga: r3(preso - saiu), saldo: r3(n(i.quantidade) - preso), peso: peso > 0 ? peso : null, unidades: unidadesDoItem(i.item) };
       }).filter((i) => i.saldo > 0.0005);
       if (itens.length === 0) continue;
       r.push({
@@ -78,6 +80,7 @@ export async function minutasRetirada(empresaId: string, f: { pedidoId?: string;
 
 /** Romaneios: os em andamento e, dos encerrados, os do período. */
 export async function cargasDaLoja(empresaId: string, f: { id?: string; motoristaId?: string; encerradasDesde?: Date; abertas?: boolean }): Promise<CargaPdv[]> {
+  const semFin = !(await db.pdvConfig.findUnique({ where: { empresaId }, select: { financeiroNoErp: true } }))?.financeiroNoErp;
   const cargas = await db.pdvCarga.findMany({
     where: {
       empresaId, ...(f.id ? { id: f.id } : {}), ...(f.motoristaId ? { motoristaId: f.motoristaId } : {}),
@@ -102,7 +105,7 @@ export async function cargasDaLoja(empresaId: string, f: { id?: string; motorist
       return {
         id: m.id, numero: m.numero, status: (m.status === "CANCELADA" ? "NAO_ENTREGUE" : m.status) as CargaPdv["entregas"][number]["status"], ordem: m.ordemEntrega ?? 0,
         pedido: { id: p.id, numero: p.numero, codigo: p.pdvNumero }, cliente: cliente(p.cliente), endereco: endereco(p, p.cliente), documento: docs.get(p.id)!,
-        receber: p.cobrarNaEntrega ? aberto : 0, condicao: p.condicaoPagamento,
+        receber: p.cobrarNaEntrega && !semFin ? aberto : 0, condicao: p.condicaoPagamento,
         itens: m.itens.map((i) => ({ id: i.id, descricao: i.item.descricao, codigo: i.item.codigo, un: un(i.item), quantidade: n(i.quantidade), carregado: i.carregado, peso: n(i.item.pesoBruto) || null })),
         evento: ev ? { em: ev.feitoEm.toISOString(), por: ev.responsavel, pessoa: ev.pessoa, motivo: ev.motivo, recebido: ev.recebido as Record<string, number> | null, fotos: fotosDe(ev.chave) } : null,
       };
