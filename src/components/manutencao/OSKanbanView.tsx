@@ -34,12 +34,14 @@ type Props = {
   solicitacoes?: SS[];
   onTriar?: (ss: SS, acao: AcaoTriagem) => void;
   onNovaSolicitacao?: () => void;
+  /** Quadro de UM ativo (histórico inteiro): sem a coluna Solicitações nem o "· 30 dias" nos títulos. */
+  historico?: boolean;
 };
 
 /** Diálogo da transição: motivo, fim da parada, programação ou escolha pausa/espera. */
 type Pendente = { os: OSResumo; acoes: AcaoOSTela[]; acao: AcaoOSTela; motivo: string; fimParada: string; programadaPara: string };
 
-export default function OSKanbanView({ ordens, caminhos, podeValidar, onAbrir, onAtualizarLocal, onRecarregar, onAviso, solicitacoes = [], onTriar, onNovaSolicitacao }: Props) {
+export default function OSKanbanView({ ordens, caminhos, podeValidar, onAbrir, onAtualizarLocal, onRecarregar, onAviso, solicitacoes = [], onTriar, onNovaSolicitacao, historico = false }: Props) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropCol, setDropCol] = useState<string | null>(null);
   const [pendente, setPendente] = useState<Pendente | null>(null);
@@ -104,7 +106,7 @@ export default function OSKanbanView({ ordens, caminhos, podeValidar, onAbrir, o
   return (
     <div className="flex items-start gap-3 px-3 py-3 h-full overflow-x-auto">
       {/* Solicitações aguardando triagem: o início do processo (SS → OS) */}
-      {(() => {
+      {!historico && (() => {
         const aguardando = solicitacoes
           .filter((s) => s.status === "ABERTA")
           .sort((a, b) => Number(ssUrgente(b)) - Number(ssUrgente(a)) || a.createdAt.localeCompare(b.createdAt));
@@ -144,7 +146,7 @@ export default function OSKanbanView({ ordens, caminhos, podeValidar, onAbrir, o
           >
             <div className="flex items-center gap-2 px-3 py-2.5 shrink-0">
               <col.icon className={cn("w-4 h-4 shrink-0", col.corTexto)} />
-              <span className="font-semibold text-sm text-foreground truncate">{col.label}</span>
+              <span className="font-semibold text-sm text-foreground truncate">{historico ? col.label.replace(" · 30 dias", "") : col.label}</span>
               <span className="ml-auto text-xs font-medium text-muted-foreground bg-card border border-border rounded-full px-2 tabular-nums">{lista.length + recusadas.length}</span>
             </div>
             <div className="flex-1 min-h-[3rem] overflow-y-auto px-2 pb-2 space-y-2">
