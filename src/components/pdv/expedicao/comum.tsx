@@ -6,6 +6,7 @@ import { comprimirFoto, enviarFoto, type FotoPronta } from "@/lib/pdv/foto";
 import type { CargaPdv, DocumentoPdv, MinutaPdv, MinutaRetiradaPdv, OcorrenciaPdv, PendentePdv, RetornoPdv } from "@/lib/pdv/tipos-expedicao";
 import { Pilula } from "../Pecas";
 import { SECUNDARIO } from "../estilos";
+import { abrir, CSS_A4 } from "./impressao";
 
 export type Painel = {
   pendentes: PendentePdv[]; cargas: CargaPdv[]; ocorrencias: OcorrenciaPdv[]; retornos: RetornoPdv[]; motoristas: { id: string; nome: string; usaApp: boolean }[];
@@ -49,12 +50,7 @@ export async function mandarFotos(fotos: FotoPronta[], chave: string): Promise<s
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-function imprimirHtml(titulo: string, corpo: string) {
-  const w = window.open("", "_blank", "width=900,height=700");
-  if (!w) return;
-  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>body{font:13px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#eee}.d{text-align:right;white-space:nowrap}.ass{margin-top:48px;display:flex;gap:40px}.ass div{flex:1;border-top:1px solid #111;padding-top:4px;text-align:center}.q{display:inline-block;width:14px;height:14px;border:1.5px solid #111}small{color:#444}tr{break-inside:avoid}</style></head><body>${corpo}</body></html>`);
-  w.document.close(); w.focus(); w.print();
-}
+const imprimirHtml = (titulo: string, corpo: string) => abrir(titulo, CSS_A4, `<section class="min">${corpo}</section>`);
 
 export function imprimirRomaneio(c: CargaPdv) {
   const entregas = c.entregas.filter((e) => e.status !== "NAO_ENTREGUE");
