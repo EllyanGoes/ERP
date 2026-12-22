@@ -22,7 +22,7 @@ const rotulo = (o: Opcao) => [o.codigo, o.nome ?? o.descricao].filter(Boolean).j
 
 export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void }) {
   const [d, setD] = useState<Dados | null>(null);
-  const [f, setF] = useState({ naturezaFinanceiraId: "", naturezaRevendaId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, condicaoCombinarId: "", condicaoEntregaId: "", appEstoquista: true, appMotorista: true, fotoObrigatoria: true, descontoMaxPct: "5" });
+  const [f, setF] = useState({ naturezaFinanceiraId: "", naturezaRevendaId: "", tabelaPrecoId: "", condicaoVistaId: "", condicaoPrazoId: "", permitePrazo: false, permiteCredito: true, condicaoCombinarId: "", condicaoEntregaId: "", appEstoquista: true, appMotorista: true, fotoObrigatoria: true, financeiroNoErp: false, notaNoErp: false, descontoMaxPct: "5" });
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const { user } = useSession();
@@ -37,7 +37,7 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
     if (c) setF({
       naturezaFinanceiraId: c.naturezaFinanceiraId ?? "", naturezaRevendaId: c.naturezaRevendaId ?? "", tabelaPrecoId: c.tabelaPrecoId ?? "",
       condicaoVistaId: c.condicaoVistaId ?? "", condicaoPrazoId: c.condicaoPrazoId ?? "",
-      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, condicaoCombinarId: c.condicaoCombinarId ?? "", condicaoEntregaId: c.condicaoEntregaId ?? "", appEstoquista: c.appEstoquista ?? true, appMotorista: c.appMotorista ?? true, fotoObrigatoria: c.fotoObrigatoria ?? true, descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
+      permitePrazo: c.permitePrazo, permiteCredito: c.permiteCredito, condicaoCombinarId: c.condicaoCombinarId ?? "", condicaoEntregaId: c.condicaoEntregaId ?? "", appEstoquista: c.appEstoquista ?? true, appMotorista: c.appMotorista ?? true, fotoObrigatoria: c.fotoObrigatoria ?? true, financeiroNoErp: !!c.financeiroNoErp, notaNoErp: !!c.notaNoErp, descontoMaxPct: decimalToNumber(c.descontoMaxPct).toString().replace(".", ","),
     });
   }, []);
   useEffect(() => { void carregar(); }, [carregar]);
@@ -95,7 +95,9 @@ export default function ConfigurarBalcao({ aoSalvar }: { aoSalvar: () => void })
           <div><h2 className="font-bold text-foreground">Como a empresa trabalha</h2><p className="text-sm text-muted-foreground">Cada chave liga e desliga sozinha e vale para todos os aparelhos. O computador sempre pode confirmar.</p></div>
           {([["appEstoquista", "App do estoquista", "Ligado: ele confirma carga, retirada, entrada e inventário no celular.", "Desligado: a Expedição confirma no computador, pelo papel."],
             ["appMotorista", "App do motorista", "Ligado: ele confirma cada entrega na hora.", "Desligado: a loja lança tudo quando o caminhão volta."],
-            ["fotoObrigatoria", "Foto obrigatória", "Ligado: os apps não confirmam sem foto.", "Desligado: a loja pode anexar o canhoto ou a guia assinada."]] as const).map(([k, t, on, off]) => (
+            ["fotoObrigatoria", "Foto obrigatória", "Ligado: os apps não confirmam sem foto.", "Desligado: a loja pode anexar o canhoto ou a guia assinada."],
+            ["financeiroNoErp", "Financeiro no ERP", "Ligado: à vista passa pelo caixa e o pedido gera títulos.", "Desligado: o pedido confirma direto; caixa, títulos e cobrança ficam no outro sistema."],
+            ["notaNoErp", "NF-e pelo ERP", "Ligado: a NF-e é emitida aqui e segura a saída até ser autorizada.", "Desligado: a nota é do outro sistema e não segura a saída."]] as const).map(([k, t, on, off]) => (
             <label key={k} className="flex cursor-pointer items-center gap-4 rounded-xl border border-border px-4 py-3"><span className="min-w-0 flex-1"><span className="block font-semibold">{t}</span><span className="text-sm text-muted-foreground">{f[k] ? on : off}</span></span>
               <input type="checkbox" className="h-6 w-6" disabled={!podeEditar} checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} /></label>))}
           <Button onClick={salvar} disabled={salvando || !d || !podeEditar}>{salvando ? "Salvando…" : "Salvar"}</Button>

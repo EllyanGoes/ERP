@@ -6,7 +6,14 @@ export type ClientePdvExp = { id: string; nome: string; fone: string | null };
 export type PendentePdv = {
   pedidoId: string; numero: string; codigo: string | null; tipo: "RETIRADA" | "ENTREGA"; vendidoEm: string; aPrazo: boolean; condicao: string | null; cobrarNaEntrega: boolean;
   cliente: ClientePdvExp; endereco: EnderecoPdv; vales: string[]; documento: DocumentoPdv; observacoes: string | null; vendedor: string | null;
-  itens: { id: string; itemId: string; codigo: string; descricao: string; un: string; quantidade: number; saiu: number; emCarga: number; saldo: number; peso: number | null }[];
+  itens: { id: string; itemId: string; codigo: string; descricao: string; un: string; quantidade: number; saiu: number; emCarga: number; saldo: number; peso: number | null; unidades?: UnidadePdv[] }[];
+};
+export type UnidadePdv = { sigla: string; fator: number };
+/** Minuta liberada que ainda não saiu: entrega sem carga ou retirada esperando o cliente. */
+export type MinutaPdv = {
+  id: string; numero: string; tipo: "ENTREGA" | "RETIRADA"; liberadaEm: string; liberadaPor: string | null;
+  pedido: { id: string; numero: string; codigo: string | null }; cliente: ClientePdvExp; endereco: EnderecoPdv;
+  itens: { id: string; pviId: string; descricao: string; codigo: string; un: string; quantidade: number; peso: number | null; unidades: UnidadePdv[] }[];
 };
 /** Minuta de retirada liberada pelo vendedor: é o que o estoquista entrega. */
 export type MinutaRetiradaPdv = {

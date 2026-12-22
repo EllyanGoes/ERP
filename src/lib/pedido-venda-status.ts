@@ -224,13 +224,16 @@ export async function mudarStatusPedidoVenda(opts: {
   // total do pedido e condição de pagamento (independem da entrega). No
   // CONCLUIDO roda de novo como rede de segurança (idempotente) p/ pedidos
   // confirmados antes desta regra ou editados depois da confirmação.
-  if (novoStatus === "CONFIRMADO" || novoStatus === "CONCLUIDO") {
+  // Pedido do PDV numa loja cujo financeiro é feito em outro sistema: sem títulos
+  // nem contabilização aqui (o PDV só cuida do pedido e da expedição).
+  const semFinanceiro = !!pedido.pdvChave && !(await prisma.pdvConfig.findUnique({ where: { empresaId: pedido.empresaId }, select: { financeiroNoErp: true } }))?.financeiroNoErp;
+  if (!semFinanceiro && (novoStatus === "CONFIRMADO" || novoStatus === "CONCLUIDO")) {
     await faturarPedido(id).catch((e) =>
       console.error(`[pedido-venda-status] faturarPedido(${id}) falhou:`, e));
   }
 
   // Contabiliza (best-effort, pós-commit) a venda/títulos do pedido.
-  await contabilizarPedidoVenda(id).catch(() => {});
+  if (!semFinanceiro) await contabilizarPedidoVenda(id).catch(() => {});
 
   return { ok: true, data: { id: updated.id, status: updated.status } };
 }

@@ -2,17 +2,17 @@
 
 // App de campo: entrada com CPF, abas do papel de quem entrou e a fila de envio.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CloudOff, Package, Truck, Undo2, User, Warehouse } from "lucide-react";
+import { Banknote, CloudOff, Package, Truck, Undo2, Warehouse } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { aceitos, apagar, enviarFila, FILA, guardar, ler, listarFila, LOGIN, tentarDeNovo, tirarDaFila, type Registro } from "./fila";
-import { Carregar, CargasParaCarregar, Retiradas, Retirar, Voltou } from "./Estoquista";
+import { Carregar, ParaCarregar, Retirar, Voltou } from "./Estoquista";
 import { DarEntrada, EntradasDeHoje, Estoque, Inventario } from "./EstoqueApp";
 import { Carga, Dinheiro, Entregar, MinhasCargas, NaoEntregue } from "./Motorista";
 import { AZUL, BRANCO, CAIXA, CampoCtx, CARTAO, Erro, hora, registrarDe, Tela, Vazio, type Eu } from "./ui";
 
 type Passo = { t: string; id: string };
 const ABAS = {
-  cargas: { r: "Cargas", I: Truck }, retiradas: { r: "Retiradas", I: User }, estoque: { r: "Estoque", I: Package }, voltou: { r: "Voltou", I: Undo2 },
+  cargas: { r: "Carregar", I: Truck }, estoque: { r: "Estoque", I: Package }, voltou: { r: "Voltou", I: Undo2 },
   minhas: { r: "Minhas cargas", I: Truck }, dinheiro: { r: "Dinheiro", I: Banknote },
 } as const;
 type Aba = keyof typeof ABAS;
@@ -71,7 +71,7 @@ function Entrar({ aviso, pronto }: { aviso: string; pronto: () => Promise<void> 
 }
 
 function Programa({ eu, sair }: { eu: Eu; sair: () => Promise<void> }) {
-  const abas = useMemo<Aba[]>(() => [...(eu.estoquista ? (["cargas", "retiradas", "estoque", "voltou"] as Aba[]) : []), ...(eu.motorista ? (["minhas", "dinheiro"] as Aba[]) : [])], [eu]);
+  const abas = useMemo<Aba[]>(() => [...(eu.estoquista ? (["cargas", "estoque", "voltou"] as Aba[]) : []), ...(eu.motorista ? (eu.financeiroNoErp ? ["minhas", "dinheiro"] : ["minhas"]) as Aba[] : [])], [eu]);
   // A câmera pode derrubar o navegador: ao voltar, abre onde estava.
   const [nav, setNav] = useState<{ aba: Aba; pilha: Passo[] }>(() => { try { const n = JSON.parse(sessionStorage.getItem("campo-nav") ?? "null"); if (n && abas.includes(n.aba)) return n; } catch { /* começa do zero */ } return { aba: abas[0], pilha: [] }; });
   const [fila, setFila] = useState<Registro[]>([]);
@@ -112,7 +112,7 @@ function Programa({ eu, sair }: { eu: Eu; sair: () => Promise<void> }) {
           </button>)}
         {aviso && <p role="status" className="bg-green-800 px-3 py-2 text-sm font-semibold text-white">{aviso}</p>}
         <div key={passo ? `${passo.t}:${passo.id}` : nav.aba} className="flex min-h-0 flex-1 flex-col">
-          {tela ?? (nav.aba === "cargas" ? <CargasParaCarregar {...propsNav} acao={botaoSair} /> : nav.aba === "retiradas" ? <Retiradas {...propsNav} /> : nav.aba === "estoque" ? <Estoque {...propsNav} /> : nav.aba === "voltou" ? <Voltou /> : nav.aba === "minhas" ? <MinhasCargas {...propsNav} acao={botaoSair} /> : <Dinheiro />)}
+          {tela ?? (nav.aba === "cargas" ? <ParaCarregar {...propsNav} acao={botaoSair} /> : nav.aba === "estoque" ? <Estoque {...propsNav} /> : nav.aba === "voltou" ? <Voltou /> : nav.aba === "minhas" ? <MinhasCargas {...propsNav} acao={botaoSair} /> : <Dinheiro />)}
         </div>
         {!passo && <nav className="flex border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">{abas.map((a) => { const { r, I } = ABAS[a]; return <button key={a} type="button" aria-current={nav.aba === a ? "page" : undefined} onClick={() => setNav({ aba: a, pilha: [] })} className={cn("flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold focus:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-ring", nav.aba === a ? "text-blue-700 dark:text-blue-300" : "text-muted-foreground")}><I className="h-5 w-5" />{r}</button>; })}</nav>}
         {saindo && <div role="dialog" aria-modal="true" aria-label="Sair" className="fixed inset-0 z-50 flex items-end bg-black/50 p-4"><div className="mx-auto w-full max-w-md space-y-3 rounded-2xl bg-card p-5"><h2 className="text-xl font-bold">Sair deste celular?</h2><p className="text-muted-foreground">{fila.length ? `${fila.length} ${fila.length === 1 ? "registro ainda não foi enviado" : "registros ainda não foram enviados"}. ${fila.length === 1 ? "Ele fica guardado" : "Eles ficam guardados"} aqui e só ${fila.length === 1 ? "vai" : "vão"} quando você entrar de novo neste celular.` : `${eu.nome}, para voltar você vai precisar do CPF e da senha.`}</p><button type="button" className={cn(AZUL, "w-full")} onClick={() => setSaindo(false)}>Continuar aqui</button><button type="button" className={cn(BRANCO, "w-full")} onClick={() => void sair()}>Sair</button></div></div>}

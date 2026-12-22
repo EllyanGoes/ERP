@@ -3,14 +3,14 @@
 import { useRef, useState } from "react";
 import { Paperclip, X } from "lucide-react";
 import { comprimirFoto, enviarFoto, type FotoPronta } from "@/lib/pdv/foto";
-import type { CargaPdv, DocumentoPdv, MinutaRetiradaPdv, OcorrenciaPdv, PendentePdv, RetornoPdv } from "@/lib/pdv/tipos-expedicao";
+import type { CargaPdv, DocumentoPdv, MinutaPdv, MinutaRetiradaPdv, OcorrenciaPdv, PendentePdv, RetornoPdv } from "@/lib/pdv/tipos-expedicao";
 import { Pilula } from "../Pecas";
 import { SECUNDARIO } from "../estilos";
 
 export type Painel = {
   pendentes: PendentePdv[]; cargas: CargaPdv[]; ocorrencias: OcorrenciaPdv[]; retornos: RetornoPdv[]; motoristas: { id: string; nome: string; usaApp: boolean }[];
-  config: { appEstoquista: boolean; appMotorista: boolean; fotoObrigatoria: boolean }; pode: { expedir: boolean; gerente: boolean; liberar: boolean };
-  minutas: MinutaRetiradaPdv[]; eu: string;
+  config: { appEstoquista: boolean; appMotorista: boolean; fotoObrigatoria: boolean; financeiroNoErp?: boolean; notaNoErp?: boolean }; pode: { expedir: boolean; gerente: boolean; liberar: boolean; organizar?: boolean };
+  minutas: MinutaRetiradaPdv[]; liberadas: MinutaPdv[]; caminhoes: { id: string; placa: string; tipo: string | null; capacidadeUn: number | null; motoristaId: string | null }[]; eu: string;
 };
 export type PropsAba = { p: Painel; recarregar: () => Promise<void>; avisar: (m: string) => void; busca: string };
 

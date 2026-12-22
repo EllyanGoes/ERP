@@ -7,7 +7,7 @@ import { comprimirFoto, type FotoPronta } from "@/lib/pdv/foto";
 import { cn, parseDecimal } from "@/lib/utils";
 import { apagar, guardar, ler, MUDOU, registrar, type Efeito, type Registro, type Resultado } from "./fila";
 
-export type Eu = { id: string; nome: string; empresaId: string; empresa: string; gerente: boolean; estoquista: boolean; motorista: boolean; semVinculo: boolean; fotoObrigatoria: boolean };
+export type Eu = { id: string; nome: string; empresaId: string; empresa: string; gerente: boolean; estoquista: boolean; motorista: boolean; semVinculo: boolean; fotoObrigatoria: boolean; financeiroNoErp?: boolean };
 export type Ctx = { eu: Eu; efeitos: { efeito: Efeito; em: number }[]; enviar: (r: Omit<Registro, "em" | "usuario">) => Promise<Resultado>; avisar: (m: string) => void };
 export const CampoCtx = createContext<Ctx | null>(null);
 export const useCampo = () => useContext(CampoCtx)!;
