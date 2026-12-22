@@ -1,6 +1,7 @@
 "use client";
 
-// Expedição › Cargas: as cargas montadas a partir das minutas, até sair e voltar.
+// Expedição › Cargas: as cargas montadas a partir das minutas, até sair e voltar
+// (junta o que era a aba Entregas: acompanhar a carga na rua e as concluídas).
 // Montada já aparece no app do estoquista; enquanto não carregou, dá para mudar a
 // ordem, tirar uma entrega (volta para Minutas liberadas) ou desfazer a carga.
 import { useState } from "react";
@@ -12,6 +13,8 @@ import { pedir } from "../Pecas";
 import { PRIMARIO, SECUNDARIO } from "../estilos";
 import { acha, diaBr, num, quando, TH, type PropsAba } from "./comum";
 import { formatoSalvo, imprimirRomaneioEm } from "./impressao";
+import SelectMenu from "@/components/shared/SelectMenu";
+import { Carga, Retornos } from "./Entregas";
 
 const SIT: Record<CargaPdv["status"], { r: string; c: string }> = {
   MONTADA: { r: "Montada", c: "bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-200" },
@@ -21,18 +24,24 @@ const SIT: Record<CargaPdv["status"], { r: string; c: string }> = {
 };
 const totalDe = (c: CargaPdv) => c.entregas.filter((e) => e.status !== "NAO_ENTREGUE").reduce((s, e) => s + e.itens.reduce((a, i) => a + i.quantidade, 0), 0);
 
-export default function Cargas({ p, recarregar, avisar, busca, verEntregas }: PropsAba & { verEntregas: () => void }) {
+export default function Cargas({ p, recarregar, avisar, busca, dias, mudarDias, abrirPedido }: PropsAba & { dias: string; mudarDias: (v: string) => void; abrirPedido?: (id: string) => void }) {
   const [abertas, setAbertas] = useState(true);
+  const [aberta, setAberta] = useState<string | null>(null);
+  const carga = p.cargas.find((c) => c.id === aberta);
   const [editar, setEditar] = useState<CargaPdv | null>(null);
-  const lista = p.cargas.filter((c) => (abertas ? c.status !== "ENCERRADA" : c.status === "ENCERRADA") && acha(busca, c.numero, c.placa, c.motorista.nome, ...c.entregas.map((e) => e.cliente.nome)));
+  const achou = p.cargas.filter((c) => (abertas ? c.status !== "ENCERRADA" : c.status === "ENCERRADA") && acha(busca, c.numero, c.placa, c.motorista.nome, ...c.entregas.map((e) => e.cliente.nome)));
+  // Concluídas: a mais recente primeiro.
+  const lista = abertas ? achou : achou.slice().sort((a, b) => (b.saiuEm ?? b.data).localeCompare(a.saiuEm ?? a.data));
   const conta = (s: CargaPdv["status"]) => p.cargas.filter((c) => c.status === s).length;
   const carregando = (c: CargaPdv) => c.status === "MONTADA" && c.progresso.feitos > 0;
   const pronto = async (m: string) => { setEditar(null); avisar(m); await recarregar(); window.dispatchEvent(new Event(EVENTO_MUDOU)); };
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        {[true, false].map((v) => <button key={String(v)} type="button" aria-pressed={abertas === v} onClick={() => setAbertas(v)} className={cn("min-h-9 rounded-full px-3.5 text-sm", abertas === v ? "bg-blue-700 font-semibold text-white" : "border border-border bg-card hover:bg-muted")}>{v ? `Abertas ${p.cargas.filter((c) => c.status !== "ENCERRADA").length}` : "Concluídas"}</button>)}
+        {[true, false].map((v) => <button key={String(v)} type="button" aria-pressed={abertas === v} onClick={() => setAbertas(v)} className={cn("min-h-9 rounded-full px-3.5 text-sm", abertas === v ? "bg-blue-700 font-semibold text-white" : "border border-border bg-card hover:bg-muted")}>{v ? `Abertas ${p.cargas.filter((c) => c.status !== "ENCERRADA").length}` : `Concluídas ${conta("ENCERRADA")}`}</button>)}
+        {!abertas && <><div className="flex-1" /><SelectMenu value={dias} title="Período" className="w-44" triggerClassName="h-10 rounded-lg" onChange={mudarDias} options={[{ value: "2", label: "Últimos 2 dias" }, { value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }]} /></>}
       </div>
+      {p.retornos.length > 0 && <Retornos rs={p.retornos} p={p} feito={async (m) => { avisar(m); await recarregar(); }} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["Montadas, esperando carregar", p.cargas.filter((c) => c.status === "MONTADA" && !carregando(c)).length], ["Carregando", p.cargas.filter(carregando).length + conta("CARREGADA")], ["Em rota", conta("NA_RUA")], ["Concluídas", conta("ENCERRADA")]].map(([r, n]) => <div key={r as string} className="rounded-xl border border-border bg-card px-4 py-3"><p className="text-sm text-muted-foreground">{r}</p><p className="text-2xl font-bold tabular-nums">{n}</p></div>)}
       </div>
@@ -55,7 +64,7 @@ export default function Cargas({ p, recarregar, avisar, busca, verEntregas }: Pr
                 <td className="px-3 py-2.5"><span className={cn("whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold", s.c)}>{s.r}</span></td>
                 <td className="whitespace-nowrap px-3 py-1.5 text-right"><span className="inline-flex gap-2">
                   {c.status === "MONTADA" && !carregando(c) && <button type="button" className={SECUNDARIO} onClick={() => setEditar(c)}>Editar</button>}
-                  {(c.status === "NA_RUA" || c.status === "ENCERRADA") ? <button type="button" className={SECUNDARIO} onClick={verEntregas}>Acompanhar</button>
+                  {(c.status === "NA_RUA" || c.status === "ENCERRADA") ? <button type="button" className={SECUNDARIO} onClick={() => setAberta(c.id)}>{c.status === "NA_RUA" ? "Acompanhar" : "Ver carga"}</button>
                     : <button type="button" className={SECUNDARIO} onClick={() => { const f = imprimirRomaneioEm(c, formatoSalvo() === "NAO" ? "A4" : formatoSalvo()); if (f) avisar(f); }}>Romaneio</button>}
                 </span></td>
               </tr>
@@ -64,6 +73,7 @@ export default function Cargas({ p, recarregar, avisar, busca, verEntregas }: Pr
         </tbody></table></div>
       <p className="text-sm text-muted-foreground">Montada: o estoquista já vê no app. Enquanto não começar a carregar, use <b className="font-semibold">Editar</b> para mudar a ordem, tirar uma entrega (volta para Minutas liberadas) ou desfazer a carga.</p>
       {editar && <EditarCarga c={editar} fechar={() => setEditar(null)} feito={(m) => void pronto(m)} />}
+      {carga && <Carga c={carga} p={p} fechar={() => setAberta(null)} recarregar={recarregar} abrirPedido={abrirPedido} />}
     </div>
   );
 }

@@ -5,6 +5,8 @@
 // criar a carga (ou pôr numa já montada). Depois de montada, a carga vai para Cargas.
 import { useState } from "react";
 import { Printer, Truck } from "lucide-react";
+import { usePersistedState } from "@/lib/use-persisted-state";
+import HistoricoMinutas from "./HistoricoMinutas";
 import type { MinutaPdv } from "@/lib/pdv/tipos-expedicao";
 import { cn } from "@/lib/utils";
 import { EVENTO_MUDOU } from "../DetalhePedidoErp";
@@ -19,7 +21,18 @@ type Filtro = "TODAS" | "ENTREGA" | "RETIRADA";
 const totalUn = (ms: MinutaPdv[]) => ms.reduce((s, m) => s + m.itens.reduce((a, i) => a + i.quantidade, 0), 0);
 const itensTxt = (m: MinutaPdv) => m.itens.map((i) => `${num(i.quantidade)} ${i.un} ${i.descricao}`).join(" · ");
 
-export default function Minutas({ p, recarregar, avisar, busca }: PropsAba) {
+export default function Minutas({ p, recarregar, avisar, busca, abrirPedido }: PropsAba & { abrirPedido?: (id: string) => void }) {
+  const [visao, setVisao] = usePersistedState<"liberadas" | "historico">("pdv.expedicao.minutas.visao", "liberadas");
+  const alternar = (
+    <div role="tablist" aria-label="Minutas" className="flex w-fit rounded-lg border border-border bg-card p-0.5">
+      {([["liberadas", `Liberadas ${p.liberadas.length}`], ["historico", "Histórico"]] as const).map(([v, r]) => <button key={v} type="button" role="tab" aria-selected={visao === v} onClick={() => setVisao(v)} className={cn("min-h-9 rounded-md px-4 text-sm font-semibold", visao === v ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "text-muted-foreground hover:bg-muted")}>{r}</button>)}
+    </div>
+  );
+  if (visao === "historico") return <div className="space-y-3">{alternar}<HistoricoMinutas busca={busca} avisar={avisar} abrirPedido={abrirPedido} /></div>;
+  return <MinutasLiberadas p={p} recarregar={recarregar} avisar={avisar} busca={busca} topo={alternar} />;
+}
+
+function MinutasLiberadas({ p, recarregar, avisar, busca, topo }: PropsAba & { topo: React.ReactNode }) {
   const [filtro, setFiltro] = useState<Filtro>("TODAS");
   const [sel, setSel] = useState<string[]>([]);
   const [criar, setCriar] = useState<"nova" | "montada" | null>(null);
@@ -41,6 +54,7 @@ export default function Minutas({ p, recarregar, avisar, busca }: PropsAba) {
   return (
     <div className="flex flex-wrap items-start gap-4">
       <div className="min-w-0 flex-[999_1_560px] space-y-3">
+        {topo}
         <div role="group" aria-label="Filtrar" className="flex flex-wrap gap-2">{chip("TODAS", `Todas ${todas.length}`)}{chip("ENTREGA", `Entregas ${nE}`)}{chip("RETIRADA", `Retiradas ${nR}`)}</div>
         <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full min-w-[820px] text-left text-sm">
           <thead className="bg-muted text-xs text-muted-foreground"><tr>
