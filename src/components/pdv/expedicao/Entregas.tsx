@@ -45,7 +45,7 @@ export default function Entregas({ p, recarregar, avisar, busca, dias, mudarDias
   );
 }
 
-function Carga({ c, p, fechar, recarregar, abrirPedido }: { c: CargaPdv; p: Painel; fechar: () => void; recarregar: () => Promise<void>; abrirPedido?: (id: string) => void }) {
+export function Carga({ c, p, fechar, recarregar, abrirPedido }: { c: CargaPdv; p: Painel; fechar: () => void; recarregar: () => Promise<void>; abrirPedido?: (id: string) => void }) {
   const [recebeu, setRecebeu] = useState<EntregaPdv | null>(null);
   const [nao, setNao] = useState<EntregaPdv | null>(null);
   const [fotos, setFotos] = useState(false);
@@ -181,7 +181,7 @@ function Volta({ c, abertas, fechar, feito }: { c: CargaPdv; abertas: EntregaPdv
   );
 }
 
-function Retornos({ rs, p, feito }: { rs: RetornoPdv[]; p: Painel; feito: (m: string) => Promise<void> }) {
+export function Retornos({ rs, p, feito }: { rs: RetornoPdv[]; p: Painel; feito: (m: string) => Promise<void> }) {
   const [boa, setBoa] = useState<Record<string, string>>({});
   const [indo, setIndo] = useState<string | null>(null);
   async function conferir(r: RetornoPdv) {

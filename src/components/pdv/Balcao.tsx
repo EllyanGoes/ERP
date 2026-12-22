@@ -1255,7 +1255,7 @@ function Venda({ dados, historico, aviso, conectado, aoCriarCliente, wa, largarW
           ))}
         </div>
         <div className={abaPedido === "itens" ? "contents" : "hidden"}>
-        <VendaEmLista saidaPadrao={linhas[linhas.length - 1]?.saida ?? "DEPOSITO"} saidaDeTodos={saidaDeTodos}
+        <VendaEmLista saidaDeTodos={saidaDeTodos}
           achados={achados} produtos={produtos} busca={busca} setBusca={setBusca} buscaRef={buscaRef} linhas={linhas} podeDesconto={limitePct > 0}
           adicionar={adicionar} mudar={mudar} remover={remover} consultar={setConsultando}
         />
@@ -1586,11 +1586,11 @@ function CamposEndereco({ valor, mudar, comApelido = false }: { valor: PdvEndere
   );
 }
 
-function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover, consultar, saidaPadrao, saidaDeTodos }: {
+function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, podeDesconto, adicionar, mudar, remover, consultar, saidaDeTodos }: {
   achados: PdvProduto[]; produtos: PdvProduto[]; busca: string; setBusca: (v: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
   linhas: Linha[]; podeDesconto: boolean; adicionar: (p: PdvProduto, extra?: Partial<Linha>) => void; mudar: Mudar; remover: (id: string) => void;
   /** Saída do item novo: a do último lançado. */
-  saidaPadrao: PdvSaida; saidaDeTodos: (s: PdvSaida) => void;
+  saidaDeTodos: (s: PdvSaida) => void;
   /** Consulta do produto (estoque por local, preço nas tabelas, últimas vendas). */
   consultar: (p: PdvProduto) => void;
 }) {
@@ -1599,8 +1599,8 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
   const [sel, setSel] = useState<PdvProduto | null>(null);
   const [qtd, setQtd] = useState("1");
   const [un, setUn] = useState(0);
-  const [saida, setSaida] = useState<PdvSaida>(saidaPadrao);
-  useEffect(() => { setSaida(saidaPadrao); }, [saidaPadrao]);
+  // Saída começa vazia em todo item: quem vende tem que escolher (não herda a do item anterior).
+  const [saida, setSaida] = useState<PdvSaida | "">("");
   // Desconto digitado: guarda o que a pessoa escreveu (% ou R$); o outro é calculado.
   const [desc, setDesc] = useState<{ modo: "pct" | "rs"; txt: string }>({ modo: "rs", txt: "" });
   // Unitário editado à mão (na unidade escolhida). null = segue a tabela.
@@ -1644,7 +1644,8 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
   // Unitário 10× acima da tabela é quase sempre unidade trocada (preço do milheiro
   // digitado na unidade UN): o pedido saía com R$ 2.000/UN e um desconto gigante.
   const unidadeTrocada = acima && tabelaUn > 0 && preco! > tabelaUn * 10;
-  const podeIncluir = !!item && item.preco > 0 && qtdNum > 0 && !unidadeTrocada;
+  const faltaSaida = !!item && !saida;
+  const podeIncluir = !!item && item.preco > 0 && qtdNum > 0 && !unidadeTrocada && !!saida;
   const descPctTxt = preco != null || desc.modo === "rs" ? (rsNum > 0 ? num(pctNum) : "") : desc.txt;
   const descRsTxt = preco != null || desc.modo === "pct" ? (rsNum > 0 ? num(rsNum) : "") : desc.txt;
   const precoMostrado = editandoPreco ? precoTxt : preco != null ? num(preco) : "";
@@ -1656,7 +1657,7 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
     setBusca(`${p.codigo} — ${p.descricao}`); setMarcado(-1); setAberta(false);
     setTimeout(() => { qtdRef.current?.focus(); qtdRef.current?.select(); }, 0);
   }
-  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida(saidaPadrao); zerarPreco(); setBusca(""); setObsItem(""); setAlterando(null); }
+  function limparEntrada() { setSel(null); setQtd("1"); setUn(0); setSaida(""); zerarPreco(); setBusca(""); setObsItem(""); setAlterando(null); }
   /** Alterar item (F4 do Horus): a linha volta para a inclusão com tudo o que tinha. */
   /** Desiste da alteração: o item fica na grade como estava. */
   function devolver() { setAlterando(null); }
@@ -1689,7 +1690,7 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
   function incluir() {
     if (!item || !podeIncluir) return;
     const desconto: Partial<Linha> = rsNum > 0 ? { desc: String(rsNum).replace(".", ","), descPct: false, descPorUn: true } : { desc: undefined, descPct: undefined, descPorUn: false };
-    const novo: Partial<Linha> = { qtd, unidade: un, saida, ...desconto, preco: acima ? Math.round((preco! / fator) * 1e6) / 1e6 : undefined, obs: obsItem.trim() || undefined };
+    const novo: Partial<Linha> = { qtd, unidade: un, saida: saida as PdvSaida, ...desconto, preco: acima ? Math.round((preco! / fator) * 1e6) / 1e6 : undefined, obs: obsItem.trim() || undefined };
     // Alteração: troca a própria linha (não soma com outra igual).
     if (alterando) mudar(alterando.k, { produto: item, ...novo }); else adicionar(item, novo);
     setAlterando(null);
@@ -1789,10 +1790,11 @@ function VendaEmLista({ achados, produtos, busca, setBusca, buscaRef, linhas, po
           </label>
           <div>
             <span className={rotulo}>Saída</span>
-            <SelectMenu value={saida} title="Saída" triggerClassName="h-11 w-full rounded-lg" options={SAIDAS} onChange={(v) => setSaida(v as PdvSaida)} />
+            <SelectMenu value={saida} placeholder="Escolha" title="Saída" triggerClassName={cn("h-11 w-full rounded-lg", faltaSaida && "border-2 border-amber-500")} options={SAIDAS} onChange={(v) => setSaida(v as PdvSaida)} />
           </div>
           <button type="button" disabled={!podeIncluir} onClick={incluir} className={cn(PRIMARIO, "col-span-2 h-11 px-5 md:col-span-1")}>{alterando ? "Salvar item" : "Incluir"}</button>
         </div>
+        {faltaSaida && <p role="status" className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">Escolha a saída do item (entrega, retirada…) para incluir.</p>}
         <p id="preco-unit-nota" className={cn("mt-2 text-xs", semPermissao || unidadeTrocada ? "text-danger" : "text-muted-foreground", preco == null && "sr-only")}>
           {unidadeTrocada ? `Unitário ${formatBRL(preco!)} por ${item?.unidades[un]?.sigla ?? "unidade"} é mais de 10 vezes a tabela (${formatBRL(tabelaUn)}). Confira a unidade: para o preço do milheiro, escolha a unidade do milheiro.`
             : semPermissao ? `Preço abaixo da tabela (${formatBRL(tabelaUn)}) é desconto, e o desconto não está liberado para você.`

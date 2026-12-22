@@ -15,6 +15,11 @@ export type MinutaPdv = {
   pedido: { id: string; numero: string; codigo: string | null }; cliente: ClientePdvExp; endereco: EnderecoPdv;
   itens: { id: string; pviId: string; descricao: string; codigo: string; un: string; quantidade: number; peso: number | null; unidades: UnidadePdv[] }[];
 };
+/** Minuta no Histórico da expedição: o que aconteceu depois de liberada. */
+export type MinutaHistoricoPdv = MinutaPdv & {
+  status: "CONCLUIDA" | "NA_RUA" | "CANCELADA"; concluidaEm: string | null; concluidaPor: string | null;
+  recebeu: string | null; placa: string | null; carga: { numero: string; motorista: string } | null; observacao: string | null;
+};
 /** Minuta de retirada liberada pelo vendedor: é o que o estoquista entrega. */
 export type MinutaRetiradaPdv = {
   id: string; numero: string; liberadaEm: string; liberadaPor: string | null;

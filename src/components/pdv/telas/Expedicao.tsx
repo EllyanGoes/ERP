@@ -1,6 +1,6 @@
 "use client";
 
-// PDV › Expedição: Saldo pendente, Minutas liberadas, Cargas, Entregas e Ocorrências. Com os
+// PDV › Expedição: Saldo pendente, Minutas (liberadas e histórico), Cargas (com o acompanhamento na rua) e Ocorrências. Com os
 // apps ligados, o estoquista e o motorista confirmam no celular e a tela acompanha;
 // tudo também pode ser confirmado aqui. Precisa de internet.
 import { useCallback, useEffect, useState } from "react";
@@ -15,18 +15,18 @@ import { pedir, Pilula } from "../Pecas";
 import { CAMPO } from "../estilos";
 import { acha, quando, TH, type Painel } from "../expedicao/comum";
 import Cargas from "../expedicao/Cargas";
-import Entregas from "../expedicao/Entregas";
 import Minutas from "../expedicao/Minutas";
 import SaldoPendente from "../expedicao/SaldoPendente";
 import { TelaDoFiscal } from "./Fiscal";
 
-type Aba = "saldo" | "minutas" | "cargas" | "entregas" | "ocorrencias";
-const ABAS: Aba[] = ["saldo", "minutas", "cargas", "entregas", "ocorrencias"];
+type Aba = "saldo" | "minutas" | "cargas" | "ocorrencias";
+const ABAS: Aba[] = ["saldo", "minutas", "cargas", "ocorrencias"];
 
 export default function Expedicao({ noPrograma = false }: { /** dentro do programa do PDV */ noPrograma?: boolean }) {
   useTabTitle("Expedição");
   const [abaSalva, setAba] = usePersistedState<Aba>("pdv.expedicao.aba", "saldo");
-  const aba: Aba = ABAS.includes(abaSalva) ? abaSalva : "saldo";
+  // "entregas" era uma aba própria; agora fica dentro de Cargas.
+  const aba: Aba = (abaSalva as string) === "entregas" ? "cargas" : ABAS.includes(abaSalva) ? abaSalva : "saldo";
   const [dias, setDias] = usePersistedState("pdv.expedicao.dias", "7");
   const [p, setP] = useState<Painel | null>(null);
   const [erro, setErro] = useState("");
@@ -46,9 +46,8 @@ export default function Expedicao({ noPrograma = false }: { /** dentro do progra
   const rua = p?.cargas.filter((c) => c.status === "NA_RUA") ?? [], esquecidas = rua.filter((c) => c.esquecida);
   const abas: { a: Aba; r: string; n: number }[] = [
     { a: "saldo", r: "Saldo pendente", n: new Set(p?.pendentes.map((x) => x.pedidoId) ?? []).size },
-    { a: "minutas", r: "Minutas liberadas", n: p?.liberadas.length ?? 0 },
-    { a: "cargas", r: "Cargas", n: p?.cargas.filter((c) => c.status === "MONTADA" || c.status === "CARREGADA").length ?? 0 },
-    { a: "entregas", r: "Entregas", n: rua.length + (p?.retornos.length ? 1 : 0) },
+    { a: "minutas", r: "Minutas", n: p?.liberadas.length ?? 0 },
+    { a: "cargas", r: "Cargas", n: (p?.cargas.filter((c) => c.status !== "ENCERRADA").length ?? 0) + (p?.retornos.length ? 1 : 0) },
     { a: "ocorrencias", r: "Ocorrências", n: p?.ocorrencias.filter((o) => o.pendente).length ?? 0 },
   ];
   const props = p && { p, recarregar: carregar, avisar: setAviso, busca };
@@ -60,16 +59,15 @@ export default function Expedicao({ noPrograma = false }: { /** dentro do progra
           <div role="tablist" aria-label="Expedição" className="flex flex-wrap gap-1">{abas.map((x) => (
             <button key={x.a} type="button" role="tab" aria-selected={aba === x.a} onClick={() => { setAba(x.a); setAviso(""); }} className={cn("min-h-11 rounded-lg px-4 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring", aba === x.a ? "bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-100" : "hover:bg-muted")}>{x.r}{x.n > 0 && <span className="ml-2 rounded-full bg-card px-2 py-0.5 text-xs tabular-nums ring-1 ring-border">{x.n}</span>}</button>))}</div>
           <div className="flex-1" />
-          <input type="search" aria-label="Buscar" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder={aba === "minutas" ? "Minuta, cliente ou bairro" : aba === "cargas" || aba === "entregas" ? "Carga, motorista ou cliente" : "Pedido, cliente ou produto"} className={cn(CAMPO, "h-11 w-full max-w-xs text-sm")} />
+          <input type="search" aria-label="Buscar" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder={aba === "minutas" ? "Minuta, cliente ou bairro" : aba === "cargas" ? "Carga, motorista ou cliente" : "Pedido, cliente ou produto"} className={cn(CAMPO, "h-11 w-full max-w-xs text-sm")} />
         </div>
         {erro && <p role="alert" className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
         {aviso && <p role="status" className="rounded-lg bg-muted px-4 py-3 text-sm">{aviso}</p>}
-        {esquecidas.length > 0 && aba !== "ocorrencias" && <p role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200"><span className="flex-1">{esquecidas.map((c) => `${c.numero} (${c.motorista.nome})`).join(", ")} {esquecidas.length === 1 ? "saiu em outro dia e não foi encerrada" : "saíram em outro dia e não foram encerradas"}. Confira as entregas.</span>{aba !== "entregas" && <button type="button" className="font-semibold underline" onClick={() => setAba("entregas")}>Ver entregas</button>}</p>}
+        {esquecidas.length > 0 && aba !== "ocorrencias" && <p role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-200"><span className="flex-1">{esquecidas.map((c) => `${c.numero} (${c.motorista.nome})`).join(", ")} {esquecidas.length === 1 ? "saiu em outro dia e não foi encerrada" : "saíram em outro dia e não foram encerradas"}. Confira as entregas.</span>{aba !== "cargas" && <button type="button" className="font-semibold underline" onClick={() => setAba("cargas")}>Ver cargas</button>}</p>}
         {!p && !erro && <p className="text-sm text-muted-foreground">Carregando…</p>}
         {props && aba === "saldo" && <SaldoPendente {...props} />}
-        {props && aba === "minutas" && <Minutas {...props} />}
-        {props && aba === "cargas" && <Cargas {...props} verEntregas={() => setAba("entregas")} />}
-        {props && aba === "entregas" && <Entregas {...props} dias={dias} mudarDias={setDias} abrirPedido={setVer} />}
+        {props && aba === "minutas" && <Minutas {...props} abrirPedido={setVer} />}
+        {props && aba === "cargas" && <Cargas {...props} dias={dias} mudarDias={setDias} abrirPedido={setVer} />}
         {p && aba === "ocorrencias" && <Ocorrencias p={p} busca={busca} abrir={setVer} />}
       </div>
       {nota && <TelaDoFiscal titulo={`NF-e do pedido ${nota.numero}`} url={linkEmitirNota(nota.id, nota.numero)} fechar={() => { setNota(null); void carregar(); }} />}

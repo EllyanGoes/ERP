@@ -12,7 +12,7 @@ import { round2 } from "./calculo";
 import { enderecoDeEntrega, SELECT_ENTREGA } from "./endereco-entrega";
 import { r3, type ItemQtd } from "./expedir";
 import { faturarPedidoPdv } from "./faturar";
-import type { MinutaPdv } from "./tipos-expedicao";
+import type { MinutaHistoricoPdv, MinutaPdv } from "./tipos-expedicao";
 
 type Tx = Prisma.TransactionClient;
 const EPS = 0.0005;
@@ -141,27 +141,55 @@ export function unidadesDoItem(i: { unidadeMedida: string; unidade: { sigla: str
 }
 
 /** Minutas liberadas que ainda não saíram: entregas sem carga e retiradas esperando o cliente. */
+const SELECT_MINUTA = {
+  id: true, numero: true, tipo: true, createdAt: true, criadoPor: true,
+  pedidoVenda: { select: { id: true, numero: true, pdvNumero: true, ...SELECT_ENTREGA, cliente: { select: { id: true, razaoSocial: true, nomeFantasia: true, celular: true, telefone: true, logradouro: true, numero: true, bairro: true, cidade: true, estado: true } } } },
+  itens: { select: { id: true, quantidade: true, pedidoVendaItemId: true, item: ITEM } },
+} as const;
+type MinutaSel = Prisma.MinutaGetPayload<{ select: typeof SELECT_MINUTA }>;
+
+function paraMinutaPdv(m: MinutaSel): MinutaPdv {
+  const c = m.pedidoVenda.cliente, e = enderecoDeEntrega(m.pedidoVenda, c);
+  return {
+    id: m.id, numero: m.numero, tipo: m.tipo === "ENTREGA" ? "ENTREGA" : "RETIRADA", liberadaEm: m.createdAt.toISOString(), liberadaPor: m.criadoPor,
+    pedido: { id: m.pedidoVenda.id, numero: m.pedidoVenda.numero, codigo: m.pedidoVenda.pdvNumero },
+    cliente: { id: c.id, nome: c.nomeFantasia || c.razaoSocial, fone: c.celular || c.telefone || null },
+    endereco: { rua: e.endereco, bairro: e.bairro, cidade: e.cidade, uf: e.uf, referencia: e.referencia, texto: [e.endereco, e.bairro, e.cidade].filter(Boolean).join(", ") || null },
+    itens: m.itens.map((i) => {
+      const us = unidadesDoItem(i.item), peso = n(i.item.pesoBruto);
+      return { id: i.id, pviId: i.pedidoVendaItemId, descricao: i.item.descricao, codigo: i.item.codigo, un: us[0].sigla, quantidade: n(i.quantidade), peso: peso > 0 ? peso : null, unidades: us };
+    }),
+  };
+}
+
 export async function minutasLiberadas(empresaId: string): Promise<MinutaPdv[]> {
   const ms = await db.minuta.findMany({
     where: { empresaId, status: "PENDENTE", cargaId: null, pedidoVenda: { pdvChave: { not: null }, estoqueOrigemEmpresaId: null, status: { not: "CANCELADO" } } },
-    orderBy: { createdAt: "asc" }, take: 800,
-    select: {
-      id: true, numero: true, tipo: true, createdAt: true, criadoPor: true,
-      pedidoVenda: { select: { id: true, numero: true, pdvNumero: true, ...SELECT_ENTREGA, cliente: { select: { id: true, razaoSocial: true, nomeFantasia: true, celular: true, telefone: true, logradouro: true, numero: true, bairro: true, cidade: true, estado: true } } } },
-      itens: { select: { id: true, quantidade: true, pedidoVendaItemId: true, item: ITEM } },
-    },
+    orderBy: { createdAt: "asc" }, take: 800, select: SELECT_MINUTA,
+  });
+  return ms.filter((m) => m.itens.length).map(paraMinutaPdv);
+}
+
+/** Expedição › Histórico: minutas que já saíram, foram entregues ou canceladas no período. */
+export async function historicoMinutas(empresaId: string, dias: number): Promise<MinutaHistoricoPdv[]> {
+  const desde = new Date(Date.now() - Math.min(Math.max(dias, 1), 365) * 86_400_000);
+  const ms = await db.minuta.findMany({
+    where: { empresaId, status: { in: ["ENTREGUE", "SAIU_PARA_ENTREGA", "CANCELADA"] }, updatedAt: { gte: desde }, pedidoVenda: { pdvChave: { not: null }, estoqueOrigemEmpresaId: null } },
+    orderBy: { updatedAt: "desc" }, take: 600,
+    select: { ...SELECT_MINUTA, status: true, updatedAt: true, placa: true, carga: { select: { numero: true, placa: true, motorista: { select: { nome: true } } } } },
+  });
+  const ev = await db.pdvEvento.findMany({
+    where: { empresaId, minutaId: { in: ms.map((m) => m.id) }, tipo: { in: ["RETIRADO", "ENTREGUE", "NAO_ENTREGUE"] } },
+    orderBy: { feitoEm: "desc" }, select: { minutaId: true, tipo: true, feitoEm: true, responsavel: true, pessoa: true, placa: true, detalhe: true },
   });
   return ms.filter((m) => m.itens.length).map((m) => {
-    const c = m.pedidoVenda.cliente, e = enderecoDeEntrega(m.pedidoVenda, c);
+    const e = ev.find((x) => x.minutaId === m.id);
     return {
-      id: m.id, numero: m.numero, tipo: m.tipo === "ENTREGA" ? "ENTREGA" : "RETIRADA", liberadaEm: m.createdAt.toISOString(), liberadaPor: m.criadoPor,
-      pedido: { id: m.pedidoVenda.id, numero: m.pedidoVenda.numero, codigo: m.pedidoVenda.pdvNumero },
-      cliente: { id: c.id, nome: c.nomeFantasia || c.razaoSocial, fone: c.celular || c.telefone || null },
-      endereco: { rua: e.endereco, bairro: e.bairro, cidade: e.cidade, uf: e.uf, referencia: e.referencia, texto: [e.endereco, e.bairro, e.cidade].filter(Boolean).join(", ") || null },
-      itens: m.itens.map((i) => {
-        const us = unidadesDoItem(i.item), peso = n(i.item.pesoBruto);
-        return { id: i.id, pviId: i.pedidoVendaItemId, descricao: i.item.descricao, codigo: i.item.codigo, un: us[0].sigla, quantidade: n(i.quantidade), peso: peso > 0 ? peso : null, unidades: us };
-      }),
+      ...paraMinutaPdv(m), status: m.status === "ENTREGUE" ? "CONCLUIDA" : m.status === "CANCELADA" ? "CANCELADA" : "NA_RUA",
+      concluidaEm: e?.feitoEm.toISOString() ?? (m.status === "PENDENTE" ? null : m.updatedAt.toISOString()), concluidaPor: e?.responsavel ?? null,
+      recebeu: e?.pessoa ?? null, placa: e?.placa ?? m.placa ?? m.carga?.placa ?? null,
+      carga: m.carga ? { numero: m.carga.numero, motorista: m.carga.motorista.nome } : null,
+      observacao: ((e?.detalhe ?? {}) as { observacao?: string }).observacao ?? null,
     };
   });
 }
