@@ -155,7 +155,8 @@ export async function ocorrenciasDaLoja(empresaId: string, dias = 30): Promise<O
       id: `${e.id}-${r.length}`, em: e.feitoEm.toISOString(), tipo, texto, pendente, pedido: p ? { id: p.id, numero: p.numero } : null, cliente: p ? p.cliente.nomeFantasia || p.cliente.razaoSocial : null,
       carga: c?.numero ?? null, quem: e.responsavel,
     });
-    const d = (e.detalhe ?? {}) as { semSaldo?: string[]; diferenca?: number; alerta?: string };
+    const d = (e.detalhe ?? {}) as { semSaldo?: string[]; diferenca?: number; alerta?: string; observacao?: string };
+    if (d.observacao) por("Observação", `${{ CARREGADO: "No carregamento", RETIRADO: "Na retirada", ENTRADA: "Na entrada" }[e.tipo] ?? "Do app"}: ${d.observacao}`);
     if (d.semSaldo?.length) por("Saldo", `Saiu sem saldo no sistema: ${d.semSaldo.join(", ")}. Confira a contagem.`);
     if (e.tipo === "CARREGADO") { const f = (e.itens as { faltou?: { item: string; quantidade: number; motivo?: string | null }[] } | null)?.faltou; if (f?.length) por("Faltou material", f.map((x) => `${num(x.quantidade)} de ${x.item}${x.motivo ? ` (${x.motivo.toLowerCase()})` : ""}`).join("; ")); }
     if (e.tipo === "PRESTACAO" && d.diferenca) por("Dinheiro", `${d.diferenca < 0 ? "Faltaram" : "Sobraram"} ${Math.abs(d.diferenca).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} no dinheiro do motorista.`);

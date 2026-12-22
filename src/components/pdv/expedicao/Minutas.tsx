@@ -4,7 +4,7 @@
 // esperam o cliente. Marque as entregas que vão juntas e use o painel ao lado para
 // criar a carga (ou pôr numa já montada). Depois de montada, a carga vai para Cargas.
 import { useState } from "react";
-import { Truck } from "lucide-react";
+import { Printer, Truck } from "lucide-react";
 import type { MinutaPdv } from "@/lib/pdv/tipos-expedicao";
 import { cn } from "@/lib/utils";
 import { EVENTO_MUDOU } from "../DetalhePedidoErp";
@@ -12,7 +12,7 @@ import Popup from "../Popup";
 import { pedir } from "../Pecas";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "../estilos";
 import { acha, hojeIso, num, quando, TH, type Painel, type PropsAba } from "./comum";
-import { formatoSalvo, imprimirMinutas, imprimirRomaneioEm, type Formato } from "./impressao";
+import { formatoSalvo, guardarFormato, imprimirMinutas, imprimirRomaneioEm, type Formato } from "./impressao";
 import { EscolherFormato, emPaletes, Tipo } from "./SaldoPendente";
 
 type Filtro = "TODAS" | "ENTREGA" | "RETIRADA";
@@ -31,6 +31,11 @@ export default function Minutas({ p, recarregar, avisar, busca }: PropsAba) {
   const todasMarcadas = ents.length > 0 && ents.every((m) => sel.includes(m.id));
   const pode = p.pode.organizar ?? p.pode.expedir;
   const pronto = async (m: string) => { setCriar(null); setCancelar(false); setSel([]); avisar(m); await recarregar(); window.dispatchEvent(new Event(EVENTO_MUDOU)); };
+  const imprimir = async (f: Formato) => {
+    guardarFormato(f);
+    const falhou = await imprimirMinutas(marcadas.map((m) => ({ numero: m.numero, tipo: m.tipo, pedidoId: m.pedido.id, pedido: m.pedido.numero, codigo: m.pedido.codigo, cliente: m.cliente.nome, endereco: m.tipo === "ENTREGA" ? m.endereco.texto : null, por: m.liberadaPor, itens: m.itens.map((i) => ({ pviId: i.pviId, descricao: i.descricao, un: i.un, quantidade: i.quantidade, extra: emPaletes(i.quantidade, i.unidades) })) })), f);
+    if (falhou) avisar(falhou);
+  };
   const nE = todas.filter((m) => m.tipo === "ENTREGA").length, nR = todas.length - nE;
   const chip = (f: Filtro, r: string) => <button key={f} type="button" aria-pressed={filtro === f} onClick={() => setFiltro(f)} className={cn("min-h-9 rounded-full px-3.5 text-sm", filtro === f ? "bg-blue-700 font-semibold text-white" : "border border-border bg-card hover:bg-muted")}>{r}</button>;
   return (
@@ -70,7 +75,8 @@ export default function Minutas({ p, recarregar, avisar, busca }: PropsAba) {
             <button type="button" className={SECUNDARIO} disabled={!p.cargas.some((c) => c.status === "MONTADA")} onClick={() => setCriar("montada")}>Pôr numa carga já montada</button>
           </> : <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-100">Retirada não entra em carga. Desmarque as retiradas para montar a carga.</p>}
           <button type="button" className="min-h-10 text-sm font-semibold text-red-700 dark:text-red-300" onClick={() => setCancelar(true)}>Cancelar minutas</button>
-          <button type="button" className="min-h-10 text-sm font-semibold text-blue-700 dark:text-blue-300" onClick={async () => { const f = await imprimirMinutas(marcadas.map((m) => ({ numero: m.numero, tipo: m.tipo, pedidoId: m.pedido.id, pedido: m.pedido.numero, codigo: m.pedido.codigo, cliente: m.cliente.nome, endereco: m.tipo === "ENTREGA" ? m.endereco.texto : null, por: m.liberadaPor, itens: m.itens.map((i) => ({ pviId: i.pviId, descricao: i.descricao, un: i.un, quantidade: i.quantidade, extra: emPaletes(i.quantidade, i.unidades) })) })), formatoSalvo()); if (f) avisar(f); }}>Reimprimir minutas</button>
+          <div className="space-y-1.5 border-t border-border pt-3"><p className="text-sm font-semibold">Imprimir {marcadas.length === 1 ? "a minuta" : "as minutas"}</p>
+            <div className="grid grid-cols-2 gap-2">{(["A4", "BOBINA"] as const).map((f) => <button key={f} type="button" className={SECUNDARIO} onClick={() => void imprimir(f)}><Printer aria-hidden className="mr-1.5 h-4 w-4" />{f === "A4" ? "A4" : "Bobina 80 mm"}</button>)}</div></div>
         </aside>
       )}
       {criar && <CriarCarga p={p} minutas={marcadas} montada={criar === "montada"} fechar={() => setCriar(null)} feito={(m) => void pronto(m)} />}
