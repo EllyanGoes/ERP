@@ -56,14 +56,19 @@ export async function imprimirMinutas(ms: MinutaImp[], f: Formato): Promise<stri
   return abrir(ms.length === 1 ? `Minuta ${ms[0].numero}` : "Minutas", CSS_A4, blocos.join(""));
 }
 
-/** Romaneio da carga: paradas na ordem, com o que vai em cada uma. */
-export function imprimirRomaneioEm(c: CargaPdv, f: Formato): string | null {
-  if (f === "NAO") return null;
+/** Romaneio de cada carga, um por página: paradas na ordem, com o que vai em cada uma. */
+export function imprimirRomaneioEm(cs: CargaPdv[], f: Formato): string | null {
+  if (f === "NAO" || !cs.length) return null;
+  const titulo = cs.length === 1 ? `Romaneio ${cs[0].numero}` : `Romaneios ${cs[0].numero} a ${cs[cs.length - 1].numero}`;
+  return abrir(titulo, f === "BOBINA" ? CSS_BOBINA : CSS_A4, cs.map((c) => `<section class="min">${corpoRomaneio(c, f)}</section>`).join(""));
+}
+
+function corpoRomaneio(c: CargaPdv, f: Formato): string {
   const es = c.entregas.filter((e) => e.status !== "NAO_ENTREGUE");
   const cab = `${esc(c.motorista.nome)}${c.veiculo ? ` · ${esc(c.veiculo)}` : ""}${c.placa ? ` · ${esc(c.placa)}` : ""} · ${c.data.slice(8, 10)}/${c.data.slice(5, 7)}${c.hora ? ` às ${c.hora}` : ""} · ${es.length} ${es.length === 1 ? "parada" : "paradas"}`;
   if (f === "BOBINA") {
-    return abrir(`Romaneio ${c.numero}`, CSS_BOBINA, `<h1>ROMANEIO ${esc(c.numero)}</h1><div class="c">${cab}</div><hr>${es.map((e, i) => `<div><b>${i + 1}. ${esc(e.cliente.nome)}</b><br><small>${esc(e.endereco.texto ?? "")}${e.endereco.referencia ? ` · ${esc(e.endereco.referencia)}` : ""}</small><br><small>${esc(e.pedido.numero)} · ${esc(e.numero)}</small>${e.itens.map((x) => `<div class="l"><span>${esc(x.descricao)}</span><b>${num(x.quantidade)} ${esc(x.un)}</b></div>`).join("")}<br>Recebeu: ____________________</div><hr>`).join("")}<br>Estoquista: ______________<br><br>Motorista: _______________`);
+    return `<h1>ROMANEIO ${esc(c.numero)}</h1><div class="c">${cab}</div><hr>${es.map((e, i) => `<div><b>${i + 1}. ${esc(e.cliente.nome)}</b><br><small>${esc(e.endereco.texto ?? "")}${e.endereco.referencia ? ` · ${esc(e.endereco.referencia)}` : ""}</small><br><small>${esc(e.pedido.numero)} · ${esc(e.numero)}</small>${e.itens.map((x) => `<div class="l"><span>${esc(x.descricao)}</span><b>${num(x.quantidade)} ${esc(x.un)}</b></div>`).join("")}<br>Recebeu: ____________________</div><hr>`).join("")}<br>Estoquista: ______________<br><br>Motorista: _______________`;
   }
   const linhas = es.map((e, i) => `<tr><td><b>${i + 1}ª</b></td><td><b>${esc(e.cliente.nome)}</b><br>${esc(e.endereco.texto ?? "")}${e.endereco.referencia ? `<br><small>${esc(e.endereco.referencia)}</small>` : ""}${e.cliente.fone ? `<br><small>${esc(e.cliente.fone)}</small>` : ""}</td><td>${esc(e.pedido.numero)}<br><small>${esc(e.numero)}</small></td><td>${e.itens.map((x) => `<span class="q"></span> ${num(x.quantidade)} ${esc(x.un)} ${esc(x.descricao)}`).join("<br>")}</td><td style="width:140px">Nome:<br><br>Assinatura:</td></tr>`).join("");
-  return abrir(`Romaneio ${c.numero}`, CSS_A4, `<h1>Romaneio ${esc(c.numero)}</h1><p>${cab}</p><table><thead><tr><th>Ordem</th><th>Cliente</th><th>Pedido</th><th>Material</th><th>Quem recebeu</th></tr></thead><tbody>${linhas}</tbody></table><div class="ass"><div>Estoquista</div><div>Motorista</div></div>`);
+  return `<h1>Romaneio ${esc(c.numero)}</h1><p>${cab}</p><table><thead><tr><th>Ordem</th><th>Cliente</th><th>Pedido</th><th>Material</th><th>Quem recebeu</th></tr></thead><tbody>${linhas}</tbody></table><div class="ass"><div>Estoquista</div><div>Motorista</div></div>`;
 }

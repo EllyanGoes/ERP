@@ -196,10 +196,8 @@ export async function historicoMinutas(empresaId: string, dias: number): Promise
 
 export type NovaCargaMinutas = { motoristaId: string; caminhaoId?: string | null; placa?: string | null; data: string; hora?: string | null; minutaIds: string[] };
 
-/** Junta minutas de entrega numa carga (nova ou montada), na ordem dada. */
-export async function cargaDeMinutas(a: Acesso, d: NovaCargaMinutas, cargaId?: string) {
-  podeOrganizar(a);
-  if (!d.minutaIds.length && !cargaId) throw new ErroPdv("Marque ao menos uma entrega.");
+/** Motorista, caminhão e dia conferidos, prontos para gravar na carga. */
+async function dadosDaCarga(a: Acesso, d: NovaCargaMinutas) {
   const mot = await db.motorista.findFirst({ where: { id: d.motoristaId, ativo: true }, select: { id: true } });
   if (!mot) throw new ErroPdv("Escolha um motorista ativo.");
   const cam = d.caminhaoId ? await db.pdvCaminhao.findFirst({ where: { id: d.caminhaoId, empresaId: a.empresaId, ativo: true } }) : null;
@@ -208,7 +206,45 @@ export async function cargaDeMinutas(a: Acesso, d: NovaCargaMinutas, cargaId?: s
   const dia = new Date(`${d.data}T00:00:00.000Z`);
   if (Number.isNaN(dia.getTime())) throw new ErroPdv("Dia da saída inválido.");
   const dados = { motoristaId: mot.id, caminhaoId: cam?.id ?? null, placa, veiculo: cam?.tipo ?? null, pesoMax: cam?.capacidadeKg ?? null, dataSaida: dia, horaPrevista: d.hora || null };
-  const numero = cargaId ? null : `ROM-${String(await proximaSequenciaDaEmpresa(a.empresaId, "ROM")).padStart(3, "0")}`;
+  return { mot, placa, dia, dados };
+}
+const proximoRomaneio = async (a: Acesso) => `ROM-${String(await proximaSequenciaDaEmpresa(a.empresaId, "ROM")).padStart(3, "0")}`;
+
+/** Põe as minutas na carga, a partir da parada `base` + 1. */
+async function porNaCarga(tx: Tx, a: Acesso, carga: { id: string; numero: string }, minutaIds: string[], base: number, { mot, placa, dia }: Awaited<ReturnType<typeof dadosDaCarga>>) {
+  for (let i = 0; i < minutaIds.length; i++) {
+    const r = await tx.minuta.updateMany({
+      where: { id: minutaIds[i], empresaId: a.empresaId, tipo: "ENTREGA", status: "PENDENTE", cargaId: null },
+      data: { cargaId: carga.id, motoristaId: mot.id, placa, dataEntrega: dia, ordemEntrega: base + i + 1, observacoes: `PDV — ${carga.numero}` },
+    });
+    if (r.count === 0) throw new ErroPdv("Uma das minutas já entrou em outra carga ou foi cancelada. Atualize a tela.", 409);
+  }
+}
+
+/** Um romaneio para cada minuta, com o mesmo motorista, caminhão e dia. Ou cria todos, ou nenhum. */
+export async function umaCargaPorMinuta(a: Acesso, d: NovaCargaMinutas) {
+  podeOrganizar(a);
+  if (!d.minutaIds.length) throw new ErroPdv("Marque ao menos uma entrega.");
+  const x = await dadosDaCarga(a, d);
+  const numeros: string[] = [];
+  for (let i = 0; i < d.minutaIds.length; i++) numeros.push(await proximoRomaneio(a));
+  return db.$transaction(async (tx) => {
+    const cargas: { id: string; numero: string }[] = [];
+    for (let i = 0; i < d.minutaIds.length; i++) {
+      const carga = await tx.pdvCarga.create({ data: { ...x.dados, empresaId: a.empresaId, numero: numeros[i], criadoPor: a.nome }, select: { id: true, numero: true } });
+      await porNaCarga(tx, a, carga, [d.minutaIds[i]], 0, x);
+      cargas.push(carga);
+    }
+    return cargas;
+  }, { timeout: 30_000 });
+}
+
+/** Junta minutas de entrega numa carga (nova ou montada), na ordem dada. */
+export async function cargaDeMinutas(a: Acesso, d: NovaCargaMinutas, cargaId?: string) {
+  podeOrganizar(a);
+  if (!d.minutaIds.length && !cargaId) throw new ErroPdv("Marque ao menos uma entrega.");
+  const x = await dadosDaCarga(a, d), { mot, placa, dia, dados } = x;
+  const numero = cargaId ? null : await proximoRomaneio(a);
   return db.$transaction(async (tx) => {
     let carga: { id: string; numero: string }, base = 0;
     if (cargaId) {
@@ -220,13 +256,7 @@ export async function cargaDeMinutas(a: Acesso, d: NovaCargaMinutas, cargaId?: s
       await tx.minuta.updateMany({ where: { cargaId: c.id, status: "PENDENTE" }, data: { motoristaId: mot.id, placa, dataEntrega: dia } });
       carga = c;
     } else carga = await tx.pdvCarga.create({ data: { ...dados, empresaId: a.empresaId, numero: numero!, criadoPor: a.nome }, select: { id: true, numero: true } });
-    for (let i = 0; i < d.minutaIds.length; i++) {
-      const r = await tx.minuta.updateMany({
-        where: { id: d.minutaIds[i], empresaId: a.empresaId, tipo: "ENTREGA", status: "PENDENTE", cargaId: null },
-        data: { cargaId: carga.id, motoristaId: mot.id, placa, dataEntrega: dia, ordemEntrega: base + i + 1, observacoes: `PDV — ${carga.numero}` },
-      });
-      if (r.count === 0) throw new ErroPdv("Uma das minutas já entrou em outra carga ou foi cancelada. Atualize a tela.", 409);
-    }
+    await porNaCarga(tx, a, carga, d.minutaIds, base, x);
     return carga;
   }, { timeout: 30_000 });
 }
