@@ -6,6 +6,7 @@ import { Camera, ChevronLeft, Minus, Plus, Trash2 } from "lucide-react";
 import { comprimirFoto, type FotoPronta } from "@/lib/pdv/foto";
 import { buscarLocal, localAgora } from "@/lib/pdv/local-foto";
 import { cn, parseDecimal } from "@/lib/utils";
+import { buscar, chaveDe, daMemoria, doAparelho, mostravel, RECENTE_MS, situar, type Lido } from "./dados";
 import { apagar, guardar, ler, MUDOU, registrar, type Efeito, type Registro, type Resultado } from "./fila";
 
 export type Eu = { id: string; nome: string; empresaId: string; empresa: string; gerente: boolean; estoquista: boolean; motorista: boolean; semVinculo: boolean; fotoObrigatoria: boolean; financeiroNoErp?: boolean };
@@ -129,35 +130,39 @@ export function useRascunho<T extends object>(chave: string, inicial: () => T) {
   return { v, mudar, limpar, pronto };
 }
 
-/** Lê do ERP e guarda; sem sinal, mostra a última leitura. */
-export function useDados<T>(url: string | null) {
+type Estado = { chave: string; lido: Lido | null; conferido: boolean; velho: boolean; erro: string };
+const inicial = (k: string): Estado => { const m = daMemoria(k); return { chave: k, lido: mostravel(m) ? m : null, conferido: false, velho: false, erro: "" }; };
+/** Mostra na hora a última leitura e confere no ERP por trás; sem sinal, fica com ela. */
+export function useDados<T>(url: string) {
   const { eu } = useCampo();
-  const [d, setD] = useState<{ data: T; em: number; velho: boolean } | null>(null);
-  const [erro, setErro] = useState("");
-  const atual = useRef(url);
-  atual.current = url;
+  const chave = chaveDe(eu, url);
+  const [guardado, setD] = useState<Estado>(() => inicial(chave));
+  const d = guardado.chave === chave ? guardado : inicial(chave);
+  const tela = useRef({}).current;
   const carregar = useCallback(async () => {
-    if (!url) return;
-    const em = Date.now();
-    try {
-      const r = await fetch(url, { cache: "no-store" });
-      if (r.status === 401) { window.dispatchEvent(new Event("campo-login")); return; }
-      const j = await r.json();
-      if (atual.current !== url) return;
-      if (r.ok) { setD({ data: j.data, em, velho: false }); setErro(""); void guardar(`dado:${eu.id}:${url}`, { data: j.data, em }).catch(() => {}); return; }
-      if (r.status < 500) { setErro(j.error ?? "O ERP não respondeu."); return; }
-    } catch { /* sem sinal */ }
-    const g = await ler<{ data: T; em: number }>(`dado:${eu.id}:${url}`);
-    if (atual.current !== url) return;
-    setD((x) => (x ? { ...x, velho: true } : g ? { ...g, velho: true } : null));
-    if (!g) setErro("Sem internet, e esta tela ainda não foi aberta neste celular.");
-  }, [url, eu.id]);
+    const mudar = (f: (x: Estado) => Estado) => setD((x) => (x.chave === chave ? f(x) : x));
+    const r = await buscar(chave, url);
+    if (r.t === "ok") mudar((x) => (x.lido && x.lido.em > r.lido.em ? { ...x, conferido: true, velho: false, erro: "" } : { ...x, lido: r.lido, conferido: true, velho: false, erro: "" }));
+    // Recusa de verdade (permissão): o que estava só guardado não vale mais.
+    else if (r.t === "recusou") mudar((x) => ({ ...x, lido: x.conferido ? x.lido : null, erro: r.erro }));
+    else if (r.t === "rede") {
+      const g = await doAparelho(chave);
+      mudar((x) => (x.lido || g ? { ...x, lido: x.lido ?? g, velho: true } : { ...x, erro: "Sem internet, e esta tela ainda não foi aberta neste celular." }));
+    }
+  }, [chave, url]);
   useEffect(() => {
-    setD(null); setErro(""); void carregar();
+    setD((x) => (x.chave === chave ? x : inicial(chave)));
+    if (!daMemoria(chave)) void doAparelho(chave).then((g) => { if (mostravel(g)) setD((x) => (x.chave === chave && !x.lido && !x.erro ? { ...x, lido: g } : x)); });
+    void carregar();
     const f = () => { if (!document.hidden) void carregar(); };
     const t = setInterval(f, 20_000);
     window.addEventListener(MUDOU, f); window.addEventListener("online", f); document.addEventListener("visibilitychange", f);
     return () => { clearInterval(t); window.removeEventListener(MUDOU, f); window.removeEventListener("online", f); document.removeEventListener("visibilitychange", f); };
-  }, [carregar]);
-  return { dados: d?.data ?? null, em: d?.em ?? 0, velho: d?.velho ?? false, erro, carregar };
+  }, [carregar, chave]);
+  useEffect(() => {
+    const em = d.lido?.em ?? null, avisar = em === null ? !d.erro : (!d.conferido || d.velho) && Date.now() - em > RECENTE_MS;
+    situar(tela, avisar ? { em, falhou: d.velho } : null);
+    return () => situar(tela, null);
+  }, [tela, d.lido, d.erro, d.conferido, d.velho]);
+  return { dados: (d.lido?.data ?? null) as T | null, em: d.lido?.em ?? 0, velho: d.velho, erro: d.erro, carregar };
 }

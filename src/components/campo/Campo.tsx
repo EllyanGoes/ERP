@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, CloudOff, History, Package, Truck, Undo2, Warehouse } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { aceitos, apagar, enviarFila, FILA, guardar, ler, listarFila, LOGIN, tentarDeNovo, tirarDaFila, type Registro } from "./fila";
+import { aceitos, apagar, enviarFila, FILA, guardar, ler, listarFila, LOGIN, MUDOU, tentarDeNovo, tirarDaFila, type Registro } from "./fila";
+import { adiantar, esquecerMemoria, useSituacao } from "./dados";
 import { Carregar, ParaCarregar, Retirar, Voltou } from "./Estoquista";
 import { Historico } from "./Historico";
 import { DarEntrada, EntradasDeHoje, Estoque, Inventario } from "./EstoqueApp";
@@ -17,11 +18,18 @@ const ABAS = {
   minhas: { r: "Minhas cargas", I: Truck }, dinheiro: { r: "Dinheiro", I: Banknote },
 } as const;
 type Aba = keyof typeof ABAS;
+/** O que cada aba lê: fica pronto antes de a pessoa tocar nela. */
+const LISTAS: Record<Aba, string[]> = {
+  cargas: ["/api/pdv/cargas", "/api/pdv/retiradas"], estoque: ["/api/pdv/app/estoque", "/api/pdv/app/entradas"], voltou: ["/api/pdv/retornos"], historico: ["/api/pdv/app/historico"],
+  minhas: ["/api/pdv/cargas?minhas=1"], dinheiro: ["/api/pdv/cargas?minhas=1"],
+};
 
 export default function Campo() {
   const [eu, setEu] = useState<Eu | null | undefined>(undefined); // undefined = abrindo
   const [vencida, setVencida] = useState(false);
   const entrar = useCallback(async () => {
+    // Abre com quem já estava neste celular; o ERP confere logo em seguida.
+    void ler<Eu>("eu").then((g) => { if (g) setEu((x) => (x === undefined ? g : x)); });
     try {
       const r = await fetch("/api/pdv/app/eu", { cache: "no-store" });
       if (r.status === 401) { setEu(null); return; }
@@ -42,7 +50,7 @@ export default function Campo() {
   useEffect(() => { if (!eu) return; const t = setInterval(() => { if (navigator.onLine) void fetch("/api/auth/refresh", { method: "POST" }).catch(() => {}); }, 30 * 60_000); return () => clearInterval(t); }, [eu]);
   if (eu === undefined) return <div className="flex h-[100dvh] items-center justify-center bg-slate-100 text-muted-foreground dark:bg-background">Abrindo…</div>;
   if (!eu || vencida) return <Entrar aviso={vencida ? "Sua entrada venceu. Entre de novo; o que está guardado no celular não se perde." : ""} pronto={entrar} />;
-  return <Programa key={eu.id} eu={eu} sair={async () => { await fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); await apagar("eu"); try { sessionStorage.removeItem("campo-nav"); } catch { /* nada */ } setEu(null); }} />;
+  return <Programa key={`${eu.id}:${eu.empresaId}:${eu.estoquista}:${eu.motorista}`} eu={eu} sair={async () => { await fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); await apagar("eu"); esquecerMemoria(); try { sessionStorage.removeItem("campo-nav"); } catch { /* nada */ } setEu(null); }} />;
 }
 
 function Entrar({ aviso, pronto }: { aviso: string; pronto: () => Promise<void> }) {
@@ -90,6 +98,16 @@ function Programa({ eu, sair }: { eu: Eu; sair: () => Promise<void> }) {
     window.addEventListener(FILA, ver); window.addEventListener("online", on); window.addEventListener("offline", on); window.addEventListener("popstate", voltar);
     return () => { clearInterval(t); window.removeEventListener(FILA, ver); window.removeEventListener("online", on); window.removeEventListener("offline", on); window.removeEventListener("popstate", voltar); };
   }, [eu.id]);
+  // Outras abas: carrega logo depois da que está aberta, e de novo quando algo é registrado.
+  useEffect(() => {
+    let fim = false, t: ReturnType<typeof setTimeout>;
+    const urls = Array.from(new Set(abas.flatMap((a) => LISTAS[a])));
+    const ir = () => { clearTimeout(t); t = setTimeout(() => void adiantar(eu, urls, () => fim), 1500); };
+    ir(); window.addEventListener(MUDOU, ir);
+    return () => { fim = true; clearTimeout(t); window.removeEventListener(MUDOU, ir); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eu.id, eu.empresaId, abas]);
+  const situacao = useSituacao();
   const abrir = useCallback((t: string, id: string) => { setAviso(""); history.pushState({ campo: true }, ""); setNav((n) => ({ ...n, pilha: [...n.pilha, { t, id }] })); }, []);
   const voltar = useCallback(() => { if (history.state?.campo) history.back(); else setNav((n) => ({ ...n, pilha: n.pilha.slice(0, -1) })); }, []);
   const esperando = fila.filter((r) => !r.erro), recusados = fila.filter((r) => r.erro);
@@ -112,7 +130,8 @@ function Programa({ eu, sair }: { eu: Eu; sair: () => Promise<void> }) {
             {!rede && <CloudOff className="h-4 w-4 shrink-0" />}<span className="flex-1">{recusados.length ? `${recusados.length} ${recusados.length === 1 ? "registro precisa" : "registros precisam"} de você` : `${rede ? "" : "Sem internet. "}${esperando.length ? `${esperando.length} ${esperando.length === 1 ? "registro guardado" : "registros guardados"} no celular${rede ? ", enviando" : ""}` : "Pode continuar trabalhando"}`}</span><span className="underline">Ver</span>
           </button>)}
         {aviso && <p role="status" className="bg-green-800 px-3 py-2 text-sm font-semibold text-white">{aviso}</p>}
-        <div key={passo ? `${passo.t}:${passo.id}` : nav.aba} className="flex min-h-0 flex-1 flex-col">
+        <div key={passo ? `${passo.t}:${passo.id}` : nav.aba} className="relative flex min-h-0 flex-1 flex-col">
+          {situacao && rede && <p role="status" className="pointer-events-none absolute inset-x-0 bottom-3 z-10 mx-auto w-fit rounded-full bg-slate-900/85 px-3 py-1 text-xs font-semibold text-white">{situacao}</p>}
           {tela ?? (nav.aba === "cargas" ? <ParaCarregar {...propsNav} acao={botaoSair} /> : nav.aba === "estoque" ? <Estoque {...propsNav} /> : nav.aba === "voltou" ? <Voltou /> : nav.aba === "historico" ? <Historico /> : nav.aba === "minhas" ? <MinhasCargas {...propsNav} acao={botaoSair} /> : <Dinheiro />)}
         </div>
         {!passo && <nav className="flex border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">{abas.map((a) => { const { r, I } = ABAS[a]; return <button key={a} type="button" aria-current={nav.aba === a ? "page" : undefined} onClick={() => setNav({ aba: a, pilha: [] })} className={cn("flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold focus:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-ring", nav.aba === a ? "text-blue-700 dark:text-blue-300" : "text-muted-foreground")}><I className="h-5 w-5" />{r}</button>; })}</nav>}
