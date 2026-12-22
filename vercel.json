@@ -3,6 +3,7 @@
     "deploymentEnabled": {
       "feat/modulo-pdv": false,
       "feat/vendas-expedicao": false,
+      "feat/pdv-excluir-cliente": false,
       "feat/pdv-minuta-retirada": false,
       "fix/pdv-versao-antiga-e-desconto-alterar": false,
       "feat/pdv-processo-completo": false,

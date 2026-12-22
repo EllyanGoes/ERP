@@ -14,7 +14,7 @@ import { temChave } from "@/lib/nav-menu";
 import { useSession } from "@/lib/session-context";
 import { useTabTitle } from "@/lib/tabs-context";
 import { cn, formatBRL } from "@/lib/utils";
-import { UserPlus } from "lucide-react";
+import { Trash2, UserPlus } from "lucide-react";
 
 type Cliente = { id: string; nome: string; doc: string | null; saldo: number };
 type Ficha = {
@@ -37,6 +37,22 @@ export default function Clientes({ noPrograma = false, semFinanceiro = false }: 
   const [aviso, setAviso] = useState("");
   const [erro, setErro] = useState("");
   const [guardado, setGuardado] = useState<string | null>(null);
+  const [excluir, setExcluir] = useState(false);
+  const [excluindo, setExcluindo] = useState(false);
+  const [erroExcluir, setErroExcluir] = useState("");
+
+  async function confirmarExclusao() {
+    if (!ficha) return;
+    setExcluindo(true); setErroExcluir("");
+    try {
+      const r = await fetch(`/api/pdv/clientes/${ficha.id}`, { method: "DELETE" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setErroExcluir(j.error ?? "Não foi possível excluir. Confira a internet e tente de novo."); return; }
+      setExcluir(false); setSel(null); setFicha(null); atual.current = null;
+      setAviso(`${ficha.nome} excluído.`); void listar();
+    } catch { setErroExcluir("Sem internet. Tente de novo quando voltar."); }
+    finally { setExcluindo(false); }
+  }
 
   const listar = useCallback(async () => {
     const r = await lerPdv<Cliente[]>(`/api/pdv/clientes?q=${encodeURIComponent(q)}`);
@@ -89,10 +105,13 @@ export default function Clientes({ noPrograma = false, semFinanceiro = false }: 
           {!sel ? <p className="py-16 text-center text-muted-foreground">Escolha um cliente para ver as compras e o crédito.</p>
           : !ficha ? <p className="py-16 text-center text-muted-foreground">Carregando…</p> : (
             <div className="space-y-6">
-              <div>
+              <div className="flex flex-wrap items-start gap-3">
+              <div className="min-w-0 flex-1">
                 <h2 className="text-lg font-bold">{ficha.nome}</h2>
                 <p className="text-sm text-muted-foreground">{[ficha.razaoSocial !== ficha.nome && ficha.razaoSocial, ficha.doc, ficha.telefone, ficha.email].filter(Boolean).join(", ") || "Sem contato no cadastro"}</p>
                 {ficha.endereco && <p className="text-sm text-muted-foreground">{ficha.endereco}</p>}
+              </div>
+              {temChave(user, "pdv.clientes.excluir") && <Button variant="outline" size="sm" className="text-danger" onClick={() => { setErroExcluir(""); setExcluir(true); }}><Trash2 className="mr-1 h-4 w-4" />Excluir cliente</Button>}
               </div>
               <dl className="flex flex-wrap gap-x-10 gap-y-3">
                 <div><dt className="text-sm text-muted-foreground">Compras</dt><dd className="text-xl font-bold tabular-nums">{ficha.compras}</dd></div>
@@ -127,6 +146,17 @@ export default function Clientes({ noPrograma = false, semFinanceiro = false }: 
           )}
         </section>
       </div>
+      <Dialog open={excluir} onOpenChange={(v) => { if (!excluindo) setExcluir(v); }}>
+        <DialogContent className="p-6 sm:max-w-md">
+          <DialogHeader><DialogTitle>Excluir {ficha?.nome}?</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">O cliente sai das listas e da busca do pedido. As compras antigas continuam no histórico.</p>
+          {erroExcluir && <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{erroExcluir}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" disabled={excluindo} onClick={() => setExcluir(false)}>Voltar</Button>
+            <Button variant="destructive" disabled={excluindo} onClick={() => void confirmarExclusao()}>{excluindo ? "Excluindo…" : "Excluir"}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={novo} onOpenChange={setNovo}>
         <DialogContent className="max-h-[92vh] overflow-y-auto p-6 sm:max-w-3xl">
           <DialogHeader><DialogTitle>Novo cliente</DialogTitle></DialogHeader>
