@@ -8,7 +8,7 @@ import type { FotoPronta } from "@/lib/pdv/foto";
 import { cn } from "@/lib/utils";
 import { AZUL, Barra, BRANCO, CAIXA, CARTAO, Erro, Escolha, Fotografar, hora, Nota, num, Observacao, Quantidade, r3, semAcento, Tela, useCampo, useDados, useRascunho, Vazio } from "./ui";
 
-type Produto = { id: string; codigo: string; descricao: string; un: string; categoria: string | null; patio: number; vendido: number; disponivel: number; locais: Record<string, number> };
+type Produto = { id: string; codigo: string; descricao: string; un: string; unidades?: { sigla: string; fator: number }[]; categoria: string | null; patio: number; vendido: number; disponivel: number; locais: Record<string, number> };
 type Saldos = { locais: { id: string; nome: string; categorias: string[] }[]; produtos: Produto[]; em: string };
 type Entrada = { id: string; em: string; quem: string; item: string; un: string; local: string; origem: string; quantidade: number; original: number | null; podeCorrigir: boolean };
 type Nav = { abrir: (t: string, id: string) => void; voltar: () => void };
@@ -118,12 +118,38 @@ function Corrigir({ e, voltar }: { e: Entrada; voltar: () => void }) {
 }
 
 type Conferido = { itemId: string; descricao: string; un: string; contado: number; sistema: number; diferenca: number };
+type Contagem = { q: number; em: string; u?: string; qu?: number; soltas?: number };
+const unidadesDe = (p: Produto) => (p.unidades?.length ? p.unidades : [{ sigla: p.un, fator: 1 }]);
+// Começa pelo palete quando o produto tem: é assim que se conta no pátio.
+const unidadeInicial = (p: Produto, c?: Contagem) => unidadesDe(p).find((u) => u.sigla === c?.u) ?? unidadesDe(p).find((u) => /^PLT$|palete/i.test(u.sigla)) ?? unidadesDe(p)[0];
+const comoContou = (p: Produto, c: Contagem) => (c.u && c.u !== p.un ? `${num(c.qu ?? 0)} ${c.u}${c.soltas ? ` + ${num(c.soltas)} ${p.un}` : ""}` : `${num(c.q)} ${p.un}`);
+
+function Contar({ p, c, salvar }: { p: Produto; c?: Contagem; salvar: (c: Contagem) => void }) {
+  const us = unidadesDe(p);
+  const [u, setU] = useState(() => unidadeInicial(p, c));
+  const [q, setQ] = useState(() => (c ? (c.u && c.u !== p.un ? c.qu ?? 0 : c.q) : 0));
+  const [soltas, setSoltas] = useState(() => c?.soltas ?? 0);
+  const inteira = u.fator === 1, base = r3(q * u.fator + (inteira ? 0 : soltas));
+  return (
+    <article className={cn(CARTAO, "space-y-3 border-2 border-blue-700")}>
+      <div><h2 className="font-bold">{p.descricao}</h2><p className="text-sm text-muted-foreground">Quantos você contou?</p></div>
+      {us.length > 1 && <div role="group" aria-label="Unidade da contagem" className="flex gap-2">{us.map((x) => (
+        <button key={x.sigla} type="button" aria-pressed={x.sigla === u.sigla} onClick={() => { setU(x); setQ(0); setSoltas(0); }} className={cn("min-h-11 flex-1 rounded-lg border-2 px-2 font-bold", x.sigla === u.sigla ? "border-blue-700 bg-blue-50 text-blue-800 dark:bg-blue-500/15 dark:text-blue-200" : "border-border bg-card")}>
+          {x.sigla}{x.fator !== 1 && <span className="block text-xs font-normal text-muted-foreground">{num(x.fator)} {p.un}</span>}</button>))}</div>}
+      <Quantidade key={`${p.id}-${u.sigla}`} valor={q} mudar={setQ} un={u.sigla} rotulo={`Contado de ${p.descricao}`} />
+      {!inteira && <><p className="text-sm font-semibold">Mais as soltas <span className="font-normal text-muted-foreground">fora dos {u.sigla}</span></p>
+        <Quantidade key={`${p.id}-soltas`} valor={soltas} mudar={setSoltas} un={p.un} rotulo={`Soltas de ${p.descricao}`} />
+        <p className="text-sm">Total <b>{num(base)} {p.un}</b> <span className="text-muted-foreground">({num(q)} × {num(u.fator)}{soltas ? ` + ${num(soltas)}` : ""})</span></p></>}
+      <button type="button" className={cn(AZUL, "w-full")} onClick={() => salvar({ q: base, em: new Date().toISOString(), u: u.sigla, qu: q, soltas: inteira ? 0 : soltas })}>Confirmar contagem</button>
+    </article>
+  );
+}
+
 export function Inventario({ voltar }: Pick<Nav, "voltar">) {
   const { enviar, avisar } = useCampo();
   const { dados, erro } = useDados<Saldos>("/api/pdv/app/estoque");
-  const { v, mudar, limpar, pronto } = useRascunho("inventario", () => ({ chave: crypto.randomUUID() as string, local: "", cont: {} as Record<string, { q: number; em: string }>, mais: [] as string[], obs: "", fotos: [] as FotoPronta[] }));
+  const { v, mudar, limpar, pronto } = useRascunho("inventario", () => ({ chave: crypto.randomUUID() as string, local: "", cont: {} as Record<string, Contagem>, mais: [] as string[], obs: "", fotos: [] as FotoPronta[] }));
   const [aberto, setAberto] = useState<string | null>(null);
-  const [q, setQ] = useState(0);
   const [busca, setBusca] = useState<string | null>(null);
   const [conf, setConf] = useState<Conferido[] | "semRede" | null>(null);
   const [trocando, setTrocando] = useState(false);
@@ -132,18 +158,19 @@ export function Inventario({ voltar }: Pick<Nav, "voltar">) {
   if (!dados || !pronto) return <Tela titulo="Inventário" voltar={voltar}><Erro>{erro}</Erro></Tela>;
   const local = dados.locais.find((l) => l.id === v.local);
   if (!local) return <Tela titulo="Inventário" sub="Onde você vai contar?" voltar={voltar}><Escolha valor="" mudar={(x) => mudar({ local: x })} opcoes={dados.locais.map((l) => { const n = dados.produtos.filter((p) => l.id in p.locais).length; return { v: l.id, t: l.nome, d: `${n} ${n === 1 ? "produto" : "produtos"}` }; })} /></Tela>;
-  if (busca !== null) return <Tela titulo="Contar outro produto" voltar={() => setBusca(null)}><input type="search" autoFocus aria-label="Buscar produto" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto ou código" className={CAIXA} /><ul className="divide-y divide-border rounded-xl border border-border bg-card">{dados.produtos.filter((p) => !(local.id in p.locais) && !v.mais.includes(p.id) && (local.categorias.length === 0 || !p.categoria || local.categorias.includes(p.categoria)) && bate(p, busca)).slice(0, 60).map((p) => <li key={p.id}><button type="button" className="min-h-14 w-full px-4 py-2 text-left font-semibold active:bg-muted" onClick={() => { mudar({ mais: [...v.mais, p.id] }); setQ(0); setAberto(p.id); setBusca(null); }}>{p.descricao}</button></li>)}</ul></Tela>;
+  if (busca !== null) return <Tela titulo="Contar outro produto" voltar={() => setBusca(null)}><input type="search" autoFocus aria-label="Buscar produto" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto ou código" className={CAIXA} /><ul className="divide-y divide-border rounded-xl border border-border bg-card">{dados.produtos.filter((p) => !(local.id in p.locais) && !v.mais.includes(p.id) && (local.categorias.length === 0 || !p.categoria || local.categorias.includes(p.categoria)) && bate(p, busca)).slice(0, 60).map((p) => <li key={p.id}><button type="button" className="min-h-14 w-full px-4 py-2 text-left font-semibold active:bg-muted" onClick={() => { mudar({ mais: [...v.mais, p.id] }); setAberto(p.id); setBusca(null); }}>{p.descricao}</button></li>)}</ul></Tela>;
   const prods = dados.produtos.filter((p) => local.id in p.locais || v.mais.includes(p.id));
   const contados = Object.keys(v.cont).length;
   // Trocar de local recomeça: a contagem de um local não vale para outro.
-  const recomecar = () => { mudar({ chave: crypto.randomUUID(), local: "", cont: {}, mais: [], obs: "", fotos: [] }); setAberto(null); setQ(0); setTrocando(false); };
+  const recomecar = () => { mudar({ chave: crypto.randomUUID(), local: "", cont: {}, mais: [], obs: "", fotos: [] }); setAberto(null); setTrocando(false); };
   if (trocando) return (
     <Tela titulo="Trocar local?" sub={local.nome} voltar={() => setTrocando(false)} rodape={<><button type="button" className={BRANCO} onClick={() => setTrocando(false)}>Continuar contando</button><button type="button" className={cn(AZUL, "bg-red-700 active:bg-red-800")} onClick={recomecar}>Apagar e trocar</button></>}>
       <Nota>Você já contou {contados} {contados === 1 ? "produto" : "produtos"} em {local.nome}. Trocar de local apaga essa contagem.</Nota>
     </Tela>
   );
-  const feitos = prods.filter((p) => v.cont[p.id]), atual = aberto ?? prods.find((p) => !v.cont[p.id])?.id;
+  const feitos = prods.filter((p) => v.cont[p.id]), faltam = prods.filter((p) => !v.cont[p.id]), atual = aberto ?? faltam[0]?.id;
   const itens = Object.entries(v.cont).map(([itemId, x]) => ({ itemId, contado: x.q, contadoEm: x.em }));
+  const contarDeNovo = (id: string) => { setAberto(id); const cont = { ...v.cont }; delete cont[id]; mudar({ cont }); setConf(null); };
   async function conferir() {
     setIndo(true); setMsg("");
     try { const r = await fetch("/api/pdv/app/inventario", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "conferir", localEstoqueId: local!.id, itens }) }); const j = await r.json(); if (r.ok) setConf(j.data); else setMsg(j.error ?? "Tente de novo."); } catch { setConf("semRede"); }
@@ -156,20 +183,32 @@ export function Inventario({ voltar }: Pick<Nav, "voltar">) {
     if (!r.ok) { setMsg(r.erro); return; }
     await limpar(); avisar(r.guardado ? "Contagem guardada no celular. Envia quando a internet voltar." : "Contagem enviada ao gerente."); voltar();
   }
-  if (conf) { const dif = conf === "semRede" ? [] : conf.filter((c) => c.diferenca !== 0); return (
-    <Tela titulo="Diferenças" sub={`${local.nome} · ${itens.length} ${itens.length === 1 ? "produto contado" : "produtos contados"}`} voltar={() => setConf(null)} rodape={<button type="button" disabled={indo} className={AZUL} onClick={() => void mandar()}>{indo ? "Enviando…" : "Enviar para o gerente"}</button>}>
-      {conf === "semRede" ? <Nota>Sem internet, não dá para comparar com o sistema agora. Pode enviar assim: o gerente vê as diferenças.</Nota> : <div className="flex gap-2"><Pilula cor="verde">{conf.length - dif.length} {conf.length - dif.length === 1 ? "certo" : "certos"}</Pilula>{dif.length > 0 && <Pilula cor="amarelo">{dif.length} com diferença</Pilula>}</div>}
-      {dif.map((c) => <article key={c.itemId} className={cn(CARTAO, "space-y-3")}><div className="flex justify-between gap-3"><div><h2 className="font-bold">{c.descricao}</h2><p className="text-sm text-muted-foreground">Sistema {num(c.sistema)} · contado {num(c.contado)}</p></div><b className={cn("whitespace-nowrap text-lg", c.diferenca < 0 && "text-danger")}>{c.diferenca > 0 ? "+" : ""}{num(c.diferenca)} {c.un}</b></div><button type="button" className={cn(BRANCO, "w-full")} onClick={() => { setQ(0); setAberto(c.itemId); const cont = { ...v.cont }; delete cont[c.itemId]; mudar({ cont }); setConf(null); }}>Contar de novo</button></article>)}
-      <label className="block space-y-1 font-semibold">Observação<input value={v.obs} maxLength={300} onChange={(e) => mudar({ obs: e.target.value })} className={cn(CAIXA, "font-normal")} /></label>
-      <Fotografar titulo="Fotos (se precisar)" tipos={["Contagem"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={false} />
-      <Nota>O saldo só muda depois que o gerente aprovar.</Nota><Erro>{msg}</Erro>
-    </Tela>); }
+  if (conf) {
+    const de = (id: string) => (conf === "semRede" ? undefined : conf.find((c) => c.itemId === id));
+    const dif = feitos.filter((p) => (de(p.id)?.diferenca ?? 0) !== 0);
+    return (
+      <Tela titulo="Resumo do inventário" sub={`${local.nome} · confira antes de enviar`} voltar={() => setConf(null)} rodape={<><button type="button" className={BRANCO} onClick={() => setConf(null)}>Voltar</button><button type="button" disabled={indo} className={AZUL} onClick={() => void mandar()}>{indo ? "Enviando…" : "Confirmar e enviar"}</button></>}>
+        <div className="flex flex-wrap gap-2"><Pilula cor="verde">{feitos.length} {feitos.length === 1 ? "contado" : "contados"}</Pilula>{conf !== "semRede" && <Pilula cor={dif.length ? "amarelo" : "verde"}>{dif.length ? `${dif.length} com diferença` : "nenhuma diferença"}</Pilula>}{faltam.length > 0 && <Pilula cor="cinza">{faltam.length} sem contar</Pilula>}</div>
+        {conf === "semRede" && <Nota>Sem internet, não dá para comparar com o sistema agora. Pode enviar assim: o gerente vê as diferenças.</Nota>}
+        <ul className="divide-y divide-border rounded-xl border border-border bg-card">{feitos.map((p) => { const c = v.cont[p.id], x = de(p.id), u = unidadesDe(p).find((y) => y.sigla === c.u); return (
+          <li key={p.id} className="space-y-1 px-3 py-2">
+            <div className="flex items-start justify-between gap-3"><b className="min-w-0">{p.descricao}</b>{x && <b className={cn("whitespace-nowrap tabular-nums", x.diferenca < 0 ? "text-danger" : x.diferenca > 0 ? "text-amber-700 dark:text-amber-300" : "text-green-700 dark:text-green-400")}>{x.diferenca === 0 ? "certo" : `${x.diferenca > 0 ? "+" : ""}${num(x.diferenca)} ${p.un}`}</b>}</div>
+            <p className="text-sm">Contado <b>{comoContou(p, c)}</b>{u && u.fator !== 1 && <> = {num(c.q)} {p.un}</>}{x && <span className="text-muted-foreground"> · sistema {num(x.sistema)} {p.un}{u && u.fator !== 1 && <> ({num(r3(x.sistema / u.fator))} {u.sigla})</>}</span>}</p>
+            <button type="button" onClick={() => contarDeNovo(p.id)} className="text-sm font-semibold text-blue-700 dark:text-blue-300">Contar de novo</button>
+          </li>); })}</ul>
+        {faltam.length > 0 && <section className="space-y-1"><p className="font-semibold">Sem contar <span className="font-normal text-muted-foreground">o saldo deles não muda</span></p><p className="text-sm text-muted-foreground">{faltam.map((p) => p.descricao).join(" · ")}</p></section>}
+        <label className="block space-y-1 font-semibold">Observação<input value={v.obs} maxLength={300} onChange={(e) => mudar({ obs: e.target.value })} className={cn(CAIXA, "font-normal")} /></label>
+        <Fotografar titulo="Fotos (se precisar)" tipos={["Contagem"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={false} />
+        <Nota>O saldo só muda depois que o gerente aprovar.</Nota><Erro>{msg}</Erro>
+      </Tela>
+    );
+  }
   return (
-    <Tela titulo="Inventário" sub={`${local.nome} · ${feitos.length} de ${prods.length} contados`} voltar={voltar} acao={<button type="button" className={BRANCO} onClick={() => (contados ? setTrocando(true) : recomecar())}>Trocar local</button>} rodape={<button type="button" disabled={indo || !feitos.length} className={AZUL} onClick={() => void conferir()}>{indo ? "Conferindo…" : !feitos.length ? "Conte ao menos um produto" : feitos.length < prods.length ? `Conferir só os ${feitos.length} contados` : "Conferir contagem"}</button>}>
+    <Tela titulo="Inventário" sub={`${local.nome} · ${feitos.length} de ${prods.length} contados`} voltar={voltar} acao={<button type="button" className={BRANCO} onClick={() => (contados ? setTrocando(true) : recomecar())}>Trocar local</button>} rodape={<button type="button" disabled={indo || !feitos.length} className={AZUL} onClick={() => void conferir()}>{indo ? "Conferindo…" : !feitos.length ? "Conte ao menos um produto" : "Ver resumo"}</button>}>
       <Barra feitos={feitos.length} total={prods.length} />
       {prods.map((p) => { const c = v.cont[p.id]; return p.id === atual ? (
-        <article key={p.id} className={cn(CARTAO, "space-y-3 border-2 border-blue-700")}><div><h2 className="font-bold">{p.descricao}</h2><p className="text-sm text-muted-foreground">Quantos você contou?</p></div><Quantidade key={p.id} valor={q} mudar={setQ} un={p.un} rotulo={`Contado de ${p.descricao}`} /><button type="button" className={cn(AZUL, "w-full")} onClick={() => { mudar({ cont: { ...v.cont, [p.id]: { q, em: new Date().toISOString() } } }); setQ(0); setAberto(null); }}>Confirmar contagem</button></article>
-      ) : <button key={p.id} type="button" onClick={() => { setQ(c?.q ?? 0); setAberto(p.id); }} className={cn("flex min-h-14 w-full items-center gap-3 rounded-2xl border px-4 py-2 text-left", c ? "border-green-600 bg-green-50 dark:bg-green-500/10" : "border-border bg-card")}>{c && <Check className="h-5 w-5 shrink-0 text-green-700" />}<b className="min-w-0 flex-1">{p.descricao}</b><span className={c ? "whitespace-nowrap font-bold" : "whitespace-nowrap text-sm text-muted-foreground"}>{c ? `${num(c.q)} ${p.un}` : "A contar"}</span></button>; })}
+        <Contar key={p.id} p={p} c={c} salvar={(x) => { mudar({ cont: { ...v.cont, [p.id]: x } }); setAberto(null); }} />
+      ) : <button key={p.id} type="button" onClick={() => setAberto(p.id)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-2xl border px-4 py-2 text-left", c ? "border-green-600 bg-green-50 dark:bg-green-500/10" : "border-border bg-card")}>{c && <Check className="h-5 w-5 shrink-0 text-green-700" />}<b className="min-w-0 flex-1">{p.descricao}</b><span className={c ? "whitespace-nowrap font-bold" : "whitespace-nowrap text-sm text-muted-foreground"}>{c ? comoContou(p, c) : "A contar"}</span></button>; })}
       <button type="button" className={cn(BRANCO, "w-full")} onClick={() => setBusca("")}><Plus className="h-5 w-5" />Contar outro produto</button>
       <p className="text-sm text-muted-foreground">O saldo do sistema não aparece, para não influenciar a contagem.</p><Erro>{msg}</Erro>
     </Tela>
