@@ -176,20 +176,30 @@ export async function historicoMinutas(empresaId: string, dias: number): Promise
   const ms = await db.minuta.findMany({
     where: { empresaId, status: { in: ["ENTREGUE", "SAIU_PARA_ENTREGA", "CANCELADA"] }, updatedAt: { gte: desde }, pedidoVenda: { pdvChave: { not: null }, estoqueOrigemEmpresaId: null } },
     orderBy: { updatedAt: "desc" }, take: 600,
-    select: { ...SELECT_MINUTA, status: true, updatedAt: true, placa: true, carga: { select: { numero: true, placa: true, motorista: { select: { nome: true } } } } },
+    select: { ...SELECT_MINUTA, status: true, updatedAt: true, placa: true, cargaId: true, carga: { select: { numero: true, placa: true, motorista: { select: { nome: true } } } } },
   });
   const ev = await db.pdvEvento.findMany({
     where: { empresaId, minutaId: { in: ms.map((m) => m.id) }, tipo: { in: ["RETIRADO", "ENTREGUE", "NAO_ENTREGUE"] } },
-    orderBy: { feitoEm: "desc" }, select: { minutaId: true, tipo: true, feitoEm: true, responsavel: true, pessoa: true, placa: true, detalhe: true },
+    orderBy: { feitoEm: "desc" }, select: { chave: true, minutaId: true, tipo: true, feitoEm: true, responsavel: true, pessoa: true, placa: true, detalhe: true },
+  });
+  const daCarga = await db.pdvEvento.findMany({
+    where: { empresaId, cargaId: { in: Array.from(new Set(ms.flatMap((m) => m.cargaId ?? []))) }, tipo: { in: ["CARREGADO", "SAIDA"] } },
+    select: { chave: true, cargaId: true },
+  });
+  const fotos = await db.pdvFoto.findMany({
+    where: { empresaId, eventoChave: { in: [...ev, ...daCarga].map((e) => e.chave) } },
+    orderBy: { tiradaEm: "asc" }, select: { id: true, eventoChave: true, tipo: true, tiradaEm: true, autor: true },
   });
   return ms.filter((m) => m.itens.length).map((m) => {
     const e = ev.find((x) => x.minutaId === m.id);
+    const chaves = [...ev.filter((x) => x.minutaId === m.id), ...daCarga.filter((x) => m.cargaId && x.cargaId === m.cargaId)].map((x) => x.chave);
     return {
       ...paraMinutaPdv(m), status: m.status === "ENTREGUE" ? "CONCLUIDA" : m.status === "CANCELADA" ? "CANCELADA" : "NA_RUA",
       concluidaEm: e?.feitoEm.toISOString() ?? (m.status === "PENDENTE" ? null : m.updatedAt.toISOString()), concluidaPor: e?.responsavel ?? null,
       recebeu: e?.pessoa ?? null, placa: e?.placa ?? m.placa ?? m.carga?.placa ?? null,
       carga: m.carga ? { numero: m.carga.numero, motorista: m.carga.motorista.nome } : null,
       observacao: ((e?.detalhe ?? {}) as { observacao?: string }).observacao ?? null,
+      fotos: fotos.filter((f) => chaves.includes(f.eventoChave)).map((f) => ({ id: f.id, tipo: f.tipo, tiradaEm: f.tiradaEm.toISOString(), autor: f.autor })),
     };
   });
 }

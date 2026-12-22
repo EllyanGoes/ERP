@@ -8,6 +8,7 @@ import { useState } from "react";
 import type { CargaPdv } from "@/lib/pdv/tipos-expedicao";
 import { cn } from "@/lib/utils";
 import { EVENTO_MUDOU } from "../DetalhePedidoErp";
+import FotosMini from "../FotosMini";
 import Popup from "../Popup";
 import { pedir } from "../Pecas";
 import { PRIMARIO, SECUNDARIO } from "../estilos";
@@ -45,10 +46,10 @@ export default function Cargas({ p, recarregar, avisar, busca, dias, mudarDias, 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["Montadas, esperando carregar", p.cargas.filter((c) => c.status === "MONTADA" && !carregando(c)).length], ["Carregando", p.cargas.filter(carregando).length + conta("CARREGADA")], ["Em rota", conta("NA_RUA")], ["Concluídas", conta("ENCERRADA")]].map(([r, n]) => <div key={r as string} className="rounded-xl border border-border bg-card px-4 py-3"><p className="text-sm text-muted-foreground">{r}</p><p className="text-2xl font-bold tabular-nums">{n}</p></div>)}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full min-w-[980px] text-left text-sm">
-        <thead className="bg-muted text-xs text-muted-foreground"><tr><th className={TH}>Carga</th><th className={TH}>Caminhão · motorista</th><th className={TH}>Saída</th><th className={TH}>Paradas</th><th className={cn(TH, "text-right")}>Total</th><th className={TH}>Situação</th><th className={cn(TH, "text-right")}>Ação</th></tr></thead>
+      <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full min-w-[1120px] text-left text-sm">
+        <thead className="bg-muted text-xs text-muted-foreground"><tr><th className={TH}>Carga</th><th className={TH}>Caminhão · motorista</th><th className={TH}>Saída</th><th className={TH}>Paradas</th><th className={cn(TH, "text-right")}>Total</th><th className={TH}>Fotos</th><th className={TH}>Situação</th><th className={cn(TH, "text-right")}>Ação</th></tr></thead>
         <tbody className="divide-y divide-border">
-          {lista.length === 0 && <tr><td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">{abertas ? "Nenhuma carga aberta. Monte em Minutas liberadas." : "Nenhuma carga concluída no período."}</td></tr>}
+          {lista.length === 0 && <tr><td colSpan={8} className="px-3 py-10 text-center text-muted-foreground">{abertas ? "Nenhuma carga aberta. Monte em Minutas liberadas." : "Nenhuma carga concluída no período."}</td></tr>}
           {lista.map((c) => {
             const s = carregando(c) ? { r: `Carregando ${c.progresso.feitos} de ${c.progresso.total}`, c: SIT.CARREGADA.c } : SIT[c.status];
             const cap = p.caminhoes.find((x) => x.placa === c.placa)?.capacidadeUn ?? null, tot = totalDe(c);
@@ -61,6 +62,7 @@ export default function Cargas({ p, recarregar, avisar, busca, dias, mudarDias, 
                 <td className="px-3 py-2.5">{c.entregas.slice(0, 3).map((e, i) => `${i + 1} ${e.cliente.nome}`).join(" · ")}{c.entregas.length > 3 ? ` +${c.entregas.length - 3}` : ""}
                   <span className="block text-xs text-muted-foreground">{c.status === "NA_RUA" || c.status === "ENCERRADA" ? `${ok} de ${c.entregas.length} entregue${c.entregas.length > 1 ? "s" : ""}` : `${c.entregas.length} ${c.entregas.length === 1 ? "parada" : "paradas"}`}</span></td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">{num(tot)} UN{cap ? <span className={cn("block text-xs font-normal", tot > cap ? "text-danger" : "text-muted-foreground")}>{Math.round((tot / cap) * 100)}% do caminhão</span> : null}</td>
+                <td className="px-3 py-1.5"><FotosMini fotos={[...c.fotosCarregamento, ...c.fotosSaida, ...c.entregas.flatMap((e) => e.evento?.fotos ?? [])]} /></td>
                 <td className="px-3 py-2.5"><span className={cn("whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold", s.c)}>{s.r}</span></td>
                 <td className="whitespace-nowrap px-3 py-1.5 text-right"><span className="inline-flex gap-2">
                   {c.status === "MONTADA" && !carregando(c) && <button type="button" className={SECUNDARIO} onClick={() => setEditar(c)}>Editar</button>}

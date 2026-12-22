@@ -14,6 +14,7 @@ import { baixarComprovante, enviarComprovante } from "@/lib/pdv/comprovante";
 import SelectMenu from "@/components/shared/SelectMenu";
 import { Pilula } from "./Pecas";
 import Popup from "./Popup";
+import { VerFoto } from "./FotosMini";
 import { PRIMARIO, SECUNDARIO } from "./estilos";
 
 /** Evento que o programa do PDV escuta para abrir o pedido na tela de alteração. */
@@ -196,15 +197,17 @@ function Entrega({ e }: { e: EventoDoPedido }) {
 }
 
 export function Fotos({ fotos }: { fotos: EventoDoPedido["fotos"] }) {
+  const [aberta, setAberta] = useState<number | null>(null);
   return (
-    <ul className="flex flex-wrap gap-3">
-      {fotos.map((f) => (
-        <li key={f.id} className="w-36 text-xs"><a href={`/api/pdv/fotos/${f.id}`} target="_blank" rel="noopener" className="block overflow-hidden rounded-lg border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <><ul className="flex flex-wrap gap-3">
+      {fotos.map((f, i) => (
+        <li key={f.id} className="w-36 text-xs"><button type="button" aria-label={`Abrir foto: ${f.tipo}`} onClick={() => setAberta(i)} className="block w-full overflow-hidden rounded-lg border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/api/pdv/fotos/${f.id}`} alt={f.tipo} loading="lazy" className="h-24 w-full bg-muted object-cover" /></a>
+          <img src={`/api/pdv/fotos/${f.id}`} alt={f.tipo} loading="lazy" className="h-24 w-full bg-muted object-cover" /></button>
           <span className="mt-1 block font-semibold">{f.tipo}</span><span className="text-muted-foreground">{dataHora(f.tiradaEm)}, {f.autor}</span></li>
       ))}
     </ul>
+    {aberta !== null && <VerFoto fotos={fotos} inicio={aberta} fechar={() => setAberta(null)} />}</>
   );
 }
 

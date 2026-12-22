@@ -7,6 +7,7 @@ import { Printer } from "lucide-react";
 import type { MinutaHistoricoPdv } from "@/lib/pdv/tipos-expedicao";
 import { cn } from "@/lib/utils";
 import SelectMenu from "@/components/shared/SelectMenu";
+import FotosMini from "../FotosMini";
 import { pedir } from "../Pecas";
 import { SECUNDARIO } from "../estilos";
 import { acha, num, quando, TH } from "./comum";
@@ -51,12 +52,12 @@ export default function HistoricoMinutas({ busca, avisar, abrirPedido }: { busca
         <SelectMenu value={dias} title="Período" className="w-44" triggerClassName="h-10 rounded-lg" onChange={setDias} options={[{ value: "1", label: "Hoje e ontem" }, { value: "7", label: "Últimos 7 dias" }, { value: "30", label: "Últimos 30 dias" }, { value: "90", label: "Últimos 90 dias" }]} />
       </div>
       {erro && <p role="alert" className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</p>}
-      <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full min-w-[1040px] text-left text-sm">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full min-w-[1180px] text-left text-sm">
         <thead className="bg-muted text-xs text-muted-foreground"><tr>
-          <th className={TH}>Minuta</th><th className={TH}>Tipo</th><th className={TH}>Cliente · bairro</th><th className={TH}>Itens</th><th className={TH}>Liberada</th><th className={TH}>Saiu / concluída</th><th className={TH}>Situação</th><th className={cn(TH, "text-right")}>Ação</th></tr></thead>
+          <th className={TH}>Minuta</th><th className={TH}>Tipo</th><th className={TH}>Cliente · bairro</th><th className={TH}>Itens</th><th className={TH}>Liberada</th><th className={TH}>Saiu / concluída</th><th className={TH}>Fotos</th><th className={TH}>Situação</th><th className={cn(TH, "text-right")}>Ação</th></tr></thead>
         <tbody className="divide-y divide-border">
-          {!lista && !erro && <tr><td colSpan={8} className="px-3 py-10 text-center text-muted-foreground">Carregando…</td></tr>}
-          {lista && vis.length === 0 && <tr><td colSpan={8} className="px-3 py-10 text-center text-muted-foreground">{busca ? "Nada encontrado." : "Nenhuma minuta nesta situação no período."}</td></tr>}
+          {!lista && !erro && <tr><td colSpan={9} className="px-3 py-10 text-center text-muted-foreground">Carregando…</td></tr>}
+          {lista && vis.length === 0 && <tr><td colSpan={9} className="px-3 py-10 text-center text-muted-foreground">{busca ? "Nada encontrado." : "Nenhuma minuta nesta situação no período."}</td></tr>}
           {vis.map((m) => {
             const ent = m.tipo === "ENTREGA", s = SIT[m.status];
             return (
@@ -69,6 +70,7 @@ export default function HistoricoMinutas({ busca, avisar, abrirPedido }: { busca
                 <td className="px-3 py-2">{m.concluidaEm ? <span className="whitespace-nowrap">{quando(m.concluidaEm)}</span> : "—"}
                   <span className="block text-xs text-muted-foreground">{[m.carga && `${m.carga.numero} · ${m.carga.motorista}`, m.recebeu && `${ent ? "recebeu" : "retirou"}: ${m.recebeu}`, m.placa, m.concluidaPor && `por ${m.concluidaPor}`].filter(Boolean).join(" · ")}</span>
                   {m.observacao && <span className="block text-xs italic text-muted-foreground">“{m.observacao}”</span>}</td>
+                <td className="px-3 py-2"><FotosMini fotos={m.fotos ?? []} /></td>
                 <td className="px-3 py-2"><span className={cn("whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold", s.c)}>{s.r}</span></td>
                 <td className="px-3 py-1.5 text-right">{m.status !== "CANCELADA" && <button type="button" aria-label={`Reimprimir ${m.numero}`} className={cn(SECUNDARIO, "min-h-10 px-3")} onClick={() => void imprimir(m)}><Printer aria-hidden className="h-4 w-4" /></button>}</td>
               </tr>
