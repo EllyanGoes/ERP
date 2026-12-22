@@ -82,6 +82,10 @@ export async function prepararPedidoPdv(p: BasePedido, quem: SessionPayload, emp
   // Condição escolhida na pré-venda: a à vista do balcão ou, com prazo ligado, outra ativa.
   if (p.condicaoId && p.condicaoId !== config?.condicaoVistaId) p.prazo = true;
   else if (p.condicaoId) p.prazo = false;
+  // Financeiro em outro sistema: todo pedido é confirmado direto, sem caixa,
+  // recebimento, crédito ou nota escolhida aqui. A condição fica só como informação.
+  const semFinanceiro = !config?.financeiroNoErp;
+  if (semFinanceiro) { p.prazo = true; p.recebimento = undefined; p.credito = 0; p.faturar = true; p.documentoFiscal = null; }
   const condicaoId = p.condicaoId ?? (p.prazo ? config?.condicaoPrazoId : config?.condicaoVistaId);
   if (p.condicaoId && p.prazo && p.recebimento) return erro("Venda a prazo não tem recebimento no balcão.", 400);
   // Tabela escolhida no pedido (vigente nesta empresa); sem escolha, a do balcão.
@@ -114,15 +118,15 @@ export async function prepararPedidoPdv(p: BasePedido, quem: SessionPayload, emp
     const fora = itens.find((i) => !i.ativo || !i.vendavel);
     if (fora) return erro(`"${fora.descricao}" não está mais à venda.`, 422);
   }
-  if (p.prazo && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Venda a prazo exige cliente cadastrado.", 422);
-  if (p.prazo && !config.permitePrazo) return erro("A venda a prazo está desligada no balcão.", 422);
+  if (!semFinanceiro && p.prazo && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Venda a prazo exige cliente cadastrado.", 422);
+  if (!semFinanceiro && p.prazo && !config.permitePrazo) return erro("A venda a prazo está desligada no balcão.", 422);
   // Saída por item: aparelho antigo (sem `saida`) usa a entrega do pedido inteiro.
   // Só há Retira e Entrega: "Leva agora" de aparelho antigo é retirada, confirmada
   // no pátio. Nenhuma venda baixa estoque sozinha.
   const saidas = p.itens.map((i) => ((i.saida ?? p.entrega) === "ENTREGA" ? "ENTREGA" : "DEPOSITO"));
   const temEntrega = saidas.includes("ENTREGA");
   if (temEntrega && p.clienteId === CONSUMIDOR_FINAL_ID) return erro("Entrega exige cliente cadastrado, com endereço.", 422);
-  const cobrarNaEntrega = !!condicaoId && condicaoId === config.condicaoEntregaId;
+  const cobrarNaEntrega = !semFinanceiro && !!condicaoId && condicaoId === config.condicaoEntregaId;
   if (cobrarNaEntrega && !temEntrega) return erro("Receber na entrega só vale com item para entrega. Escolha outra condição.", 422);
   const frete = temEntrega ? round2(p.frete) : 0;
   const cpfNota = p.clienteId === CONSUMIDOR_FINAL_ID && p.cpfNota ? soDigitos(p.cpfNota) : "";

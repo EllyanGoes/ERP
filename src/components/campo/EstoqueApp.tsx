@@ -6,7 +6,7 @@ import { Check, ClipboardList, Plus } from "lucide-react";
 import { Pilula } from "@/components/pdv/Pecas";
 import type { FotoPronta } from "@/lib/pdv/foto";
 import { cn } from "@/lib/utils";
-import { AZUL, Barra, BRANCO, CAIXA, CARTAO, Erro, Escolha, Fotografar, hora, Nota, num, Quantidade, r3, semAcento, Tela, useCampo, useDados, useRascunho, Vazio } from "./ui";
+import { AZUL, Barra, BRANCO, CAIXA, CARTAO, Erro, Escolha, Fotografar, hora, Nota, num, Observacao, Quantidade, r3, semAcento, Tela, useCampo, useDados, useRascunho, Vazio } from "./ui";
 
 type Produto = { id: string; codigo: string; descricao: string; un: string; unidades?: { sigla: string; fator: number }[]; categoria: string | null; patio: number; vendido: number; disponivel: number; locais: Record<string, number> };
 type Saldos = { locais: { id: string; nome: string; categorias: string[] }[]; produtos: Produto[]; em: string };
@@ -39,7 +39,7 @@ const ultimoLocal = () => { try { return localStorage.getItem(LOCAL) ?? ""; } ca
 export function DarEntrada({ voltar }: Pick<Nav, "voltar">) {
   const { eu, enviar, avisar } = useCampo();
   const { dados, erro } = useDados<Saldos>("/api/pdv/app/estoque");
-  const { v, mudar, limpar, pronto } = useRascunho("entrada", () => ({ chave: crypto.randomUUID() as string, origem: "PRODUCAO" as "PRODUCAO" | "FORNECEDOR", itemId: "", local: "", quantidade: 0, documento: "", fotos: [] as FotoPronta[] }));
+  const { v, mudar, limpar, pronto } = useRascunho("entrada", () => ({ chave: crypto.randomUUID() as string, origem: "PRODUCAO" as "PRODUCAO" | "FORNECEDOR", itemId: "", local: "", quantidade: 0, documento: "", obs: "", fotos: [] as FotoPronta[] }));
   const [escolhendo, setEscolhendo] = useState(false);
   const [q, setQ] = useState("");
   const [alerta, setAlerta] = useState("");
@@ -55,7 +55,7 @@ export function DarEntrada({ voltar }: Pick<Nav, "voltar">) {
       {lista.length === 0 ? <Vazio>Nenhum produto {v.origem === "PRODUCAO" ? "de produção " : ""}com esse nome.</Vazio> : <ul className="divide-y divide-border rounded-xl border border-border bg-card">{lista.map((x) => <li key={x.id}><button type="button" className="min-h-14 w-full px-4 py-2 text-left active:bg-muted" onClick={() => { mudar({ itemId: x.id }); setEscolhendo(false); setQ(""); }}><b className="block">{x.descricao}</b><span className="text-sm text-muted-foreground">{x.codigo}</span></button></li>)}</ul>}</Tela>); }
   async function salvar(confirmou: boolean) {
     setIndo(true); setMsg("");
-    const r = await enviar({ chave: v.chave, rotulo: `Entrada de ${num(v.quantidade)} ${p!.un} de ${p!.descricao}`, url: "/api/pdv/app/entradas", metodo: "POST", fotos: v.fotos, body: { chave: v.chave, feitoEm: new Date().toISOString(), fotos: v.fotos.length, app: true, origem: v.origem, itemId: v.itemId, localEstoqueId: local!.id, quantidade: v.quantidade, documento: v.documento || null, confirmouAlerta: confirmou } });
+    const r = await enviar({ chave: v.chave, rotulo: `Entrada de ${num(v.quantidade)} ${p!.un} de ${p!.descricao}`, url: "/api/pdv/app/entradas", metodo: "POST", fotos: v.fotos, body: { chave: v.chave, feitoEm: new Date().toISOString(), fotos: v.fotos.length, app: true, observacao: v.obs?.trim() || null, origem: v.origem, itemId: v.itemId, localEstoqueId: local!.id, quantidade: v.quantidade, documento: v.documento || null, confirmouAlerta: confirmou } });
     setIndo(false);
     if (!r.ok) { if (r.codigo === "ALERTA") setAlerta(r.erro.replace(/ Confira a quantidade.*/, "")); else { setAlerta(""); setMsg(r.erro); } return; }
     try { localStorage.setItem(LOCAL, local!.id); } catch { /* só conveniência */ }
@@ -79,6 +79,7 @@ export function DarEntrada({ voltar }: Pick<Nav, "voltar">) {
       <div className="space-y-2"><p className="font-semibold">Local</p>{locais.length === 0 ? <Nota>Nenhum local desta loja aceita este produto. Fale com o escritório.</Nota> : <Escolha valor={local?.id ?? ""} mudar={(x) => mudar({ local: x })} opcoes={locais.map((l) => ({ v: l.id, t: l.nome }))} />}</div>
       {v.origem === "FORNECEDOR" && <label className="block space-y-1 font-semibold">Número da nota do fornecedor<input inputMode="numeric" value={v.documento} maxLength={60} onChange={(e) => mudar({ documento: e.target.value })} className={cn(CAIXA, "font-normal")} /></label>}
       <Fotografar titulo="Foto do material" tipos={["Material no pátio", ...(v.origem === "FORNECEDOR" ? ["Nota do fornecedor"] : [])]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={eu.fotoObrigatoria} />
+      <Observacao valor={v.obs ?? ""} mudar={(obs) => mudar({ obs })} />
       <Erro>{msg}</Erro>
     </Tela>
   );

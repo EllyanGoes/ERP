@@ -145,6 +145,8 @@ export function ResumoCliente({ dados, clienteId, conectado }: { dados: PdvDados
     return () => window.removeEventListener("keydown", tecla);
   }, [consumidor]);
 
+  // Financeiro em outro sistema: dívida e crédito não aparecem no pedido.
+  if (!dados.financeiroNoErp) return null;
   if (consumidor) return <p className="mt-1.5 h-5 text-xs text-muted-foreground">Consumidor final: sem consulta de crédito.</p>;
   const c = dados.clientes.find((x) => x.id === clienteId);
   // Só informa: não trava a venda.

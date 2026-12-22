@@ -203,8 +203,9 @@ function RegistroIframePopup({ alvo, onClose }: { alvo: URL; onClose: () => void
 
   return (
     <ModalPortal>
+      {/* Acima do Dialog (9601): o registro pode ser aberto de dentro de um popup, ex. OS na ficha do ativo. */}
       <div
-        className="fixed inset-0 z-[9000] flex items-center justify-center bg-black/40 p-[2.5vh]"
+        className="fixed inset-0 z-[9700] flex items-center justify-center bg-black/40 p-[2.5vh]"
         onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
       >
         <EscClose onClose={onClose} />

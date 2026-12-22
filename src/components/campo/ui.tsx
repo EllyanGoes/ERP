@@ -4,10 +4,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Camera, ChevronLeft, Minus, Plus, Trash2 } from "lucide-react";
 import { comprimirFoto, type FotoPronta } from "@/lib/pdv/foto";
+import { buscarLocal, localAgora } from "@/lib/pdv/local-foto";
 import { cn, parseDecimal } from "@/lib/utils";
 import { apagar, guardar, ler, MUDOU, registrar, type Efeito, type Registro, type Resultado } from "./fila";
 
-export type Eu = { id: string; nome: string; empresaId: string; empresa: string; gerente: boolean; estoquista: boolean; motorista: boolean; semVinculo: boolean; fotoObrigatoria: boolean };
+export type Eu = { id: string; nome: string; empresaId: string; empresa: string; gerente: boolean; estoquista: boolean; motorista: boolean; semVinculo: boolean; fotoObrigatoria: boolean; financeiroNoErp?: boolean };
 export type Ctx = { eu: Eu; efeitos: { efeito: Efeito; em: number }[]; enviar: (r: Omit<Registro, "em" | "usuario">) => Promise<Resultado>; avisar: (m: string) => void };
 export const CampoCtx = createContext<Ctx | null>(null);
 export const useCampo = () => useContext(CampoCtx)!;
@@ -70,28 +71,48 @@ function Mini({ f }: { f: FotoPronta }) {
   // eslint-disable-next-line @next/next/no-img-element
   return url ? <img src={url} alt={f.tipo} className="h-20 w-full rounded-lg object-cover" /> : <div className="h-20 rounded-lg bg-muted" />;
 }
-/** Fotos só pela câmera, já diminuídas. `tipos` sugere o que fotografar, na ordem. */
-export function Fotografar({ titulo, tipos, fotos, mudar, obrigatoria }: { titulo: string; tipos: string[]; fotos: FotoPronta[]; mudar: (f: FotoPronta[]) => void; obrigatoria: boolean }) {
+const LOGOS: Record<string, string> = { emp_tramontin: "/logos/tramontin.png" };
+/** Fotos só pela câmera, já diminuídas e carimbadas com hora, data, local e empresa. `referencia` = minuta ou romaneio. */
+export function Fotografar({ titulo, tipos, fotos, mudar, obrigatoria, referencia }: { titulo: string; tipos: string[]; fotos: FotoPronta[]; mudar: (f: FotoPronta[]) => void; obrigatoria: boolean; referencia?: string }) {
+  const { eu } = useCampo();
+  useEffect(() => { void buscarLocal(); }, []);
   const ref = useRef<HTMLInputElement>(null);
+  const galeria = useRef<HTMLInputElement>(null);
   const [erro, setErro] = useState("");
   const [indo, setIndo] = useState(false);
   const prox = tipos.find((t) => !fotos.some((f) => f.tipo === t)) ?? "Outra foto";
+  const usar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const a = e.target.files?.[0]; e.target.value = ""; if (!a) return;
+    setErro(""); setIndo(true);
+    try {
+      // Hora da foto: a do arquivo quando a câmera acabou de tirar; senão, agora.
+      const agora = Date.now(), quando = new Date(a.lastModified && a.lastModified <= agora && agora - a.lastModified < 15 * 60_000 ? a.lastModified : agora);
+      const l = await localAgora();
+      const blob = await comprimirFoto(a, { quando, empresa: eu.empresa || "", logo: LOGOS[eu.empresaId] ?? null, endereco: l?.endereco, posicao: l, linha: [prox, referencia, eu.nome].filter(Boolean).join(" · ") });
+      mudar([...fotos, { chave: crypto.randomUUID(), tipo: prox, tiradaEm: quando.toISOString(), blob }]);
+    }
+    catch { setErro("Não consegui usar esta foto. Feche outros aplicativos e tente de novo, ou tire a foto pela câmera do celular e use Escolher da galeria."); }
+    setIndo(false);
+  };
   return (
     <section className={cn(CARTAO, "space-y-2")}>
       <p className="font-semibold">{titulo}{obrigatoria && <span className="font-normal text-muted-foreground"> (ao menos uma)</span>}</p>
-      <input ref={ref} type="file" accept="image/*" capture="environment" className="hidden" onChange={async (e) => {
-        const a = e.target.files?.[0]; e.target.value = ""; if (!a) return;
-        setErro(""); setIndo(true);
-        try { mudar([...fotos, { chave: crypto.randomUUID(), tipo: prox, tiradaEm: new Date().toISOString(), blob: await comprimirFoto(a) }]); } catch { setErro("Não consegui usar esta foto. Tire de novo."); }
-        setIndo(false);
-      }} />
+      <input ref={ref} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void usar(e)} />
+      <input ref={galeria} type="file" accept="image/*" className="hidden" onChange={(e) => void usar(e)} />
       <div className="grid grid-cols-3 gap-2">
         {fotos.map((f) => <figure key={f.chave} className="relative"><Mini f={f} /><figcaption className="mt-1 text-xs text-muted-foreground">{f.tipo}, {hora(f.tiradaEm)}</figcaption><button type="button" aria-label={`Apagar foto: ${f.tipo}`} onClick={() => mudar(fotos.filter((x) => x !== f))} className="absolute right-1 top-1 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white"><Trash2 className="h-4 w-4" /></button></figure>)}
         {fotos.length < 6 && <button type="button" disabled={indo} onClick={() => ref.current?.click()} className="flex h-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-blue-700 bg-blue-50 px-2 text-center text-sm font-semibold text-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-ring dark:bg-blue-500/10 dark:text-blue-200"><Camera className="h-6 w-6" />{indo ? "Guardando…" : prox}</button>}
       </div>
+      {fotos.length < 6 && <button type="button" disabled={indo} onClick={() => galeria.current?.click()} className="min-h-11 text-sm font-semibold text-blue-700 underline-offset-2 hover:underline dark:text-blue-300">Escolher da galeria</button>}
       {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
     </section>
   );
+}
+
+/** Observação livre do estoquista: vai junto com o registro e aparece nas Ocorrências da expedição. */
+export function Observacao({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
+  return <label className="block space-y-1 font-semibold">Observação <span className="font-normal text-muted-foreground">(opcional)</span>
+    <textarea value={valor} maxLength={300} rows={2} onChange={(e) => mudar(e.target.value)} className={cn(CAIXA, "h-auto min-h-[4.5rem] py-2 font-normal")} /></label>;
 }
 
 /** Rascunho guardado no celular: tirar foto pode fechar o navegador e nada se perde. */

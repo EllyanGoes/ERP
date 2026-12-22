@@ -78,7 +78,7 @@ export const MODULOS: ModuloDef[] = [
       { key: "gerente",      label: "Gerente (alterar ou cancelar depois da nota ou da entrega, aprovar inventário)", acoes: ["editar"] },
       { key: "estorno",      label: "Estornar venda do caixa",     acoes: ["inserir"] },
       { key: "fechamentos",  label: "Resumo da loja e fechamentos", acoes: ["ver"] },
-      { key: "clientes",     label: "Clientes (ficha e cadastro rápido)", acoes: ["ver", "inserir"] },
+      { key: "clientes",     label: "Clientes (ficha e cadastro rápido)", acoes: ["ver", "inserir", "excluir"] },
       { key: "estoque",      label: "Consulta de estoque",         acoes: ["ver"] },
       { key: "desconto",     label: "Desconto acima do limite",    acoes: ["inserir"] },
       { key: "creditos",     label: "Crédito de clientes",         acoes: ["ver", "inserir", "excluir"] },

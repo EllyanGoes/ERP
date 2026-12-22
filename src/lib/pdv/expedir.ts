@@ -16,7 +16,7 @@ type Tx = Prisma.TransactionClient;
 export const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const EPS = 0.0005;
 
-export type Origem = { chave: string; feitoEm?: string; fotos?: number; app?: boolean };
+export type Origem = { chave: string; feitoEm?: string; fotos?: number; app?: boolean; /** observação livre do app */ observacao?: string | null };
 export type Recebido = { DINHEIRO?: number; PIX?: number; CARTAO?: number };
 
 // ── Eventos ─────────────────────────────────────────────────────────────────
@@ -26,6 +26,8 @@ export const jaFeito = (chave: string) => db.pdvEvento.findUnique({ where: { cha
 
 export async function registrarEvento(a: Acesso, o: Origem, d: Omit<Prisma.PdvEventoUncheckedCreateInput, "chave" | "empresaId" | "feitoEm" | "responsavel">) {
   const feito = o.feitoEm ? new Date(Math.min(Date.parse(o.feitoEm) || Date.now(), Date.now())) : new Date();
+  const obs = o.observacao?.trim();
+  if (obs) d = { ...d, detalhe: { ...(d.detalhe && typeof d.detalhe === "object" && !Array.isArray(d.detalhe) ? (d.detalhe as Prisma.JsonObject) : {}), observacao: obs } };
   await db.pdvEvento.create({ data: { ...d, chave: o.chave, empresaId: a.empresaId, feitoEm: feito, responsavel: a.nome, usuarioId: a.session.sub } })
     .catch((e) => { if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")) throw e; });
 }
@@ -43,14 +45,17 @@ export type Documento = { tipo: "NFE" | "NFCE" | "INTERNO"; nota: number | null;
 /** Documento de cada pedido e se o material pode sair: venda com NF-e só sai com a nota autorizada. */
 export async function documentosDosPedidos(ids: string[]): Promise<Map<string, Documento>> {
   const [pedidos, notas] = await Promise.all([
-    db.pedidoVenda.findMany({ where: { id: { in: ids } }, select: { id: true, documentoFiscal: true } }),
+    db.pedidoVenda.findMany({ where: { id: { in: ids } }, select: { id: true, documentoFiscal: true, empresaId: true } }),
     db.notaFiscal.findMany({
       where: { pedidoVendaId: { in: ids }, status: "AUTORIZADA", tipoOperacao: 1 },
       orderBy: { dataEmissao: "desc" }, select: { pedidoVendaId: true, numero: true, modelo: true },
     }),
   ]);
+  // NF-e emitida em outro sistema: a nota não segura a saída.
+  const fora = new Set((await db.pdvConfig.findMany({ where: { empresaId: { in: Array.from(new Set(pedidos.map((p) => p.empresaId))) }, notaNoErp: false }, select: { empresaId: true } })).map((c) => c.empresaId));
   return new Map(pedidos.map((p): [string, Documento] => {
     const nota = notas.find((x) => x.pedidoVendaId === p.id);
+    if (!nota && fora.has(p.empresaId)) return [p.id, { tipo: "INTERNO", nota: null, liberado: true, rotulo: "Nota no outro sistema" }];
     if (nota) return [p.id, { tipo: nota.modelo === "NFCE" ? "NFCE" : "NFE", nota: nota.numero, liberado: true, rotulo: `${nota.modelo === "NFCE" ? "NFC-e" : "NF-e"} ${nota.numero}` }];
     if (p.documentoFiscal === "NFE") return [p.id, { tipo: "NFE", nota: null, liberado: false, rotulo: "NF-e a emitir" }];
     if (p.documentoFiscal === "NFCE") return [p.id, { tipo: "NFCE", nota: null, liberado: true, rotulo: "NFC-e a emitir" }];

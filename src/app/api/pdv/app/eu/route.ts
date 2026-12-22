@@ -9,13 +9,13 @@ export async function GET() {
   if (a instanceof NextResponse) return a;
   const [empresa, c] = await Promise.all([
     db.empresa.findUnique({ where: { id: a.empresaId }, select: { razaoSocial: true, nomeFantasia: true } }),
-    db.pdvConfig.findUnique({ where: { empresaId: a.empresaId }, select: { appEstoquista: true, appMotorista: true, fotoObrigatoria: true } }),
+    db.pdvConfig.findUnique({ where: { empresaId: a.empresaId }, select: { appEstoquista: true, appMotorista: true, fotoObrigatoria: true, financeiroNoErp: true } }),
   ]);
   return NextResponse.json({
     data: {
       id: a.session.sub, nome: a.nome, empresaId: a.empresaId, empresa: empresa?.nomeFantasia || empresa?.razaoSocial || "", gerente: a.gerente,
       estoquista: a.estoquista && (c?.appEstoquista ?? true), motorista: a.motorista && !!a.motoristaId && (c?.appMotorista ?? true),
-      semVinculo: a.motorista && !a.motoristaId, fotoObrigatoria: c?.fotoObrigatoria ?? true,
+      semVinculo: a.motorista && !a.motoristaId, fotoObrigatoria: c?.fotoObrigatoria ?? true, financeiroNoErp: !!c?.financeiroNoErp,
     },
   });
 }

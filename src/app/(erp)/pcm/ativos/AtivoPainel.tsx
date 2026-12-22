@@ -10,13 +10,15 @@ import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { Autoria } from "@/components/shared/Autoria";
 import CriticidadeBadge from "@/components/pcm/CriticidadeBadge";
 import { cn } from "@/lib/utils";
-import { Loader2, Pencil, Plus, Trash2, X, RotateCcw, ExternalLink, FileText, Wrench, Activity, CalendarClock, Package, QrCode } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, X, RotateCcw, ExternalLink, FileText, Wrench, Activity, CalendarClock, Package, QrCode, LayoutGrid, Table2 } from "lucide-react";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { useTabTitle } from "@/lib/tabs-context";
 import { type AtivoFicha } from "./AtivoFormDialog";
 import { TIPO_ATIVO_LABEL, ehAgrupador } from "@/lib/manutencao/tipos-ativo";
 import AtivoPecas from "@/components/manutencao/AtivoPecas";
 import AtivoIndicadores from "@/components/manutencao/AtivoIndicadores";
+import AtivoOSQuadro from "@/components/manutencao/AtivoOSQuadro";
+import SeletorVisao, { type OpcaoVisao } from "@/components/shared/SeletorVisao";
 
 type Detalhe = AtivoFicha & {
   criticidade: "A" | "B" | "C" | null;
@@ -48,6 +50,12 @@ type Detalhe = AtivoFicha & {
 };
 
 type AbaAtivo = "ficha" | "os" | "indicadores" | "planos" | "pecas";
+
+type VisaoOS = "lista" | "kanban";
+const VISOES_OS: OpcaoVisao<VisaoOS>[] = [
+  { key: "lista", label: "Lista", icon: Table2 },
+  { key: "kanban", label: "Kanban", icon: LayoutGrid },
+];
 
 const STATUS_OS_LABEL: Record<string, string> = {
   ABERTA: "Aberta", PLANEJADA: "Planejada", EM_EXECUCAO: "Em execução", PAUSADA: "Pausada",
@@ -153,6 +161,7 @@ export default function AtivoPainel({
   const [saving, setSaving] = useState(false);
   const [aviso, setAviso] = useState("");
   const [aba, setAba] = usePersistedState<AbaAtivo>("pcm:ativo:aba", "ficha");
+  const [visaoOS, setVisaoOS] = usePersistedState<VisaoOS>("pcm:ativo:os:visao", "lista");
   const pagina = modo === "pagina";
   useTabTitle(pagina && d ? `${d.tag} — ${d.nome}` : null);
 
@@ -343,6 +352,8 @@ export default function AtivoPainel({
               <p className="text-sm text-muted-foreground italic">Nenhuma OS para este ativo.</p>
             ) : (
               <>
+                <div className="flex justify-end"><SeletorVisao opcoes={VISOES_OS} valor={visaoOS} onChange={setVisaoOS} align="end" className="h-8" /></div>
+                {visaoOS === "kanban" ? <AtivoOSQuadro ativoId={d.id} onMudou={load} /> : (<div className="space-y-4">
                 <GrupoOS titulo="Próximas / em andamento" ordens={proximas} vazio="Nenhuma OS pendente." data={(o) => o.programadaPara ? `prog. ${fmtData(o.programadaPara)}` : fmtData(o.createdAt)} />
                 <GrupoOS titulo="Executadas" ordens={executadas} vazio="Nenhuma OS executada." data={(o) => fmtData(o.concluidaEm ?? o.encerradaEm ?? o.createdAt)} />
                 {canceladas.length > 0 && (
@@ -358,6 +369,7 @@ export default function AtivoPainel({
                 {d._count.ordens > d.ordens.length && (
                   <p className="text-xs text-muted-foreground">Finalizadas: mostrando as {d.ordens.length - proximas.length} mais recentes de {d._count.ordens - proximas.length}.</p>
                 )}
+                </div>)}
               </>
             );
           })()}
