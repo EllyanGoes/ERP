@@ -16,10 +16,11 @@ export function guardarFormato(f: Formato) { try { localStorage.setItem(CHAVE, f
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const num = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
-const CSS_A4 = "@page{size:A4;margin:14mm}body{font:13px system-ui,sans-serif;margin:0;color:#111}h1{font-size:20px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#eee}.d{text-align:right;white-space:nowrap}.ass{margin-top:48px;display:flex;gap:40px}.ass div{flex:1;border-top:1px solid #111;padding-top:4px;text-align:center}.q{display:inline-block;width:14px;height:14px;border:1.5px solid #111}small{color:#444}tr{break-inside:avoid}.min{break-after:page}.min:last-child{break-after:auto}.top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}";
+// Na tela, cada documento é uma folha A4 (e não a janela inteira); na impressão valem as margens do @page.
+export const CSS_A4 = "@page{size:A4;margin:14mm}@media screen{html{background:#cbd5e1}.min{box-sizing:border-box;width:210mm;min-height:297mm;margin:6mm auto;padding:14mm;background:#fff;box-shadow:0 2px 12px rgba(15,23,42,.25)}}body{font:13px system-ui,sans-serif;margin:0;color:#111}h1{font-size:20px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#eee}.d{text-align:right;white-space:nowrap}.ass{margin-top:48px;display:flex;gap:40px}.ass div{flex:1;border-top:1px solid #111;padding-top:4px;text-align:center}.q{display:inline-block;width:14px;height:14px;border:1.5px solid #111}small{color:#444}tr{break-inside:avoid}.min{break-after:page}.min:last-child{break-after:auto}.top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}";
 const CSS_BOBINA = "@page{size:80mm auto;margin:3mm}body{font:12px ui-monospace,monospace;margin:0;color:#000;width:74mm}h1{font-size:15px;margin:4px 0;text-align:center}.c{text-align:center}hr{border:0;border-top:1px dashed #000;margin:6px 0}.l{display:flex;justify-content:space-between;gap:6px}.min{break-after:page}.min:last-child{break-after:auto}small{font-size:11px}";
 
-function abrir(titulo: string, css: string, corpo: string) {
+export function abrir(titulo: string, css: string, corpo: string) {
   const w = window.open("", "_blank", "width=900,height=700");
   if (!w) return "O navegador bloqueou a janela de impressão.";
   w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${css}</style></head><body>${corpo}</body></html>`);

@@ -7,7 +7,6 @@ import type { FotoPronta } from "@/lib/pdv/foto";
 import type { CargaPdv, EntregaPdv, RetornoPdv } from "@/lib/pdv/tipos-expedicao";
 import { cn, formatBRL, parseDecimal } from "@/lib/utils";
 import SelectMenu from "@/components/shared/SelectMenu";
-import { Fotos } from "../DetalhePedidoErp";
 import FotosMini from "../FotosMini";
 import Popup from "../Popup";
 import { pedir, Pilula } from "../Pecas";
@@ -49,7 +48,6 @@ export default function Entregas({ p, recarregar, avisar, busca, dias, mudarDias
 export function Carga({ c, p, fechar, recarregar, abrirPedido }: { c: CargaPdv; p: Painel; fechar: () => void; recarregar: () => Promise<void>; abrirPedido?: (id: string) => void }) {
   const [recebeu, setRecebeu] = useState<EntregaPdv | null>(null);
   const [nao, setNao] = useState<EntregaPdv | null>(null);
-  const [fotos, setFotos] = useState(false);
   const [volta, setVolta] = useState(false);
   const [msg, setMsg] = useState("");
   const abertas = c.entregas.filter((e) => e.status === "SAIU_PARA_ENTREGA"), receber = c.entregas.reduce((s, e) => s + e.receber, 0);
@@ -64,18 +62,16 @@ export function Carga({ c, p, fechar, recarregar, abrirPedido }: { c: CargaPdv; 
           <thead className="bg-muted text-xs text-muted-foreground"><tr><th className={TH}>Ordem</th><th className={TH}>Pedido</th><th className={TH}>Cliente / Endereço</th><th className={TH}>Material</th><th className={TH}>Receber</th><th className={TH}>Fotos</th><th className={cn(TH, "text-right")}>Situação</th></tr></thead>
           <tbody className="divide-y divide-border">{c.entregas.map((e, i) => (
             <tr key={e.id} className="align-top"><td className="px-3 py-2 font-bold">{i + 1}ª</td><td className="px-3 py-2 font-semibold">{abrirPedido ? <button type="button" className="text-blue-700 hover:underline dark:text-blue-300" onClick={() => abrirPedido(e.pedido.id)}>{e.pedido.numero}</button> : e.pedido.numero}<span className="block text-xs font-normal text-muted-foreground">{e.documento.rotulo}</span></td>
-              <td className="px-3 py-2">{e.cliente.nome}<span className="block text-xs text-muted-foreground">{e.endereco.texto}{e.cliente.fone ? ` · ${e.cliente.fone}` : ""}</span></td><td className="px-3 py-2">{e.itens.map((x) => <span key={x.id} className="block">{num(x.quantidade)} {x.un} {x.descricao}</span>)}</td><td className="px-3 py-2">{e.receber > 0 ? formatBRL(e.receber) : "Não"}</td><td className="px-3 py-2"><FotosMini fotos={e.evento?.fotos ?? []} /></td>
+              <td className="px-3 py-2">{e.cliente.nome}<span className="block text-xs text-muted-foreground">{e.endereco.texto}{e.cliente.fone ? ` · ${e.cliente.fone}` : ""}</span></td><td className="px-3 py-2">{e.itens.map((x) => <span key={x.id} className="block">{num(x.quantidade)} {x.un} {x.descricao}</span>)}</td><td className="px-3 py-2">{e.receber > 0 ? formatBRL(e.receber) : "Não"}</td><td className="px-3 py-2"><FotosMini fotos={[...c.fotosCarregamento, ...c.fotosSaida, ...(e.evento?.fotos ?? [])]} /></td>
               <td className="px-3 py-1.5 text-right">{e.status === "SAIU_PARA_ENTREGA" ? (p.pode.expedir ? <span className="inline-flex gap-2"><button type="button" className={cn(SECUNDARIO, "min-h-10 px-3")} onClick={() => setNao(e)}>Não entregue</button><button type="button" className={cn(PRIMARIO, "min-h-10 px-3")} onClick={() => setRecebeu(e)}>Cliente recebeu</button></span> : <Pilula cor="azul">Na rua</Pilula>)
                 : <span><Pilula cor={e.status === "ENTREGUE" ? "verde" : e.status === "PENDENTE" ? "cinza" : "amarelo"}>{e.status === "ENTREGUE" ? "Entregue" : e.status === "PENDENTE" ? "Não saiu" : "Não entregue"}</Pilula><span className="mt-1 block text-xs text-muted-foreground">{e.evento && `${quando(e.evento.em)}, ${e.status === "ENTREGUE" ? e.evento.pessoa : e.evento.motivo}`}</span>{abrirPedido && e.evento && <button type="button" className="text-xs font-semibold text-blue-700 hover:underline dark:text-blue-300" onClick={() => abrirPedido(e.pedido.id)}>Comprovante</button>}</span>}</td></tr>))}</tbody></table></div>
         <div className="flex flex-wrap gap-2"><button type="button" className={SECUNDARIO} onClick={() => imprimirRomaneio(c)}>Reimprimir romaneio</button>
-          {c.fotosCarregamento.length + c.fotosSaida.length > 0 && <button type="button" className={SECUNDARIO} onClick={() => setFotos(true)}>Fotos do carregamento ({c.fotosCarregamento.length + c.fotosSaida.length})</button>}
           {p.pode.expedir && abertas.length > 1 && <button type="button" className={SECUNDARIO} onClick={() => setVolta(true)}>Lançar a volta de uma vez</button>}
           <div className="flex-1" /><button type="button" className={PRIMARIO} onClick={fechar}>Fechar</button></div>
       </div>
       {recebeu && <Recebeu e={recebeu} fechar={() => setRecebeu(null)} feito={pronto} />}
       {nao && <NaoEntregue e={nao} fechar={() => setNao(null)} feito={pronto} />}
       {volta && <Volta c={c} abertas={abertas} fechar={() => setVolta(false)} feito={pronto} />}
-      {fotos && <Popup titulo={`Fotos do carregamento, ${c.numero}`} fechar={() => setFotos(false)} largura="max-w-2xl"><Fotos fotos={[...c.fotosCarregamento, ...c.fotosSaida]} /></Popup>}
     </Popup>
   );
 }
