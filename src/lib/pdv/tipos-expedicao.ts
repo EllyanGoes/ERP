@@ -19,6 +19,8 @@ export type MinutaPdv = {
 export type MinutaHistoricoPdv = MinutaPdv & {
   status: "CONCLUIDA" | "NA_RUA" | "CANCELADA"; concluidaEm: string | null; concluidaPor: string | null;
   recebeu: string | null; placa: string | null; carga: { numero: string; motorista: string } | null; observacao: string | null;
+  /** Carregamento da carga e a retirada ou entrega desta minuta. */
+  fotos: FotoPdv[];
 };
 /** Minuta de retirada liberada pelo vendedor: é o que o estoquista entrega. */
 export type MinutaRetiradaPdv = {
