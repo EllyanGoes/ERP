@@ -11,7 +11,7 @@ import Popup from "../Popup";
 import { pedir } from "../Pecas";
 import { CAMPO, PRIMARIO, SECUNDARIO } from "../estilos";
 import { acha, num, quando, TH, type PropsAba } from "./comum";
-import { FORMATOS, formatoSalvo, guardarFormato, imprimirMinutas, type Formato } from "./impressao";
+import { FORMATOS, guardarFormato, type Formato } from "./impressao";
 import MudarSaida from "./MudarSaida";
 
 type Filtro = "TODOS" | "ENTREGA" | "RETIRADA";
@@ -105,7 +105,6 @@ function LiberarSaida({ grupo, fechar, feito }: { grupo: PendentePdv[]; fechar: 
   const unidade0 = (i: (typeof itens)[number]) => (i.unidades?.find((u) => /^PLT$/i.test(u.sigla)) && i.saldo >= (i.unidades.find((u) => /^PLT$/i.test(u.sigla))!.fator) ? "PLT" : i.unidades?.[0]?.sigla ?? i.un);
   const [un, setUn] = useState<Record<string, string>>(() => Object.fromEntries(itens.map((i) => [i.id, unidade0(i)])));
   const [txt, setTxt] = useState<Record<string, string>>({});
-  const [formato, setFormato] = useState<Formato>(formatoSalvo);
   const [indo, setIndo] = useState(false);
   const [erro, setErro] = useState("");
   if (!base) return null;
@@ -118,11 +117,7 @@ function LiberarSaida({ grupo, fechar, feito }: { grupo: PendentePdv[]; fechar: 
     setIndo(true); setErro("");
     const r = await pedir<{ minutas: { id: string; numero: string; tipo: "ENTREGA" | "RETIRADA" }[] }>("/api/pdv/expedicao/liberar", { pedidoId: base.pedidoId, itens: ls.filter((l) => l.q > 0).map((l) => ({ id: l.id, quantidade: l.q })) });
     if (!r.ok) { setIndo(false); setErro(r.erro); return; }
-    const falhou = await imprimirMinutas(r.data.minutas.map((m) => ({
-      numero: m.numero, tipo: m.tipo, pedidoId: base.pedidoId, pedido: base.numero, codigo: base.codigo, cliente: base.cliente.nome, endereco: m.tipo === "ENTREGA" ? base.endereco.texto : null,
-      itens: sai(m.tipo).map((l) => ({ pviId: l.id, descricao: l.descricao, un: l.un, quantidade: l.q, extra: emPaletes(l.q, l.unidades) })),
-    })), formato);
-    feito(`${r.data.minutas.map((m) => `${m.numero} (${m.tipo === "ENTREGA" ? "entrega" : "retirada"})`).join(" e ")} liberada${r.data.minutas.length > 1 ? "s" : ""}.${falhou ? ` Não imprimiu: ${falhou}` : ""}`);
+    feito(`${r.data.minutas.map((m) => `${m.numero} (${m.tipo === "ENTREGA" ? "entrega" : "retirada"})`).join(" e ")} liberada${r.data.minutas.length > 1 ? "s" : ""}. Para imprimir, marque na aba Minutas.`);
   }
   const nE = sai("ENTREGA").length, nR = sai("RETIRADA").length;
   return (
@@ -146,10 +141,9 @@ function LiberarSaida({ grupo, fechar, feito }: { grupo: PendentePdv[]; fechar: 
           {nE > 0 && <p className="flex items-center gap-2"><Tipo entrega /> vai para Minutas liberadas, para entrar numa carga</p>}
           {nR > 0 && <p className="flex items-center gap-2"><Tipo entrega={false} /> já aparece no app do estoquista; o cliente busca</p>}
         </div>}
-        <EscolherFormato valor={formato} mudar={setFormato} />
         {(erro || demais) && <p role="alert" className="text-sm text-danger">{erro || `${demais!.descricao}: falta liberar ${num(demais!.saldo)} ${demais!.un}.`}</p>}
         <div className="flex flex-wrap justify-end gap-2"><button type="button" className={SECUNDARIO} onClick={fechar}>Cancelar</button>
-          <button type="button" disabled={indo || nada || !!demais} className={PRIMARIO} onClick={() => void confirmar()}>{indo ? "Liberando…" : formato === "NAO" ? "Liberar" : "Liberar e imprimir"}</button></div>
+          <button type="button" disabled={indo || nada || !!demais} className={PRIMARIO} onClick={() => void confirmar()}>{indo ? "Liberando…" : "Liberar"}</button></div>
       </div>
     </Popup>
   );

@@ -76,7 +76,7 @@ export async function darEntrada(a: Acesso, d: NovaEntrada, o: Origem) {
     if (c?.fotoObrigatoria ?? true) throw new ErroPdv("Tire ao menos uma foto antes de confirmar.");
   }
   const numero = `MOV-${new Date().getFullYear()}-${String(await proximaSequenciaDaEmpresa(a.empresaId, "MOV")).padStart(4, "0")}`;
-  const obs = `${d.origem === "PRODUCAO" ? "Entrada de produção" : "Entrada de fornecedor"} pelo app do estoquista (${a.nome})`;
+  const obs = [`${d.origem === "PRODUCAO" ? "Entrada de produção" : "Entrada de fornecedor"} pelo app do estoquista (${a.nome}).`, o.observacao?.trim()].filter(Boolean).join(" ");
   const r = await db.$transaction(async (tx) => {
     const lote = await tx.loteMovimentacao.create({ data: { empresaId: a.empresaId, numero, tipo: "ENTRADA", documento: d.documento?.trim() || null, observacoes: obs } });
     const onde = { empresaId: a.empresaId, itemId: item.id, localEstoqueId: local.id, clienteDonoId: null };

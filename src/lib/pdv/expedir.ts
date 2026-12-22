@@ -16,7 +16,7 @@ type Tx = Prisma.TransactionClient;
 export const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const EPS = 0.0005;
 
-export type Origem = { chave: string; feitoEm?: string; fotos?: number; app?: boolean };
+export type Origem = { chave: string; feitoEm?: string; fotos?: number; app?: boolean; /** observação livre do app */ observacao?: string | null };
 export type Recebido = { DINHEIRO?: number; PIX?: number; CARTAO?: number };
 
 // ── Eventos ─────────────────────────────────────────────────────────────────
@@ -26,6 +26,8 @@ export const jaFeito = (chave: string) => db.pdvEvento.findUnique({ where: { cha
 
 export async function registrarEvento(a: Acesso, o: Origem, d: Omit<Prisma.PdvEventoUncheckedCreateInput, "chave" | "empresaId" | "feitoEm" | "responsavel">) {
   const feito = o.feitoEm ? new Date(Math.min(Date.parse(o.feitoEm) || Date.now(), Date.now())) : new Date();
+  const obs = o.observacao?.trim();
+  if (obs) d = { ...d, detalhe: { ...(d.detalhe && typeof d.detalhe === "object" && !Array.isArray(d.detalhe) ? (d.detalhe as Prisma.JsonObject) : {}), observacao: obs } };
   await db.pdvEvento.create({ data: { ...d, chave: o.chave, empresaId: a.empresaId, feitoEm: feito, responsavel: a.nome, usuarioId: a.session.sub } })
     .catch((e) => { if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")) throw e; });
 }
