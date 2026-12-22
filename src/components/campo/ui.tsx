@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Camera, ChevronLeft, Minus, Plus, Trash2 } from "lucide-react";
 import { comprimirFoto, type FotoPronta } from "@/lib/pdv/foto";
+import { buscarLocal, localAgora } from "@/lib/pdv/local-foto";
 import { cn, parseDecimal } from "@/lib/utils";
 import { apagar, guardar, ler, MUDOU, registrar, type Efeito, type Registro, type Resultado } from "./fila";
 
@@ -70,8 +71,11 @@ function Mini({ f }: { f: FotoPronta }) {
   // eslint-disable-next-line @next/next/no-img-element
   return url ? <img src={url} alt={f.tipo} className="h-20 w-full rounded-lg object-cover" /> : <div className="h-20 rounded-lg bg-muted" />;
 }
-/** Fotos só pela câmera, já diminuídas. `tipos` sugere o que fotografar, na ordem. */
-export function Fotografar({ titulo, tipos, fotos, mudar, obrigatoria }: { titulo: string; tipos: string[]; fotos: FotoPronta[]; mudar: (f: FotoPronta[]) => void; obrigatoria: boolean }) {
+const LOGOS: Record<string, string> = { emp_tramontin: "/logos/tramontin.png" };
+/** Fotos só pela câmera, já diminuídas e carimbadas com hora, data, local e empresa. `referencia` = minuta ou romaneio. */
+export function Fotografar({ titulo, tipos, fotos, mudar, obrigatoria, referencia }: { titulo: string; tipos: string[]; fotos: FotoPronta[]; mudar: (f: FotoPronta[]) => void; obrigatoria: boolean; referencia?: string }) {
+  const { eu } = useCampo();
+  useEffect(() => { void buscarLocal(); }, []);
   const ref = useRef<HTMLInputElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
   const [erro, setErro] = useState("");
@@ -80,7 +84,13 @@ export function Fotografar({ titulo, tipos, fotos, mudar, obrigatoria }: { titul
   const usar = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const a = e.target.files?.[0]; e.target.value = ""; if (!a) return;
     setErro(""); setIndo(true);
-    try { mudar([...fotos, { chave: crypto.randomUUID(), tipo: prox, tiradaEm: new Date().toISOString(), blob: await comprimirFoto(a) }]); }
+    try {
+      // Hora da foto: a do arquivo quando a câmera acabou de tirar; senão, agora.
+      const agora = Date.now(), quando = new Date(a.lastModified && a.lastModified <= agora && agora - a.lastModified < 15 * 60_000 ? a.lastModified : agora);
+      const l = await localAgora();
+      const blob = await comprimirFoto(a, { quando, empresa: eu.empresa || "", logo: LOGOS[eu.empresaId] ?? null, endereco: l?.endereco, posicao: l, linha: [prox, referencia, eu.nome].filter(Boolean).join(" · ") });
+      mudar([...fotos, { chave: crypto.randomUUID(), tipo: prox, tiradaEm: quando.toISOString(), blob }]);
+    }
     catch { setErro("Não consegui usar esta foto. Feche outros aplicativos e tente de novo, ou tire a foto pela câmera do celular e use Escolher da galeria."); }
     setIndo(false);
   };

@@ -138,7 +138,7 @@ export function Carregar({ id, voltar }: { id: string } & Pick<Nav, "voltar">) {
               : <div className="flex shrink-0 gap-1.5"><button type="button" className={BRANCO} onClick={() => { setQ(0); setPorque(""); setFalta(i.id); }}>Faltou</button><button type="button" aria-label={`Carreguei ${num(i.quantidade)} ${i.un} de ${i.descricao}`} className={i === atual ? AZUL : BRANCO} onClick={() => marcar(i.id, i.quantidade)}>Carreguei</button></div>}</div>
           {f !== null && f < i.quantidade && <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">Faltaram {num(r3(i.quantidade - f))}. {v.motivo[i.id]}</p>}
         </article>); })}
-      <Fotografar titulo="Fotos da carga" tipos={["Material no caminhão", "Carga pronta"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={eu.fotoObrigatoria} />
+      <Fotografar titulo="Fotos da carga" referencia={[c.numero, c.placa].filter(Boolean).join(" · ")} tipos={["Material no caminhão", "Carga pronta"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={eu.fotoObrigatoria} />
       <Observacao valor={v.obs ?? ""} mudar={(obs) => mudar({ obs })} />
       {c.faltaNota.length > 0 && <Nota><b>Falta a NF-e do {c.faltaNota.join(", ")}.</b> Pode carregar. O motorista só sai com a nota.</Nota>}
       <Erro>{msg}</Erro>
@@ -222,7 +222,7 @@ export function Retirar({ id, voltar }: { id: string } & Pick<Nav, "voltar">) {
       <section className={CARTAO}>{saem.map((i) => <p key={i.id} className="flex justify-between gap-3 py-1"><span>{i.descricao}</span><b className="whitespace-nowrap">{num(de(i))} {i.un}</b></p>)}{faltam.length > 0 && <p className="mt-2 border-t border-border pt-2 text-sm text-muted-foreground">Voltam para o saldo da loja: {faltam.map((i) => `${num(r3(i.quantidade - de(i)))} ${i.un} de ${i.descricao}`).join(", ")}.</p>}</section>
       <label className="block space-y-1 font-semibold">Nome de quem retira<input value={v.pessoa} maxLength={120} autoComplete="off" onChange={(e) => mudar({ pessoa: e.target.value })} className={cn(CAIXA, "font-normal")} /></label>
       <label className="block space-y-1 font-semibold">Placa do veículo<input value={v.placa} maxLength={10} autoComplete="off" autoCapitalize="characters" onChange={(e) => mudar({ placa: e.target.value.toUpperCase() })} className={cn(CAIXA, "font-normal uppercase")} /></label>
-      <Fotografar titulo="Fotos da retirada" tipos={["Material no veículo", "Minuta assinada"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={eu.fotoObrigatoria} />
+      <Fotografar titulo="Fotos da retirada" referencia={[m.numero, m.pedido?.numero, v.placa].filter(Boolean).join(" · ")} tipos={["Material no veículo", "Minuta assinada"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={eu.fotoObrigatoria} />
       <Observacao valor={v.obs ?? ""} mudar={(obs) => mudar({ obs })} />
       <Erro>{msg}</Erro>
     </Tela>
@@ -265,7 +265,7 @@ function Retorno({ r }: { r: RetornoPdv }) {
       <p className="font-semibold">Quantos estão bons?</p>
       <Quantidade valor={v.boa} mudar={(boa) => mudar({ boa })} un={r.item.un} maximo={r.quantidade} rotulo={`Bons, ${r.item.descricao}`} />
       {perda > 0 && <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">{num(perda)} {r.item.un} entram como perda.</p>}
-      <Fotografar titulo="Foto do material" tipos={["Voltou ao pátio"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={eu.fotoObrigatoria} />
+      <Fotografar titulo="Foto do material" referencia={r.pedido ?? undefined} tipos={["Voltou ao pátio"]} fotos={v.fotos} mudar={(fotos) => mudar({ fotos })} obrigatoria={eu.fotoObrigatoria} />
       <Erro>{msg}</Erro>
       <button type="button" disabled={indo || semFoto} className={cn(AZUL, "w-full")} onClick={() => void confirmar()}>{indo ? "Enviando…" : semFoto ? "Falta 1 foto" : "Confirmar que voltou"}</button>
     </article>
