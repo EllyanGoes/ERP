@@ -2,7 +2,7 @@
 
 // Expedição › Minutas liberadas: entregas que esperam um caminhão e retiradas que
 // esperam o cliente. Marque as entregas que vão juntas e use o painel ao lado para
-// criar a carga (ou pôr numa já montada). Depois de montada, a carga vai para Cargas.
+// criar a carga (ou pôr numa já montada, ou fazer um romaneio para cada minuta). Depois de montada, a carga vai para Cargas.
 import { useState } from "react";
 import { Printer, Truck } from "lucide-react";
 import { usePersistedState } from "@/lib/use-persisted-state";
@@ -35,7 +35,7 @@ export default function Minutas({ p, recarregar, avisar, busca, abrirPedido }: P
 function MinutasLiberadas({ p, recarregar, avisar, busca, topo }: PropsAba & { topo: React.ReactNode }) {
   const [filtro, setFiltro] = useState<Filtro>("TODAS");
   const [sel, setSel] = useState<string[]>([]);
-  const [criar, setCriar] = useState<"nova" | "montada" | null>(null);
+  const [criar, setCriar] = useState<"nova" | "separadas" | "montada" | null>(null);
   const [cancelar, setCancelar] = useState(false);
   const todas = p.liberadas;
   const vis = todas.filter((m) => (filtro === "TODAS" || m.tipo === filtro) && acha(busca, m.numero, m.pedido.numero, m.pedido.codigo, m.cliente.nome, m.endereco.bairro, ...m.itens.map((i) => i.descricao)));
@@ -86,6 +86,7 @@ function MinutasLiberadas({ p, recarregar, avisar, busca, topo }: PropsAba & { t
           <div className="flex justify-between text-sm"><span className="text-muted-foreground">Total</span><b className="font-semibold tabular-nums">{num(totalUn(marcadas))} UN</b></div>
           {marcadas.every((m) => m.tipo === "ENTREGA") ? <>
             <button type="button" className={cn(PRIMARIO, "min-h-12 text-base")} onClick={() => setCriar("nova")}><Truck aria-hidden className="mr-2 h-5 w-5" />Juntar em uma carga</button>
+            {marcadas.length > 1 && <button type="button" className={SECUNDARIO} onClick={() => setCriar("separadas")}>Um romaneio para cada minuta</button>}
             <button type="button" className={SECUNDARIO} disabled={!p.cargas.some((c) => c.status === "MONTADA")} onClick={() => setCriar("montada")}>Pôr numa carga já montada</button>
           </> : <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/20 dark:text-amber-100">Retirada não entra em carga. Desmarque as retiradas para montar a carga.</p>}
           <button type="button" className="min-h-10 text-sm font-semibold text-red-700 dark:text-red-300" onClick={() => setCancelar(true)}>Cancelar minutas</button>
@@ -93,7 +94,7 @@ function MinutasLiberadas({ p, recarregar, avisar, busca, topo }: PropsAba & { t
             <div className="grid grid-cols-2 gap-2">{(["A4", "BOBINA"] as const).map((f) => <button key={f} type="button" className={SECUNDARIO} onClick={() => void imprimir(f)}><Printer aria-hidden className="mr-1.5 h-4 w-4" />{f === "A4" ? "A4" : "Bobina 80 mm"}</button>)}</div></div>
         </aside>
       )}
-      {criar && <CriarCarga p={p} minutas={marcadas} montada={criar === "montada"} fechar={() => setCriar(null)} feito={(m) => void pronto(m)} />}
+      {criar && <CriarCarga p={p} minutas={marcadas} montada={criar === "montada"} separadas={criar === "separadas"} fechar={() => setCriar(null)} feito={(m) => void pronto(m)} />}
       {cancelar && <Popup titulo={marcadas.length === 1 ? `Cancelar a ${marcadas[0].numero}?` : `Cancelar ${marcadas.length} minutas?`} fechar={() => setCancelar(false)}>
         <p>O que elas liberam volta para o Saldo pendente dos pedidos e some do celular do estoquista.</p>
         <div className="mt-4 flex justify-end gap-2"><button type="button" className={SECUNDARIO} onClick={() => setCancelar(false)}>Voltar</button>
@@ -103,7 +104,7 @@ function MinutasLiberadas({ p, recarregar, avisar, busca, topo }: PropsAba & { t
   );
 }
 
-function CriarCarga({ p, minutas, montada, fechar, feito }: { p: Painel; minutas: MinutaPdv[]; montada: boolean; fechar: () => void; feito: (m: string) => void }) {
+function CriarCarga({ p, minutas, montada, separadas, fechar, feito }: { p: Painel; minutas: MinutaPdv[]; montada: boolean; separadas: boolean; fechar: () => void; feito: (m: string) => void }) {
   const abertas = p.cargas.filter((c) => c.status === "MONTADA");
   const [cargaId, setCargaId] = useState(abertas[0]?.id ?? "");
   const carga = abertas.find((c) => c.id === cargaId);
@@ -118,7 +119,8 @@ function CriarCarga({ p, minutas, montada, fechar, feito }: { p: Painel; minutas
   const [erro, setErro] = useState("");
   const lista = ordem.map((id) => minutas.find((m) => m.id === id)!).filter(Boolean);
   const jaNaCarga = montada && carga ? carga.entregas.reduce((s, e) => s + e.itens.reduce((a, i) => a + i.quantidade, 0), 0) : 0;
-  const total = totalUn(minutas) + jaNaCarga;
+  // Separadas: cada minuta é uma viagem, então vale a maior delas.
+  const total = separadas ? Math.max(0, ...minutas.map((m) => totalUn([m]))) : totalUn(minutas) + jaNaCarga;
   const capCam = montada ? p.caminhoes.find((c) => c.placa === carga?.placa) : cam;
   const cap = capCam?.capacidadeUn ?? null, pct = cap ? Math.round((total / cap) * 100) : null;
   const mover = (i: number, d: number) => { const n = [...ordem]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; setOrdem(n); };
@@ -126,18 +128,20 @@ function CriarCarga({ p, minutas, montada, fechar, feito }: { p: Painel; minutas
     setIndo(true); setErro("");
     const corpo = montada && carga
       ? { cargaId: carga.id, motoristaId: carga.motorista.id, caminhaoId: p.caminhoes.find((c) => c.placa === carga.placa)?.id ?? null, placa: carga.placa, data: carga.data, minutaIds: ordem }
-      : { motoristaId, caminhaoId: caminhaoId || null, placa: caminhaoId ? null : placa || null, data, minutaIds: ordem };
-    const r = await pedir<{ id: string; numero: string }>("/api/pdv/cargas/minutas", corpo);
+      : { motoristaId, caminhaoId: caminhaoId || null, placa: caminhaoId ? null : placa || null, data, minutaIds: ordem, separadas };
+    const r = await pedir<{ cargas: { id: string; numero: string }[] }>("/api/pdv/cargas/minutas", corpo);
     if (!r.ok) { setIndo(false); setErro(r.erro); return; }
     let falhou: string | null = null;
     if (formato !== "NAO") {
-      const c = await pedir<import("@/lib/pdv/tipos-expedicao").CargaPdv>(`/api/pdv/cargas/${r.data.id}`);
-      if (c.ok) falhou = imprimirRomaneioEm(c.data, formato);
+      const cs = await Promise.all(r.data.cargas.map((c) => pedir<import("@/lib/pdv/tipos-expedicao").CargaPdv>(`/api/pdv/cargas/${c.id}`)));
+      const lidas = cs.flatMap((c) => (c.ok ? [c.data] : []));
+      falhou = lidas.length < cs.length ? "abra a aba Cargas e use o botão Romaneio." : imprimirRomaneioEm(lidas, formato);
     }
-    feito(`${r.data.numero} ${montada ? "recebeu as entregas" : "criada"}: já está na aba Cargas e no app do estoquista.${falhou ? ` Não imprimiu: ${falhou}` : ""}`);
+    const nums = r.data.cargas.map((c) => c.numero).join(", "), varias = r.data.cargas.length > 1;
+    feito(`${nums} ${montada ? "recebeu as entregas" : varias ? "criadas" : "criada"}: já ${varias ? "estão" : "está"} na aba Cargas e no app do estoquista.${falhou ? ` Não imprimiu: ${falhou}` : ""}`);
   }
   return (
-    <Popup titulo={montada ? "Pôr numa carga já montada" : "Criar carga"} descricao={`${minutas.length} ${minutas.length === 1 ? "entrega" : "entregas"} · ${num(totalUn(minutas))} UN`} fechar={fechar} largura="max-w-2xl">
+    <Popup titulo={montada ? "Pôr numa carga já montada" : separadas ? "Um romaneio para cada minuta" : "Criar carga"} descricao={`${minutas.length} ${minutas.length === 1 ? "entrega" : "entregas"} · ${num(totalUn(minutas))} UN${separadas ? ` · ${minutas.length} romaneios` : ""}`} fechar={fechar} largura="max-w-2xl">
       <div className="space-y-4">
         {montada ? (
           <label className="block space-y-1 text-sm font-semibold">Carga<select value={cargaId} onChange={(e) => setCargaId(e.target.value)} className={cn(CAMPO, "h-11 font-normal")}>{abertas.map((c) => <option key={c.id} value={c.id}>{c.numero} · {c.placa ?? "sem placa"} · {c.motorista.nome} · {c.entregas.length} paradas</option>)}</select></label>
@@ -150,15 +154,15 @@ function CriarCarga({ p, minutas, montada, fechar, feito }: { p: Painel; minutas
             <label className="block space-y-1 text-sm font-semibold">Dia da saída<input type="date" value={data} onChange={(e) => setData(e.target.value)} className={cn(CAMPO, "h-11 font-normal")} /></label>
           </div>
         )}
-        <div className="space-y-1"><div className="flex justify-between text-sm"><span className="font-semibold">Capacidade do caminhão</span><span className={cn("text-muted-foreground", pct != null && pct > 100 && "font-semibold text-danger")}>{cap ? `${num(total)} de ${num(cap)} UN · ${pct}%${pct! > 100 ? " · passou do limite" : ""}` : "sem capacidade cadastrada"}</span></div>
+        <div className="space-y-1"><div className="flex justify-between text-sm"><span className="font-semibold">Capacidade do caminhão{separadas ? " (maior minuta)" : ""}</span><span className={cn("text-muted-foreground", pct != null && pct > 100 && "font-semibold text-danger")}>{cap ? `${num(total)} de ${num(cap)} UN · ${pct}%${pct! > 100 ? " · passou do limite" : ""}` : "sem capacidade cadastrada"}</span></div>
           <div className="h-2.5 overflow-hidden rounded-full bg-muted"><div className={cn("h-full", pct != null && pct > 100 ? "bg-red-600" : "bg-green-700")} style={{ width: `${Math.min(100, pct ?? 0)}%` }} /></div></div>
-        <div className="space-y-2"><p className="text-sm font-semibold">Ordem das paradas{montada && carga ? ` (depois das ${carga.entregas.length} que já estão)` : ""}</p>
-          <ol className="space-y-1.5">{lista.map((m, i) => <li key={m.id} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm"><b className="w-6 font-bold">{(montada && carga ? carga.entregas.length : 0) + i + 1}</b><span className="flex-1">{m.cliente.nome} <span className="text-muted-foreground">· {m.endereco.bairro ?? m.numero}</span><span className="block text-xs text-muted-foreground">{itensTxt(m)}</span></span>
+        <div className="space-y-2"><p className="text-sm font-semibold">{separadas ? "Ordem dos romaneios" : "Ordem das paradas"}{montada && carga ? ` (depois das ${carga.entregas.length} que já estão)` : ""}</p>
+          <ol className="space-y-1.5">{lista.map((m, i) => <li key={m.id} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm"><b className="w-6 font-bold">{(montada && carga ? carga.entregas.length : 0) + i + 1}</b><span className="flex-1">{m.cliente.nome} <span className="text-muted-foreground">· {separadas ? m.numero : m.endereco.bairro ?? m.numero}</span><span className="block text-xs text-muted-foreground">{itensTxt(m)}</span></span>
             <button type="button" aria-label={`Subir ${m.cliente.nome}`} disabled={i === 0} onClick={() => mover(i, -1)} className={cn(SECUNDARIO, "min-h-9 px-2")}>↑</button><button type="button" aria-label={`Descer ${m.cliente.nome}`} disabled={i === lista.length - 1} onClick={() => mover(i, 1)} className={cn(SECUNDARIO, "min-h-9 px-2")}>↓</button></li>)}</ol></div>
         <EscolherFormato valor={formato} mudar={setFormato} />
         {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
         <div className="flex flex-wrap justify-end gap-2"><button type="button" className={SECUNDARIO} onClick={fechar}>Voltar</button>
-          <button type="button" disabled={indo || (montada ? !carga : !motoristaId || (!caminhaoId && placa.trim().length < 5) || !data)} className={PRIMARIO} onClick={() => void confirmar()}>{indo ? "Salvando…" : montada ? "Pôr na carga" : formato === "NAO" ? "Criar carga" : "Criar carga e imprimir romaneio"}</button></div>
+          <button type="button" disabled={indo || (montada ? !carga : !motoristaId || (!caminhaoId && placa.trim().length < 5) || !data)} className={PRIMARIO} onClick={() => void confirmar()}>{indo ? "Salvando…" : montada ? "Pôr na carga" : separadas ? (formato === "NAO" ? `Criar ${minutas.length} romaneios` : `Criar e imprimir ${minutas.length} romaneios`) : formato === "NAO" ? "Criar carga" : "Criar carga e imprimir romaneio"}</button></div>
       </div>
     </Popup>
   );

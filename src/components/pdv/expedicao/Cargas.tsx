@@ -65,7 +65,7 @@ export default function Cargas({ p, recarregar, avisar, busca, dias, mudarDias, 
                 <td className="whitespace-nowrap px-3 py-1.5 text-right"><span className="inline-flex gap-2">
                   {c.status === "MONTADA" && !carregando(c) && <button type="button" className={SECUNDARIO} onClick={() => setEditar(c)}>Editar</button>}
                   {(c.status === "NA_RUA" || c.status === "ENCERRADA") ? <button type="button" className={SECUNDARIO} onClick={() => setAberta(c.id)}>{c.status === "NA_RUA" ? "Acompanhar" : "Ver carga"}</button>
-                    : <button type="button" className={SECUNDARIO} onClick={() => { const f = imprimirRomaneioEm(c, formatoSalvo() === "NAO" ? "A4" : formatoSalvo()); if (f) avisar(f); }}>Romaneio</button>}
+                    : <button type="button" className={SECUNDARIO} onClick={() => { const f = imprimirRomaneioEm([c], formatoSalvo() === "NAO" ? "A4" : formatoSalvo()); if (f) avisar(f); }}>Romaneio</button>}
                 </span></td>
               </tr>
             );
