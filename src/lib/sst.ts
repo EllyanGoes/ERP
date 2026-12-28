@@ -73,7 +73,7 @@ export type ColaboradorSst = {
 };
 
 export const COLABORADOR_SST_SELECT = {
-  id: true, nome: true, ativo: true, dataDemissao: true,
+  id: true, nome: true, ativo: true, dataDemissao: true, tipoColaborador: true,
   setor: { select: { nome: true } },
   sstFuncoes: {
     where: { fim: null },
@@ -392,9 +392,14 @@ export type ObrigacaoResolvida = {
 };
 
 // ── Conformidade da empresa (painel / cron) ─────────────────────────────────
-export async function colaboradoresDaEmpresa(empresaId: string) {
+/**
+ * Colaboradores que a SST acompanha: os FUNCIONÁRIOS da empresa. Com
+ * `prestadores`, inclui também os PRESTADORES de serviço — eles recebem EPI
+ * (entrega e ficha), mas ficam fora dos indicadores e da conformidade da SST.
+ */
+export async function colaboradoresDaEmpresa(empresaId: string, opts: { prestadores?: boolean } = {}) {
   return prismaSemEscopo.colaborador.findMany({
-    where: { empresas: { some: { id: empresaId } }, tipoColaborador: "FUNCIONARIO" },
+    where: { empresas: { some: { id: empresaId } }, tipoColaborador: opts.prestadores ? { in: ["FUNCIONARIO", "PRESTADOR"] } : "FUNCIONARIO" },
     orderBy: { nome: "asc" },
     select: COLABORADOR_SST_SELECT,
   });

@@ -39,7 +39,7 @@ const semPapel = (f: FichaRow) => linhasPendentes(f).length > 0 && !(f.historico
 /** Busca sem acento/caixa. */
 const norm = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const fmtQtd = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
-type Colab = { id: string; nome: string; ativo: boolean; funcao: { nome: string } | null };
+type Colab = { id: string; nome: string; ativo: boolean; prestador?: boolean; funcao: { nome: string } | null };
 type FichaRow = { id: string; numero: number; data: string; documentoId: string | null; assinadaEm: string | null; historico: boolean; fechadaEm: string | null; colaborador: { id: string; nome: string; telefone?: string | null }; itens: { id: string; quantidade: number; documentoId: string | null; epi: { nome: string }; assinatura: { id: string; codigo: string; assinadoEm: string | null; canal: string } | null; link: { enviadoEm: string; validoAte: string | null } | null }[];
   colaboradorTelefone?: string | null };
 
@@ -63,7 +63,7 @@ export default function SstEpisPage() {
     const [j, jf] = await Promise.all([fetch("/api/sst/epis").then((r) => r.json()), fetch("/api/sst/entregas/fichas").then((r) => r.json())]);
     setEpis(j.data ?? []); setFichas(jf.data ?? []); setLoading(false);
   }
-  useEffect(() => { load(); fetch("/api/sst/colaboradores").then((r) => r.json()).then((j) => setColabs(j.data ?? [])); }, []);
+  useEffect(() => { load(); fetch("/api/sst/colaboradores?prestadores=1").then((r) => r.json()).then((j) => setColabs(j.data ?? [])); }, []);
   const [anexarFicha, setAnexarFicha] = useState<FichaRow | null>(null);
   const [delFicha, setDelFicha] = useState<FichaRow | null>(null);
   const [assinarLinhas, setAssinarLinhas] = useState<string[] | null>(null);

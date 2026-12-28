@@ -25,7 +25,7 @@ import { Loader2 } from "lucide-react";
 type Ficha = {
   id: string; numero: number; data: string; observacoes: string | null; documentoId: string | null; historico: boolean; fechadaEm: string | null;
   empresa: { id: string; razaoSocial: string; nomeFantasia: string | null; cnpj: string; telefone: string | null; logradouro: string | null; numero: string | null; bairro: string | null; cidade: string | null; estado: string | null };
-  colaborador: { id: string; nome: string; cpf: string | null; rg: string | null; matricula: string | null; cargo: string | null; dataAdmissao: string | null; setor: { id: string; nome: string } | null; sstFuncoes: { funcao: { nome: string; requisitosEpi?: { epi: { nome: string; ca: string | null } }[] } }[] };
+  colaborador: { id: string; nome: string; cpf: string | null; rg: string | null; matricula: string | null; cargo: string | null; dataAdmissao: string | null; tipoColaborador?: string; setor: { id: string; nome: string } | null; sstFuncoes: { funcao: { nome: string; requisitosEpi?: { epi: { nome: string; ca: string | null } }[] } }[] };
   itens: { id: string; data: string; tipo: string; quantidade: number; tamanho: string | null; ca?: string | null; motivo: string | null; vencimentoUso: string | null; epi: { nome: string; ca: string | null; vidaUtilDias: number | null } }[];
 };
 
@@ -36,7 +36,7 @@ const LOGOS: Record<string, string> = { emp_tramontin: "/logos/tramontin.png" };
 /** Linhas da ficha de histórico impressa (as já lançadas + em branco p/ completar). */
 const LINHAS_HISTORICO = 30;
 
-const faltandoDa = (c: Ficha["colaborador"]) => camposFaltandoCautela({ ...c, temFuncao: !!c.sstFuncoes[0] });
+const faltandoDa = (c: Ficha["colaborador"]) => camposFaltandoCautela({ ...c, temFuncao: !!c.sstFuncoes[0], prestador: c.tipoColaborador === "PRESTADOR" });
 
 const fmtCnpj = (v: string) => (v.replace(/\D/g, "").length === 14 ? v.replace(/\D/g, "").replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : v);
 

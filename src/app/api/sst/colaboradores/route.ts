@@ -1,5 +1,5 @@
 export const dynamic = "force-dynamic";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { requireModulo } from "@/lib/permissions";
 import { EMPRESA_PADRAO_ID } from "@/lib/prisma";
 import { afastamentoAtual, asoVigente, colaboradoresDaEmpresa, pendenciasColaborador, semaforo, type ColaboradorSst } from "@/lib/sst";
@@ -8,18 +8,19 @@ const contar = <K extends string>(k: K, lista: { severidade: string }[]) =>
   ({ [k]: lista.filter((p) => p.severidade === "ALTA").length, [`${k}Aviso`]: lista.filter((p) => p.severidade !== "ALTA").length }) as Record<K | `${K}Aviso`, number>;
 
 // GET /api/sst/colaboradores — colaboradores da empresa ativa com semáforo SST.
-export async function GET() {
+// ?prestadores=1 inclui os prestadores de serviço (entrega de EPI).
+export async function GET(req: NextRequest) {
   const auth = await requireModulo("sst");
   if (!auth.ok) return auth.response;
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
-  const colabs = await colaboradoresDaEmpresa(empresaId);
+  const colabs = await colaboradoresDaEmpresa(empresaId, { prestadores: req.nextUrl.searchParams.get("prestadores") === "1" });
   const hoje = new Date();
   const data = colabs.map((c) => {
     const pend = pendenciasColaborador(c as unknown as ColaboradorSst, hoje);
     const v = c.sstFuncoes[0];
     const aso = asoVigente(c.sstAsos as unknown as ColaboradorSst["sstAsos"], hoje).ultimo;
     return {
-      id: c.id, nome: c.nome, ativo: c.ativo, setor: c.setor?.nome ?? null,
+      id: c.id, nome: c.nome, ativo: c.ativo, setor: c.setor?.nome ?? null, prestador: c.tipoColaborador === "PRESTADOR",
       funcao: v ? { id: v.funcao.id, nome: v.funcao.nome, desde: v.inicio } : null,
       semaforo: semaforo(pend),
       afastamento: afastamentoAtual(c as unknown as ColaboradorSst, hoje),
