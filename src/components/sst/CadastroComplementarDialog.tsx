@@ -15,6 +15,7 @@ import { AlertTriangle } from "lucide-react";
 export type ColabCadastro = {
   id: string; nome: string; cpf: string | null; rg: string | null; matricula: string | null; cargo: string | null;
   dataAdmissao: string | null; setor: { id: string; nome: string } | null; temFuncao: boolean;
+  prestador?: boolean;
 };
 
 /** Faixa amarela "Cadastro incompleto — falta: …" com o botão de completar. */
@@ -54,7 +55,7 @@ export default function CadastroComplementarDialog({ open, onOpenChange, colabor
         <DialogHeader><DialogTitle>Informações complementares — {c.nome}</DialogTitle></DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div><Label>CPF</Label><Input value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="000.000.000-00" className={marca(!cpf)} /></div>
-          <div><Label>Matrícula</Label><Input value={matricula} onChange={(e) => setMatricula(e.target.value)} className={marca(!matricula)} /></div>
+          <div><Label>Matrícula</Label><Input value={matricula} onChange={(e) => setMatricula(e.target.value)} className={marca(!matricula && !c.prestador)} placeholder={c.prestador ? "prestador — opcional" : undefined} /></div>
           <div><Label>Admissão</Label><DatePicker value={admissao} onChange={setAdmissao} /></div>
           <div className="col-span-2"><Label>Setor</Label><ComboboxWithCreate options={setores} value={setorId} onChange={setSetorId} placeholder="Selecione o setor" /></div>
           {!c.temFuncao && <div className="col-span-2"><Label>Cargo</Label><Input value={cargo} onChange={(e) => setCargo(e.target.value)} className={marca(!cargo)} /></div>}

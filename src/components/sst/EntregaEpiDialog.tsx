@@ -59,7 +59,9 @@ function saldoLinha(e: EpiOpt, tamanho: string): { valor: number; rotulo: string
   if (e.saldoEstoque != null) return { valor: e.saldoEstoque, rotulo: grade(e).length > 1 ? "total" : "" };
   return null;
 }
-export type ColabOpt = { id: string; nome: string; ativo: boolean; afastamento?: unknown | null; funcao: { nome: string } | null };
+export type ColabOpt = { id: string; nome: string; ativo: boolean; afastamento?: unknown | null; prestador?: boolean; funcao: { nome: string } | null };
+// O que aparece depois do nome: a função; prestador de serviço sem função leva o selo.
+const rotuloFuncao = (c: ColabOpt) => [c.prestador ? "prestador" : null, c.funcao?.nome ?? (c.prestador ? null : "sem função")].filter(Boolean).join(" · ");
 type FichaCriada = { id: string; numero: number; historico: boolean; colaborador: { id: string; nome: string; telefone?: string | null }; itens: { id: string }[] };
 /** Local padrão da baixa: o Almoxarifado (de onde saem os EPIs). */
 const localAlmox = (lk: Lookups) => lk.locais.find((l) => /^almoxarifado$/i.test(l.nome.trim()))?.id ?? "";
@@ -67,7 +69,7 @@ const localAlmox = (lk: Lookups) => lk.locais.find((l) => /^almoxarifado$/i.test
 type Linha = { sel: boolean; qtd: string; tipo: string; motivo: string; local: string; tamanho: string };
 type DetalheColab = {
   id: string; nome: string; cpf: string | null; rg: string | null; matricula: string | null; cargo: string | null;
-  dataAdmissao: string | null; setor: { id: string; nome: string } | null; sstFuncoes: unknown[];
+  dataAdmissao: string | null; setor: { id: string; nome: string } | null; sstFuncoes: unknown[]; tipoColaborador?: string;
   episStatus: { epi: { id: string }; obrigatorio: boolean; quantidade: number; entregaVigente: { data: string; vencimentoUso: string | null } | null }[];
   sstEpiEntregas: {
     id: string; epiId: string; tipo: string; data: string; vencimentoUso: string | null; tamanho?: string | null;
@@ -113,7 +115,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
   // depois de completar, sem refazer as linhas de EPI já marcadas.
   const [cadastro, setCadastro] = useState<ColabCadastro | null>(null);
   const [cadastroAberto, setCadastroAberto] = useState(false);
-  const paraCadastro = (d: DetalheColab | null): ColabCadastro | null => d ? { id: d.id, nome: d.nome, cpf: d.cpf, rg: d.rg, matricula: d.matricula, cargo: d.cargo, dataAdmissao: d.dataAdmissao, setor: d.setor, temFuncao: d.sstFuncoes.length > 0 } : null;
+  const paraCadastro = (d: DetalheColab | null): ColabCadastro | null => d ? { id: d.id, nome: d.nome, cpf: d.cpf, rg: d.rg, matricula: d.matricula, cargo: d.cargo, dataAdmissao: d.dataAdmissao, setor: d.setor, temFuncao: d.sstFuncoes.length > 0, prestador: d.tipoColaborador === "PRESTADOR" } : null;
   function recarregarCadastro() {
     if (!colabId) return;
     fetch(`/api/sst/colaboradores/${colabId}`).then((r) => r.json()).then((j) => setCadastro(paraCadastro(j.data ?? null))).catch(() => {});
@@ -256,7 +258,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
             <div className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/5 p-3">
               <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
               <div className="text-sm">
-                <p className="font-medium text-foreground">Registrado na ficha de histórico de {ficha.colaborador.nome} — {selecionadas.length} item(ns) hoje, {ficha.itens.length} na ficha.</p>
+                <p className="font-medium text-foreground">Registrado na ficha de histórico de {ficha.colaborador.nome} — {criadas.length} item(ns) agora, {ficha.itens.length} na ficha.</p>
                 <p className="text-muted-foreground mt-0.5">Escreva as linhas no papel da ficha e colha a assinatura do colaborador em cada uma. Quando o papel encher (ou no fim do mês), feche a ficha e arquive o escaneado na aba Fichas.</p>
               </div>
             </div>
@@ -319,9 +321,9 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
                     <div><Label>Colaborador</Label>
                       {colaboradorFixo ? <Input value={colaboradorFixo.nome} disabled /> :
                         <ComboboxWithCreate value={colabId} onChange={setColabId} allowNone={false} placeholder="Buscar colaborador…" menuMinWidth={520} options={colabs.filter(participaSst).map((c) => ({
-                          value: c.id, label: `${c.nome} ${c.funcao?.nome ?? ""}`,
+                          value: c.id, label: `${c.nome} ${c.funcao?.nome ?? ""}${c.prestador ? " prestador" : ""}`,
                           // Nome primeiro (não pode ser cortado); a função vem depois, menor.
-                          render: () => <span className="block truncate" title={c.funcao?.nome ? `${c.nome} — ${c.funcao.nome}` : c.nome}><span className="font-medium text-foreground">{c.nome}</span>{c.funcao?.nome && <span className="text-xs text-muted-foreground"> · {c.funcao.nome}</span>}</span>,
+                          render: () => <span className="block truncate" title={c.funcao?.nome ? `${c.nome} — ${c.funcao.nome}` : c.nome}><span className="font-medium text-foreground">{c.nome}</span>{(c.funcao?.nome || c.prestador) && <span className="text-xs text-muted-foreground"> · {rotuloFuncao(c)}</span>}</span>,
                         }))} />}
                     </div>
                     <div><Label className="inline-flex items-center gap-1">Data da entrega
@@ -446,7 +448,7 @@ export default function EntregaEpiDialog({ open, onOpenChange, epis, colabs, lk,
                           <span className="flex-1 text-foreground">{c.nome}</span>
                           {p && <span className="text-[11px] text-warning">dentro do prazo até {fmtData(p.ate)}</span>}
                           {loteComTamanho && epiLote && lSel[c.id] && <span onClick={(ev) => ev.preventDefault()}><SelectMenu value={lTam[c.id] ?? ""} onChange={(v) => setLTam((t) => ({ ...t, [c.id]: v }))} placeholder="Tam." triggerClassName={cn("h-7 text-xs w-[80px]", !lTam[c.id] && grade(epiLote).length > 1 && "border-warning")} options={opcoesTamanho(epiLote)} /></span>}
-                          <span className="text-xs text-muted-foreground">{c.funcao?.nome ?? "sem função"}</span>
+                          <span className="text-xs text-muted-foreground">{rotuloFuncao(c)}</span>
                         </label>
                       );
                     })}
