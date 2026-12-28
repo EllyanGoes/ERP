@@ -13,18 +13,19 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useTabTitle } from "@/lib/tabs-context";
 import { usePersistedState } from "@/lib/use-persisted-state";
 import { cn } from "@/lib/utils";
-import { Loader2, Plus, Search, X } from "lucide-react";
+import { Eye, EyeOff, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { api, brl, fmtDataHora, useManutLookups } from "@/components/manutencao/comum";
 
 const ABAS = [
   { id: "tipos", label: "Tipos de OS" },
-  { id: "catalogo", label: "Catálogo de falhas" },
+  { id: "servicos", label: "Serviços" },
+  { id: "causas", label: "Causas" },
+  { id: "sintomas", label: "Sintomas" },
   { id: "equipes", label: "Equipes" },
   { id: "medidores", label: "Medidores" },
   { id: "materiais", label: "Materiais → produtos" },
 ];
 const NATUREZAS = ["CORRETIVA", "PREVENTIVA", "PREDITIVA", "INSPECAO", "LUBRIFICACAO", "MELHORIA", "OUTROS"].map((v) => ({ value: v, label: v.charAt(0) + v.slice(1).toLowerCase().replace("inspecao", "inspeção").replace("lubrificacao", "lubrificação") }));
-const TIPOS_CAT = [{ value: "SINTOMA", label: "Sintomas (defeitos)" }, { value: "CAUSA", label: "Causas" }, { value: "SERVICO", label: "Serviços" }];
 
 export default function ManutencaoConfigPage() {
   useTabTitle("PCM — Configurações");
@@ -37,7 +38,9 @@ export default function ManutencaoConfigPage() {
           {ABAS.map((a) => <button key={a.id} onClick={() => setAba(a.id)} className={cn("text-sm px-3 py-2 -mb-px border-b-2", aba === a.id ? "border-info text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}>{a.label}</button>)}
         </div>
         {aba === "tipos" && <Tipos />}
-        {aba === "catalogo" && <Catalogo />}
+        {aba === "servicos" && <Catalogo tipo="SERVICO" />}
+        {aba === "causas" && <Catalogo tipo="CAUSA" />}
+        {(aba === "sintomas" || aba === "catalogo") && <Catalogo tipo="SINTOMA" />}
         {aba === "equipes" && <Equipes />}
         {aba === "medidores" && <Medidores />}
         {aba === "materiais" && <Materiais />}
@@ -100,38 +103,95 @@ function Tipos() {
 }
 
 // ── Catálogo ──────────────────────────────────────────────────────────────────
-type Cat = { id: string; tipo: string; descricao: string; ativo: boolean };
-function Catalogo() {
+type Cat = { id: string; tipo: string; descricao: string; ativo: boolean; usos?: number };
+const NOME_CAT: Record<string, { um: string; do: string; nenhum: string; novo: string; dica: string }> = {
+  SERVICO: { um: "serviço", do: "do serviço", nenhum: "Nenhum serviço cadastrado", novo: "Novo serviço", dica: "O que foi feito na OS (ex.: troca de rolamento, solda, lubrificação)." },
+  CAUSA:   { um: "causa",   do: "da causa",   nenhum: "Nenhuma causa cadastrada", novo: "Nova causa",   dica: "Por que a falha aconteceu (ex.: desgaste natural, falta de lubrificação)." },
+  SINTOMA: { um: "sintoma", do: "do sintoma", nenhum: "Nenhum sintoma cadastrado", novo: "Novo sintoma", dica: "O defeito percebido (ex.: ruído, vazamento, aquecimento). Entra no FMEA." },
+};
+function Catalogo({ tipo }: { tipo: string }) {
   const { lista, load } = useCadastro<Cat>("catalogo");
-  const [tipo, setTipo] = usePersistedState<string>("pcm:config:cat", "SINTOMA");
-  const [busca, setBusca] = useState(""); const [nova, setNova] = useState(""); const [erro, setErro] = useState("");
-  const visiveis = useMemo(() => (lista ?? []).filter((c) => c.tipo === tipo && (!busca || c.descricao.toLowerCase().includes(busca.toLowerCase()))), [lista, tipo, busca]);
-  async function adicionar() {
-    if (!nova.trim()) return;
-    const r = await api(`/api/pcm/cadastros/catalogo`, "POST", { tipo, descricao: nova });
-    if (!r.ok) { setErro(r.error!); return; }
-    setNova(""); setErro(""); load();
+  const [busca, setBusca] = useState(""); const [nova, setNova] = useState<string | null>(null); const [erro, setErro] = useState("");
+  const [editando, setEditando] = useState<{ id: string; descricao: string } | null>(null);
+  const [excluir, setExcluir] = useState<Cat | null>(null);
+  const [inativos, setInativos] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const nome = NOME_CAT[tipo];
+  const doTipo = useMemo(() => (lista ?? []).filter((c) => c.tipo === tipo), [lista, tipo]);
+  const visiveis = useMemo(() => doTipo.filter((c) => (inativos || c.ativo) && (!busca || c.descricao.toLowerCase().includes(busca.toLowerCase()))), [doTipo, inativos, busca]);
+  const nInativos = doTipo.filter((c) => !c.ativo).length;
+  useEffect(() => { setEditando(null); setNova(null); setErro(""); setBusca(""); }, [tipo]);
+
+  async function rodar(fn: () => Promise<{ ok: boolean; error?: string }>, depois?: () => void) {
+    setOcupado(true); setErro("");
+    const r = await fn();
+    setOcupado(false);
+    if (!r.ok) { setErro(r.error || "Erro ao salvar."); return false; }
+    depois?.(); load(); return true;
   }
-  async function alternar(c: Cat) { await api(`/api/pcm/cadastros/catalogo`, "PATCH", { id: c.id, ativo: !c.ativo }); load(); }
-  async function renomear(c: Cat, descricao: string) { if (descricao.trim() && descricao !== c.descricao) { await api(`/api/pcm/cadastros/catalogo`, "PATCH", { id: c.id, descricao }); load(); } }
+  const incluir = () => nova?.trim() && rodar(() => api(`/api/pcm/cadastros/catalogo`, "POST", { tipo, descricao: nova }), () => setNova(null));
+  const salvarEdicao = () => editando && editando.descricao.trim() && rodar(() => api(`/api/pcm/cadastros/catalogo`, "PATCH", { id: editando.id, descricao: editando.descricao }), () => setEditando(null));
+  const alternar = (c: Cat) => rodar(() => api(`/api/pcm/cadastros/catalogo`, "PATCH", { id: c.id, ativo: !c.ativo }));
+  const confirmarExclusao = async () => { if (excluir && await rodar(() => api(`/api/pcm/cadastros/catalogo?id=${excluir.id}`, "DELETE"))) setExcluir(null); };
+
   if (!lista) return <Carregando />;
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 max-w-3xl">
       <div className="flex flex-wrap items-center gap-2">
-        {TIPOS_CAT.map((t) => <button key={t.value} onClick={() => setTipo(t.value)} className={cn("text-xs px-2.5 py-1 rounded-full border", tipo === t.value ? "border-info bg-info/10 text-info" : "border-border text-muted-foreground hover:bg-muted")}>{t.label} ({lista.filter((c) => c.tipo === t.value && c.ativo).length})</button>)}
-        <div className="relative ml-auto"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar…" className="pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg bg-card w-56" /></div>
+        <p className="text-xs text-muted-foreground flex-1 min-w-[16rem]">{nome.dica}</p>
+        <div className="relative"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar…" className="pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg bg-card w-56" /></div>
+        <Button size="sm" onClick={() => { setNova(""); setEditando(null); setErro(""); }} className="gap-1"><Plus className="w-3.5 h-3.5" /> {nome.novo}</Button>
       </div>
-      <div className="flex gap-2 max-w-xl"><Input value={nova} onChange={(e) => setNova(e.target.value)} onKeyDown={(e) => e.key === "Enter" && adicionar()} placeholder="Novo item…" /><Button onClick={adicionar} className="gap-1"><Plus className="w-3.5 h-3.5" /> Adicionar</Button></div>
-      {erro && <p className="text-sm text-danger">{erro}</p>}
-      <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
-        {visiveis.map((c) => (
-          <div key={c.id} className={cn("flex items-center gap-2 px-3 py-1.5", !c.ativo && "opacity-50")}>
-            <input defaultValue={c.descricao} onBlur={(e) => renomear(c, e.target.value)} className="flex-1 bg-transparent text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-1" />
-            <button onClick={() => alternar(c)} className="text-xs text-muted-foreground hover:underline">{c.ativo ? "desativar" : "reativar"}</button>
-          </div>
-        ))}
-        {visiveis.length === 0 && <p className="text-xs text-muted-foreground px-3 py-4">Nada aqui.</p>}
+      {erro && !excluir && <p className="text-sm text-danger">{erro}</p>}
+      <div className="bg-card border border-border rounded-xl overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50 text-xs text-muted-foreground"><tr><th className="text-left font-medium px-3 py-2">Descrição</th><th className="text-right font-medium px-3 py-2 w-24">Usado em</th><th className="w-56" /></tr></thead>
+          <tbody className="divide-y divide-border/60">
+            {nova !== null && (
+              <tr className="bg-info/5">
+                <td className="px-3 py-1.5" colSpan={2}><Input autoFocus value={nova} onChange={(e) => setNova(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") incluir(); if (e.key === "Escape") setNova(null); }} placeholder={`Descrição ${nome.do}…`} className="h-8" /></td>
+                <td className="px-3 py-1.5 text-right whitespace-nowrap"><Button size="sm" onClick={incluir} disabled={ocupado || !nova.trim()}>Incluir</Button> <Button size="sm" variant="ghost" onClick={() => setNova(null)}>Cancelar</Button></td>
+              </tr>
+            )}
+            {visiveis.map((c) => editando?.id === c.id ? (
+              <tr key={c.id} className="bg-info/5">
+                <td className="px-3 py-1.5" colSpan={2}><Input autoFocus value={editando.descricao} onChange={(e) => setEditando({ ...editando, descricao: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") salvarEdicao(); if (e.key === "Escape") setEditando(null); }} className="h-8" /></td>
+                <td className="px-3 py-1.5 text-right whitespace-nowrap"><Button size="sm" onClick={salvarEdicao} disabled={ocupado || !editando.descricao.trim()}>Salvar</Button> <Button size="sm" variant="ghost" onClick={() => setEditando(null)}>Cancelar</Button></td>
+              </tr>
+            ) : (
+              <tr key={c.id} className={cn("group", !c.ativo && "opacity-55")}>
+                <td className="px-3 py-2 text-foreground">{c.descricao}{!c.ativo && <span className="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">inativo</span>}</td>
+                <td className="px-3 py-2 text-right text-xs text-muted-foreground tabular-nums">{c.usos ? `${c.usos} OS/plano` : "—"}</td>
+                <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                  <button onClick={() => { setEditando({ id: c.id, descricao: c.descricao }); setNova(null); setErro(""); }} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded hover:bg-muted text-foreground"><Pencil className="w-3.5 h-3.5" /> Editar</button>
+                  <button onClick={() => alternar(c)} disabled={ocupado} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded hover:bg-muted text-muted-foreground">{c.ativo ? <><EyeOff className="w-3.5 h-3.5" /> Desativar</> : <><Eye className="w-3.5 h-3.5" /> Reativar</>}</button>
+                  <button onClick={() => { setErro(""); setExcluir(c); }} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded hover:bg-danger/10 text-danger"><Trash2 className="w-3.5 h-3.5" /> Excluir</button>
+                </td>
+              </tr>
+            ))}
+            {visiveis.length === 0 && nova === null && <tr><td colSpan={3} className="text-xs text-muted-foreground px-3 py-6 text-center">{busca ? "Nada encontrado." : `${nome.nenhum} — use “${nome.novo}”.`}</td></tr>}
+          </tbody>
+        </table>
       </div>
+      {nInativos > 0 && <button onClick={() => setInativos(!inativos)} className="text-xs text-info hover:underline">{inativos ? "Esconder" : "Mostrar"} inativos ({nInativos})</button>}
+
+      <Dialog open={!!excluir} onOpenChange={(o) => { if (!o) { setExcluir(null); setErro(""); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>Excluir {nome.um}?</DialogTitle></DialogHeader>
+          {excluir && (excluir.usos ? (
+            <p className="text-sm text-muted-foreground">“{excluir.descricao}” já foi usado em {excluir.usos} OS/plano(s). Para não perder o histórico, ele não pode ser excluído — desative para que não apareça mais nas OS novas.</p>
+          ) : (
+            <p className="text-sm text-muted-foreground">“{excluir.descricao}” nunca foi usado e será apagado.</p>
+          ))}
+          {erro && <p className="text-sm text-danger">{erro}</p>}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setExcluir(null); setErro(""); }}>Voltar</Button>
+            {excluir?.usos
+              ? (excluir.ativo && <Button onClick={async () => { if (await rodar(() => api(`/api/pcm/cadastros/catalogo`, "PATCH", { id: excluir.id, ativo: false }))) setExcluir(null); }} disabled={ocupado}>Desativar</Button>)
+              : <Button className="bg-red-600 hover:bg-red-700 text-white" onClick={confirmarExclusao} disabled={ocupado}>Excluir</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

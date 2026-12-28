@@ -6,7 +6,8 @@ import { prisma } from "@/lib/prisma";
 // Cadastros de apoio da Manutenção (do GRUPO, sem empresa): tipos de manutenção,
 // catálogo técnico (sintoma/causa/serviço), equipes e famílias de ativo.
 // GET lista tudo (inclusive inativos); POST cria; PATCH { id, ...campos } edita.
-// Sem DELETE: o histórico de OS referencia — desative (ativo=false).
+// DELETE ?id= só no catálogo e só para item nunca usado (em OS ou plano): o
+// histórico referencia — o que já foi usado se desativa (ativo=false).
 
 type Ctx = { params: Promise<{ entidade: string }> };
 
@@ -21,7 +22,10 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     case "tipos":
       return NextResponse.json({ data: await prisma.manutTipo.findMany({ orderBy: [{ natureza: "asc" }, { sigla: "asc" }], include: { _count: { select: { ordens: true } } } }) });
     case "catalogo":
-      return NextResponse.json({ data: await prisma.manutCatalogo.findMany({ orderBy: [{ tipo: "asc" }, { descricao: "asc" }] }) });
+      return NextResponse.json({
+        data: (await prisma.manutCatalogo.findMany({ orderBy: [{ tipo: "asc" }, { descricao: "asc" }], include: { _count: { select: USOS_CATALOGO } } }))
+          .map(({ _count, ...c }) => ({ ...c, usos: usosCatalogo(_count) })),
+      });
     case "equipes":
       return NextResponse.json({
         data: await prisma.manutEquipe.findMany({
@@ -59,6 +63,25 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     return erro(e);
   }
 }
+
+export async function DELETE(req: NextRequest, { params }: Ctx) {
+  const auth = await requireModulo("pcm");
+  if (!auth.ok) return auth.response;
+  const { entidade } = await params;
+  if (entidade !== "catalogo") return NextResponse.json({ error: "Este cadastro não se exclui — desative." }, { status: 405 });
+  const id = req.nextUrl.searchParams.get("id") ?? "";
+  const c = await prisma.manutCatalogo.findUnique({ where: { id }, include: { _count: { select: USOS_CATALOGO } } });
+  if (!c) return NextResponse.json({ error: "Item não encontrado." }, { status: 404 });
+  const usos = usosCatalogo(c._count);
+  if (usos > 0) return NextResponse.json({ error: `“${c.descricao}” já foi usado ${usos} vez(es) em OS ou planos — desative em vez de excluir, para não perder o histórico.` }, { status: 409 });
+  await prisma.manutCatalogo.delete({ where: { id } });
+  return NextResponse.json({ ok: true });
+}
+
+// Onde um item do catálogo é referenciado (serviços de OS e tarefas de plano).
+const USOS_CATALOGO = { servicosComoSintoma: true, servicosComoCausa: true, servicosComoServico: true, tarefasPlano: true } as const;
+const usosCatalogo = (n: { servicosComoSintoma: number; servicosComoCausa: number; servicosComoServico: number; tarefasPlano: number }) =>
+  n.servicosComoSintoma + n.servicosComoCausa + n.servicosComoServico + n.tarefasPlano;
 
 class ErroCadastro extends Error {}
 
