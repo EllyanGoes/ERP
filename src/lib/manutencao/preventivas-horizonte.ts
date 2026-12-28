@@ -1,5 +1,5 @@
 import { prismaSemEscopo as db } from "@/lib/prisma";
-import { criarOsDosMembros, membro, type Membro } from "@/lib/manutencao/preventivas";
+import { criarOsDosMembros, membro, type AjustesOsPlano, type Membro } from "@/lib/manutencao/preventivas";
 import {
   DIA_MS, fmtDia, inicioDoDia, isoDia, parseDia, preverAplicacao, proximaOcorrencia, somarIntervalo, usaCalendario, type Previsao,
 } from "@/lib/manutencao/gatilho";
@@ -225,4 +225,52 @@ export async function criarHorizonte(opts: Opts & { usuario: string; itens: { ch
     geradas.push({ numero: ordem.numero, plano: prev.plano, ativo: prev.ativo, data: prev.programadaPara });
   }
   return { geradas };
+}
+
+// ── OS aberta à mão a partir do plano (Nova OS) ──────────────────────────────
+// Conta como a geração individual do plano: é a PRÓXIMA ocorrência ainda sem OS
+// da aplicação (plano × ativo), com o mesmo planoRef do gerador — o gerador e o
+// horizonte passam a vê-la como "já criada" e o contador de execuções anda.
+
+const HORIZONTE_PLANO_DIAS = 730;
+
+/** Planos aplicados ao ativo, cada um com a próxima ocorrência que a OS assumiria. */
+export async function planosDoAtivo(empresaId: string, ativoId: string) {
+  const agora = new Date();
+  const aplicacoes = (await carregar({ empresaId, ate: agora })).filter((pa) => pa.ativoId === ativoId);
+  const out = [];
+  for (const pa of aplicacoes) {
+    const prox = await proximaDaAplicacao(empresaId, pa.id, agora);
+    out.push({
+      planoAtivoId: pa.id, planoId: pa.planoId, codigo: pa.plano.codigo, nome: pa.plano.nome,
+      tipoId: pa.plano.tipoId, equipeId: pa.plano.equipeId,
+      proxima: prox.item ? {
+        programadaPara: prox.item.programadaPara, motivo: prox.item.motivo, revisao: prox.item.revisao,
+        checklist: prox.item.checklist, kit: prox.item.kit,
+        descricao: `${pa.plano.nome}${prox.item.revisao ? ` · revisão ${prox.item.revisao}` : ""}`,
+      } : null,
+      bloqueio: prox.bloqueio,
+    });
+  }
+  return out.sort((a, b) => a.codigo.localeCompare(b.codigo));
+}
+
+async function proximaDaAplicacao(empresaId: string, planoAtivoId: string, agora = new Date()) {
+  const ate = new Date(agora.getTime() + HORIZONTE_PLANO_DIAS * DIA_MS);
+  const { itens } = await montar({ empresaId, ate, planoAtivoIds: [planoAtivoId] }, agora);
+  const item = itens.find((i) => i.situacao === "NOVA" && i.membros.length) ?? null;
+  const criada = itens.find((i) => i.situacao === "JA_CRIADA");
+  const bloqueio = item ? null : criada ? `A próxima ocorrência já tem a ${criada.osExistente?.numero}.` : "O plano não tem ocorrência a gerar (encerrado ou sem gatilho).";
+  return { item, bloqueio };
+}
+
+/** Cria a OS da próxima ocorrência do plano no ativo, com os ajustes do formulário. */
+export async function criarOsDoPlano(opts: { empresaId: string; planoAtivoId: string; usuario: string; responsavelId?: string | null; ajustes?: AjustesOsPlano }) {
+  const { item, bloqueio } = await proximaDaAplicacao(opts.empresaId, opts.planoAtivoId);
+  if (!item) throw new ErroHorizonte(bloqueio ?? "Plano sem ocorrência a gerar.");
+  const p1 = item.membros[0];
+  return criarOsDosMembros(item.membros, opts.usuario, undefined, opts.responsavelId || null, {
+    ...opts.ajustes,
+    origem: `Plano ${p1.pa.plano.codigo} · aberta em Nova OS (${p1.prev.motivo})`,
+  });
 }

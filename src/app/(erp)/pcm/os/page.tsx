@@ -26,7 +26,7 @@ import {
   Loader2, MapPin, Plus, Search, SlidersHorizontal, Table2, UserRound, Users, X,
 } from "lucide-react";
 import {
-  AtivoCombobox, DataHora, OPCOES_PRIORIDADE, api, useManutLookups,
+  AtivoCombobox, DataHora, OPCOES_PRIORIDADE, api, fmtDataHora, useManutLookups,
 } from "@/components/manutencao/comum";
 import { dataReferenciaOS, type OSResumo } from "@/components/manutencao/os-quadro";
 import { SITUACOES_OS } from "@/components/manutencao/OSListaView";
@@ -47,6 +47,11 @@ const VISOES: OpcaoVisao<Visao>[] = [
 
 // Modais (dialogs do detalhe), popovers ou o menu ⋮ abertos: o ESC é deles, não do cartão.
 const SELETOR_CAMADA_ABERTA = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [data-radix-popper-content-wrapper], [role="menu"]';
+
+type PlanoDoAtivo = {
+  planoAtivoId: string; codigo: string; nome: string; tipoId: string; equipeId: string | null; bloqueio: string | null;
+  proxima: { programadaPara: string; motivo: string; revisao: string | null; checklist: number; kit: number; descricao: string } | null;
+};
 
 export default function OrdensServicoPage() {
   // useSearchParams exige Suspense numa rota estática.
@@ -204,9 +209,24 @@ function QuadroOS() {
 
   // ── Nova OS ───────────────────────────────────────────────────────────────
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ ativoId: "", tipoId: "", descricao: "", prioridade: "", equipeId: "", responsavelId: "", programadaPara: "", ativoParado: false, paradaInicio: "" });
+  const FORM_VAZIO = { ativoId: "", planoAtivoId: "", tipoId: "", descricao: "", prioridade: "", equipeId: "", responsavelId: "", programadaPara: "", ativoParado: false, paradaInicio: "" };
+  const [f, setF] = useState(FORM_VAZIO);
   const [saving, setSaving] = useState(false); const [erro, setErro] = useState("");
-  function abrirNova() { setF({ ativoId: "", tipoId: "", descricao: "", prioridade: "", equipeId: "", responsavelId: "", programadaPara: "", ativoParado: false, paradaInicio: "" }); setErro(""); setOpen(true); }
+  // Planos aplicados ao ativo escolhido (com a próxima ocorrência sem OS).
+  const [planosAtivo, setPlanosAtivo] = useState<PlanoDoAtivo[] | null>(null);
+  useEffect(() => {
+    if (!open || !f.ativoId) { setPlanosAtivo(null); return; }
+    let vivo = true; setPlanosAtivo(null);
+    fetch(`/api/pcm/preventivas/ativo?ativoId=${f.ativoId}`).then((r) => r.json()).then((j) => { if (vivo) setPlanosAtivo(j.data ?? []); }).catch(() => vivo && setPlanosAtivo([]));
+    return () => { vivo = false; };
+  }, [open, f.ativoId]);
+  const planoSel = planosAtivo?.find((p) => p.planoAtivoId === f.planoAtivoId) ?? null;
+  function escolherPlano(id: string) {
+    const p = planosAtivo?.find((x) => x.planoAtivoId === id);
+    if (!p) { setF({ ...f, planoAtivoId: "" }); return; }
+    setF({ ...f, planoAtivoId: id, tipoId: p.tipoId, equipeId: p.equipeId ?? f.equipeId, descricao: p.proxima?.descricao ?? f.descricao });
+  }
+  function abrirNova() { setF(FORM_VAZIO); setErro(""); setOpen(true); }
   async function criar() {
     setSaving(true); setErro("");
     const r = await api<{ id: string }>("/api/pcm/os", "POST", { ...f, programadaPara: f.programadaPara || null, paradaInicio: f.paradaInicio || null });
@@ -322,9 +342,22 @@ function QuadroOS() {
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader><DialogTitle>Nova OS</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div><Label>Ativo</Label><AtivoCombobox ativos={lk.ativos} value={f.ativoId} onChange={(v) => setF({ ...f, ativoId: v })} /></div>
+            <div><Label>Ativo</Label><AtivoCombobox ativos={lk.ativos} value={f.ativoId} onChange={(v) => setF({ ...f, ativoId: v, planoAtivoId: "" })} /></div>
+            {f.ativoId && (
+              <div>
+                <Label>Plano de manutenção <span className="text-muted-foreground font-normal text-xs">(opcional — puxa as atividades e o kit do plano)</span></Label>
+                {planosAtivo === null ? <p className="text-xs text-muted-foreground py-2">Buscando planos do ativo…</p>
+                  : planosAtivo.length === 0 ? <p className="text-xs text-muted-foreground py-2">Nenhum plano aplicado a este ativo.</p>
+                  : <SelectMenu value={f.planoAtivoId} onChange={escolherPlano} options={[{ value: "", label: "Sem plano (OS avulsa)" }, ...planosAtivo.map((p) => ({ value: p.planoAtivoId, label: `${p.codigo} — ${p.nome}${p.proxima ? "" : " (indisponível)"}` }))]} />}
+                {planoSel && (planoSel.proxima ? (
+                  <p className="mt-1.5 text-xs rounded-md border border-info/30 bg-info/5 px-2.5 py-1.5 text-foreground">
+                    Conta como a OS do plano da ocorrência de <b>{fmtDataHora(planoSel.proxima.programadaPara).replace(/,? 00:00$/, "")}</b> ({planoSel.proxima.motivo}{planoSel.proxima.revisao ? ` · revisão ${planoSel.proxima.revisao}` : ""}): {planoSel.proxima.checklist} atividade(s){planoSel.proxima.kit ? ` e ${planoSel.proxima.kit} material(is) do kit` : ""} entram na OS, e o gerador de preventivas não cria outra para essa data.
+                  </p>
+                ) : <p className="mt-1.5 text-xs text-danger">{planoSel.bloqueio}</p>)}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div><Label>Tipo de manutenção</Label><SelectMenu value={f.tipoId} onChange={(v) => setF({ ...f, tipoId: v })} placeholder="Escolha…" options={lk.tipos.map((t) => ({ value: t.id, label: `${t.sigla} — ${t.nome}` }))} /></div>
+              <div><Label>Tipo de manutenção</Label><SelectMenu value={f.tipoId} onChange={(v) => setF({ ...f, tipoId: v })} disabled={!!planoSel} placeholder="Escolha…" options={lk.tipos.map((t) => ({ value: t.id, label: `${t.sigla} — ${t.nome}` }))} /></div>
               <div><Label>Prioridade <span className="text-muted-foreground font-normal text-xs">(vazio = pela criticidade)</span></Label><SelectMenu value={f.prioridade} onChange={(v) => setF({ ...f, prioridade: v })} options={[{ value: "", label: "Automática" }, ...OPCOES_PRIORIDADE]} /></div>
             </div>
             <div><Label>Descrição do serviço</Label><Textarea rows={3} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="O que precisa ser feito / o que foi observado" /></div>
@@ -332,12 +365,12 @@ function QuadroOS() {
               <div><Label>Equipe</Label><SelectMenu value={f.equipeId} onChange={(v) => setF({ ...f, equipeId: v })} options={[{ value: "", label: "—" }, ...lk.equipes.map((e) => ({ value: e.id, label: e.nome }))]} /></div>
               <div><Label>Executante principal</Label><ComboboxWithCreate value={f.responsavelId} onChange={(v) => setF({ ...f, responsavelId: v })} allowNone options={lk.colaboradores.map((c) => ({ value: c.id, label: c.nome }))} placeholder="—" /></div>
             </div>
-            <div><Label>Programada para</Label><DataHora value={f.programadaPara} onChange={(v) => setF({ ...f, programadaPara: v })} /></div>
+            <div><Label>Programada para{planoSel?.proxima && <span className="text-muted-foreground font-normal text-xs"> (vazio = data do plano)</span>}</Label><DataHora value={f.programadaPara} onChange={(v) => setF({ ...f, programadaPara: v })} /></div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="rounded" checked={f.ativoParado} onChange={(e) => setF({ ...f, ativoParado: e.target.checked })} /> O ativo está parado</label>
             {f.ativoParado && <div><Label>Parado desde <span className="text-muted-foreground font-normal text-xs">(vazio = agora)</span></Label><DataHora value={f.paradaInicio} onChange={(v) => setF({ ...f, paradaInicio: v })} /></div>}
             {erro && <p className="text-sm text-danger">{erro}</p>}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button><Button onClick={criar} disabled={saving}>{saving ? "Criando…" : "Criar e abrir"}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button><Button onClick={criar} disabled={saving || (!!planoSel && !planoSel.proxima)}>{saving ? "Criando…" : "Criar e abrir"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <GerarPreventivasDialog open={gerarAberto} onOpenChange={setGerarAberto} onGeradas={() => load(true)} onAbrirOS={abrirOS} />
