@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { requireModulo, temPermissao } from "@/lib/permissions";
 import { prisma, prismaSemEscopo, EMPRESA_PADRAO_ID } from "@/lib/prisma";
-import { criarOrdem, ErroOS, STATUS_OS_ABERTOS } from "@/lib/manutencao/ordem";
+import { criarOrdem, ErroOS, recomputarStatusAtivo, STATUS_OS_ABERTOS } from "@/lib/manutencao/ordem";
+import { criarOsDoPlano, ErroHorizonte } from "@/lib/manutencao/preventivas-horizonte";
 import { avisarExecutantesOS } from "@/lib/manutencao/aviso-executante";
 
 const parseData = (v: unknown) => (typeof v === "string" && v ? new Date(v) : null);
@@ -92,6 +93,7 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response;
   const b = await req.json().catch(() => ({}));
   if (!b.ativoId) return NextResponse.json({ error: "Escolha o ativo." }, { status: 400 });
+  if (b.planoAtivoId) return criarDoPlano(auth.session, b);
   if (!b.tipoId) return NextResponse.json({ error: "Escolha o tipo de manutenção." }, { status: 400 });
   if (!String(b.descricao ?? "").trim()) return NextResponse.json({ error: "Descreva o serviço." }, { status: 400 });
   const empresaId = auth.session.activeEmpresaId ?? EMPRESA_PADRAO_ID;
@@ -108,6 +110,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ data: ordem }, { status: 201 });
   } catch (e) {
     if (e instanceof ErroOS) return NextResponse.json({ error: e.message }, { status: e.status });
+    throw e;
+  }
+}
+
+// Nova OS com plano: vira a próxima ocorrência do plano no ativo (checklist, kit,
+// tipo e contagem do gerador), com os campos do formulário por cima.
+async function criarDoPlano(sessao: { activeEmpresaId?: string | null; nome: string }, b: Record<string, unknown>) {
+  const empresaId = sessao.activeEmpresaId ?? EMPRESA_PADRAO_ID;
+  const pa = await prismaSemEscopo.manutPlanoAtivo.findUnique({ where: { id: String(b.planoAtivoId) }, select: { ativoId: true } });
+  if (!pa || pa.ativoId !== b.ativoId) return NextResponse.json({ error: "Esse plano não está aplicado ao ativo escolhido." }, { status: 400 });
+  try {
+    const ordem = await criarOsDoPlano({
+      empresaId, planoAtivoId: String(b.planoAtivoId), usuario: sessao.nome,
+      responsavelId: typeof b.responsavelId === "string" ? b.responsavelId : null,
+      ajustes: {
+        descricao: typeof b.descricao === "string" ? b.descricao : undefined,
+        prioridade: typeof b.prioridade === "string" ? b.prioridade : null,
+        equipeId: typeof b.equipeId === "string" ? b.equipeId : null,
+        programadaPara: parseData(b.programadaPara),
+        paradaInicio: b.ativoParado ? parseData(b.paradaInicio) ?? new Date() : null,
+      },
+    });
+    if (b.ativoParado) await recomputarStatusAtivo(ordem.ativoId, prismaSemEscopo);
+    await avisarExecutantesOS(ordem.id, [ordem.responsavelId]);
+    return NextResponse.json({ data: ordem }, { status: 201 });
+  } catch (e) {
+    if (e instanceof ErroHorizonte || e instanceof ErroOS) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;
   }
 }

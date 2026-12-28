@@ -189,8 +189,11 @@ export function membro<A extends AplicacaoBase>(pa: A, prev: Previsao, agora: Da
 }
 const fmtNumero = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 
+/** Ajustes da OS aberta à mão a partir do plano (Nova OS): vencem os do plano. */
+export type AjustesOsPlano = { descricao?: string; prioridade?: string | null; equipeId?: string | null; programadaPara?: Date | null; paradaInicio?: Date | null; origem?: string };
+
 /** Cria a OS de uma aplicação — ou a OS da rota, com um bloco de atividades por ponto. */
-export async function criarOsDosMembros(membros: Membro[], usuario?: string, numero?: string, responsavelId?: string | null) {
+export async function criarOsDosMembros(membros: Membro[], usuario?: string, numero?: string, responsavelId?: string | null, ajustes: AjustesOsPlano = {}) {
   membros.sort((a, b) => a.programadaPara.getTime() - b.programadaPara.getTime());
   const [p1] = membros;
   const rota = membros.length > 1 ? p1.pa.plano.rota : null;
@@ -211,12 +214,17 @@ export async function criarOsDosMembros(membros: Membro[], usuario?: string, num
     horasEstimadas: horas || null,
     exigeParada: membros.some((m) => m.pa.plano.exigeParada), programadaPara: p1.programadaPara,
     prazo: new Date(Math.max(...membros.map((m) => m.prazo.getTime()))),
+    ...(ajustes.descricao?.trim() ? { descricao: ajustes.descricao.trim() } : {}),
+    ...(ajustes.prioridade ? { prioridade: ajustes.prioridade } : {}),
+    ...(ajustes.equipeId ? { equipeId: ajustes.equipeId } : {}),
+    ...(ajustes.programadaPara ? { programadaPara: ajustes.programadaPara, prazo: new Date(Math.max(ajustes.programadaPara.getTime(), ...membros.map((m) => m.prazo.getTime()))) } : {}),
+    ...(ajustes.paradaInicio ? { paradaInicio: ajustes.paradaInicio } : {}),
     planoId: p1.pa.planoId, planoAtivoId: p1.pa.id, planoRef: p1.ref, planoAtivosRota: membros.slice(1).map((m) => m.pa.id),
     status: "PLANEJADA",
     usuario: usuario ?? "Gerador de preventivas",
-    origem: rota
+    origem: ajustes.origem ?? (rota
       ? `Rota ${rota} · ${membros.map((m) => `plano ${m.pa.plano.codigo} (${m.pa.ativoRef.tag})`).join(", ")}`
-      : `Plano ${p1.pa.plano.codigo} · ${p1.prev.motivo}`,
+      : `Plano ${p1.pa.plano.codigo} · ${p1.prev.motivo}`),
   });
   // Checklist → linhas de serviço (uma a uma, p/ ligar os materiais da atividade).
   // Na rota, cada ponto abre com um título "TAG — plano".
